@@ -1,0 +1,53 @@
+# Flatpak manifest. It repackages the .deb built by `npm run tauri build`
+# instead of building from source, as the release workflow does: copy the
+# .deb next to this file as portelo.deb and clone
+# https://github.com/flathub/shared-modules into flatpak/shared-modules.
+id: app.portelo.Portelo
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+command: portelo
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  # GPU, plus the camera and microphone devices services may ask for.
+  - --device=all
+  - --socket=pulseaudio
+  # Tray icon: the watcher, and the folder tray icons are written to.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-run/tray-icon:create
+  - --talk-name=org.freedesktop.Notifications
+  # Downloads are saved to, and opened from, the downloads folder.
+  - --filesystem=xdg-download
+modules:
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+
+  - name: portelo
+    buildsystem: simple
+    sources:
+      - type: file
+        path: portelo.deb
+      - type: file
+        path: app.portelo.Portelo.desktop
+      - type: file
+        path: app.portelo.Portelo.metainfo.xml
+      - type: file
+        path: ../src-tauri/icons/32x32.png
+      - type: file
+        path: ../src-tauri/icons/128x128.png
+      - type: file
+        path: ../src-tauri/icons/128x128@2x.png
+      - type: file
+        path: ../src-tauri/icons/icon.png
+    build-commands:
+      - ar -x portelo.deb
+      - tar -xf data.tar.*
+      - install -Dm755 usr/bin/portelo /app/bin/portelo
+      - install -Dm644 app.portelo.Portelo.desktop /app/share/applications/app.portelo.Portelo.desktop
+      - install -Dm644 app.portelo.Portelo.metainfo.xml /app/share/metainfo/app.portelo.Portelo.metainfo.xml
+      - install -Dm644 32x32.png /app/share/icons/hicolor/32x32/apps/app.portelo.Portelo.png
+      - install -Dm644 128x128.png /app/share/icons/hicolor/128x128/apps/app.portelo.Portelo.png
+      - install -Dm644 128x128@2x.png /app/share/icons/hicolor/256x256/apps/app.portelo.Portelo.png
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/app.portelo.Portelo.png

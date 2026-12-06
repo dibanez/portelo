@@ -180,6 +180,35 @@ Each service uses `WebviewBuilder::data_directory(profiles/<uuid>)`. On Linux, w
 
 On Linux, the WebKitGTK `load-failed` and `load-failed-with-tls-errors` signals are connected (cancellations are ignored), and Portelo replaces WebKit's error page with its own, including technical details, *Retry* and *Open in browser*. To catch instant failures (such as connection refused on `localhost`), each webview is created on `about:blank`, signals are connected, and only then does it navigate to the service URL. Invalid or self-signed certificates are treated as errors, unless the user trusted that certificate for the service: then it is allowed for its host in the service's web context and the page is loaded again.
 
+## Packages and releases
+
+Pushing a tag such as `v0.2.0` runs `.github/workflows/release.yml`, which builds a `.deb` and an AppImage, then a Flatpak (`flatpak/`) and a Snap (`snap/`) from that `.deb`, and attaches all four to a **draft** release of the tag. Check it and publish it by hand: only a published release is the latest one, which is what installed AppImages update to.
+
+Before tagging, set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and add a `<release>` for it to `flatpak/app.portelo.Portelo.metainfo.xml`; the workflow stops if any of them disagrees with the tag. The Snap takes its version from the tag.
+
+Automatic updates need a signing key, created once:
+
+```bash
+npm run tauri signer generate -- -w ~/.tauri/portelo.key
+```
+
+Keep the private key and its password safe: without them no update can be published to the AppImages already installed. In the GitHub repository, add the private key (the file's contents) and its password as the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets, and the public key (`~/.tauri/portelo.key.pub`) as the `UPDATER_PUBKEY` variable. Without that variable, releases are built without the updater. The workflow then adds the update endpoint (`latest.json` of the latest release) and signs the AppImage; local builds never include the updater.
+
+The Flatpak and the Snap can also be built locally from a `.deb`:
+
+```bash
+# Flatpak (needs flatpak-builder and the GNOME 49 runtime and SDK)
+cp src-tauri/target/release/bundle/deb/*.deb flatpak/portelo.deb
+git clone --depth 1 https://github.com/flathub/shared-modules flatpak/shared-modules
+flatpak-builder --user --install --force-clean build-dir flatpak/app.portelo.Portelo.yml
+
+# Snap
+cp src-tauri/target/release/bundle/deb/*.deb snap/local/portelo.deb
+snapcraft
+```
+
+With the `SNAPCRAFT_STORE_CREDENTIALS` secret, the workflow also uploads the snap to the Snap Store's edge channel. Publishing on Flathub needs a separate submission whose manifest downloads the `.deb` from the release instead of using a local file.
+
 ## Platform support
 
 Linux is the supported platform. Windows and macOS builds have not been verified yet:

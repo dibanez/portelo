@@ -180,6 +180,35 @@ Cada servicio usa `WebviewBuilder::data_directory(profiles/<uuid>)`. En Linux, w
 
 En Linux se conectan las señales `load-failed` y `load-failed-with-tls-errors` de WebKitGTK (se ignoran las cancelaciones), y Portelo sustituye la página de error de WebKit por la suya, con el detalle técnico, *Reintentar* y *Abrir en el navegador*. Para no perder fallos instantáneos (como una conexión rechazada en `localhost`), cada webview se crea en `about:blank`, se conectan las señales y solo entonces navega a la URL del servicio. Los certificados no válidos o autofirmados se tratan como error, salvo que el usuario haya confiado en ese certificado para el servicio: entonces se acepta para su servidor en el contexto web del servicio y la página se vuelve a cargar.
 
+## Paquetes y versiones
+
+Al subir una etiqueta como `v0.2.0` se ejecuta `.github/workflows/release.yml`, que compila un `.deb` y una AppImage, luego un Flatpak (`flatpak/`) y un Snap (`snap/`) a partir de ese `.deb`, y adjunta los cuatro a un **borrador** de versión para esa etiqueta. Revísalo y publícalo a mano: solo una versión publicada es la última, que es a la que se actualizan las AppImage instaladas.
+
+Antes de etiquetar, pon la misma versión en `package.json`, `src-tauri/tauri.conf.json` y `src-tauri/Cargo.toml`, y añade un `<release>` para ella en `flatpak/app.portelo.Portelo.metainfo.xml`; el flujo se detiene si alguno no coincide con la etiqueta. El Snap toma la versión de la etiqueta.
+
+Las actualizaciones automáticas necesitan una clave de firma, que se crea una vez:
+
+```bash
+npm run tauri signer generate -- -w ~/.tauri/portelo.key
+```
+
+Guarda bien la clave privada y su contraseña: sin ellas no se puede publicar ninguna actualización para las AppImage ya instaladas. En el repositorio de GitHub, añade la clave privada (el contenido del fichero) y su contraseña como los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, y la clave pública (`~/.tauri/portelo.key.pub`) como la variable `UPDATER_PUBKEY`. Sin esa variable, las versiones se compilan sin actualizador. Con ella, el flujo añade la dirección de actualización (el `latest.json` de la última versión) y firma la AppImage; las compilaciones locales nunca incluyen el actualizador.
+
+El Flatpak y el Snap también se pueden compilar en local a partir de un `.deb`:
+
+```bash
+# Flatpak (necesita flatpak-builder y el runtime y el SDK de GNOME 49)
+cp src-tauri/target/release/bundle/deb/*.deb flatpak/portelo.deb
+git clone --depth 1 https://github.com/flathub/shared-modules flatpak/shared-modules
+flatpak-builder --user --install --force-clean build-dir flatpak/app.portelo.Portelo.yml
+
+# Snap
+cp src-tauri/target/release/bundle/deb/*.deb snap/local/portelo.deb
+snapcraft
+```
+
+Con el secreto `SNAPCRAFT_STORE_CREDENTIALS`, el flujo también sube el snap al canal edge de la Snap Store. Publicar en Flathub requiere un envío aparte, cuyo manifiesto descargue el `.deb` de la versión en lugar de usar un fichero local.
+
 ## Plataformas
 
 Linux es la plataforma soportada. Las versiones para Windows y macOS aún no se han verificado:

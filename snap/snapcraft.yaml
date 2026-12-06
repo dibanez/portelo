@@ -1,0 +1,48 @@
+# Snap package. It repackages the .deb built by `npm run tauri build`, as the
+# release workflow does: copy the .deb to snap/local/portelo.deb first. The
+# workflow also writes the release's version below.
+name: portelo
+base: core24
+version: '0.1.0'
+summary: Your web services in a single window
+description: |
+  Portelo keeps the web apps you use every day (chat, mail, calendars,
+  dashboards) in one window, grouped in workspaces. Every service has its own
+  isolated profile, so the same site can be added with several accounts.
+license: MIT
+grade: stable
+confinement: strict
+platforms:
+  amd64:
+
+# WebKitGTK looks for its helper processes at a fixed path.
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkit2gtk-4.1:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkit2gtk-4.1
+
+apps:
+  portelo:
+    command: usr/bin/portelo
+    extensions: [gnome]
+    # Started at login from ~/snap/portelo/current/.config/autostart, which
+    # is where Portelo writes its entry when "Launch at login" is on.
+    autostart: portelo.desktop
+    plugs:
+      - network
+      - browser-support
+      - audio-playback
+      - audio-record
+      - camera
+      - home
+      - unity7
+
+parts:
+  portelo:
+    plugin: dump
+    source: snap/local/portelo.deb
+    source-type: deb
+    stage-packages:
+      - libwebkit2gtk-4.1-0
+      - libayatana-appindicator3-1
+    prime:
+      - -usr/share/applications

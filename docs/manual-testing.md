@@ -110,6 +110,12 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 2. With the AppImage of a release older than the latest one, *Settings* → *Check now* finds the new version and the bar above the content offers *Install and restart*; after it, *Settings* shows the new version.
 3. With a `.deb` install, the automatic check is greyed out and says the package manager updates it.
 
+## 15. Flatpak and Snap
+
+1. Install the `.flatpak` of a release (`flatpak install --user portelo_*.flatpak`) and run it: services load, sign-in popups open, a download lands in the downloads folder, the tray icon appears and a call can use the microphone and camera.
+2. In the Flatpak, *Open Portelo when you log in* asks the Background portal (GNOME shows a prompt the first time); after logging out and in, Portelo is running. *Check now* is greyed out.
+3. Install the `.snap` (`sudo snap install --dangerous portelo_*.snap`) and repeat step 1; with launch at login on, `~/snap/portelo/current/.config/autostart/portelo.desktop` exists and Portelo starts at login.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:
@@ -120,4 +126,5 @@ These need real accounts or a real desktop session:
 - Opening external links and `mailto:` in the system browser.
 - The tray icon on KDE and XFCE, and on GNOME without the AppIndicator extension (closing the window must then quit Portelo).
 - A native Wayland session with hardware acceleration (testing so far used X11 with software rendering).
+- The release workflow, the Flatpak and the Snap (section 15): they have only been checked with `actionlint`, `appstreamcli` and `desktop-file-validate`, not built.
 - Every Windows and macOS item listed in the README's platform table.

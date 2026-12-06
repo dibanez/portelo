@@ -1,0 +1,164 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds every Linux package and attaches them to
+# a draft release of that tag. Publishing the draft (by hand) is what makes it
+# the latest release, and so what installed AppImages update to.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: .deb and AppImage
+    # The oldest supported runner, so the AppImage runs on older systems too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          for found in \
+            "package.json=$(jq -r .version package.json)" \
+            "src-tauri/tauri.conf.json=$(jq -r .version src-tauri/tauri.conf.json)" \
+            "src-tauri/Cargo.toml=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)"; do
+            if [ "${found#*=}" != "$tag" ]; then
+              echo "::error::${found%%=*} says ${found#*=}, but the tag is $GITHUB_REF_NAME"
+              exit 1
+            fi
+          done
+          if ! grep -q "<release version=\"$tag\"" flatpak/app.portelo.Portelo.metainfo.xml; then
+            echo "::error::flatpak/app.portelo.Portelo.metainfo.xml has no <release> for $tag"
+            exit 1
+          fi
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev libssl-dev libxdo-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # Without the UPDATER_PUBKEY repository variable the release is built
+      # without the updater: AppImages then never look for updates.
+      - name: Updater configuration
+        if: vars.UPDATER_PUBKEY != ''
+        env:
+          PUBKEY: ${{ vars.UPDATER_PUBKEY }}
+          ENDPOINT: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+        run: |
+          jq -n --arg pubkey "$PUBKEY" --arg endpoint "$ENDPOINT" '{
+            bundle: { createUpdaterArtifacts: true },
+            plugins: { updater: { pubkey: $pubkey, endpoints: [$endpoint], requireSignedVersion: true } }
+          }' > "$RUNNER_TEMP/release.conf.json"
+          echo "TAURI_BUILD_ARGS=--config $RUNNER_TEMP/release.conf.json" >> "$GITHUB_ENV"
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Portelo ${{ github.ref_name }}
+          releaseDraft: true
+          generateReleaseNotes: true
+          includeUpdaterJson: true
+          args: ${{ env.TAURI_BUILD_ARGS }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak
+    needs: build
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: deb
+      - name: Sources
+        run: |
+          mv deb/*.deb flatpak/portelo.deb
+          git clone --depth 1 https://github.com/flathub/shared-modules.git flatpak/shared-modules
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: flatpak/app.portelo.Portelo.yml
+          bundle: portelo.flatpak
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: portelo.flatpak
+          if-no-files-found: error
+
+  snap:
+    name: Snap
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      # Optional: with it, the snap is also uploaded to the edge channel.
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: deb
+      - name: Sources
+        run: |
+          mv deb/*.deb snap/local/portelo.deb
+          sed -i "s/^version: .*/version: '${GITHUB_REF_NAME#v}'/" snap/snapcraft.yaml
+      - uses: snapcore/action-build@v1
+        id: snapcraft
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap
+          path: ${{ steps.snapcraft.outputs.snap }}
+          if-no-files-found: error
+      - uses: snapcore/action-publish@v1
+        if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
+        with:
+          snap: ${{ steps.snapcraft.outputs.snap }}
+          release: edge
+
+  attach:
+    name: Attach the Flatpak and the Snap
+    needs: [flatpak, snap]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: flatpak
+          path: packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: snap
+          path: packages
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mv packages/*.snap "packages/portelo_${GITHUB_REF_NAME#v}_amd64.snap"
+          mv packages/portelo.flatpak "packages/portelo_${GITHUB_REF_NAME#v}_x86_64.flatpak"
+          gh release upload "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --clobber

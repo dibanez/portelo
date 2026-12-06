@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Portelo
+GenericName=Web services
+GenericName[es]=Servicios web
+Comment=Your web services in a single window
+Comment[es]=Tus servicios web, en una sola ventana
+Exec=portelo
+Icon=${SNAP}/meta/gui/portelo.png
+Terminal=false
+Categories=Network;Chat;
+Keywords=web;chat;mail;workspace;
+Keywords[es]=web;chat;correo;espacio;
+StartupNotify=true
+StartupWMClass=portelo

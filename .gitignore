@@ -6,3 +6,12 @@ dist/
 !.vscode/extensions.json
 .idea/
 coverage/
+
+# Packaging (see flatpak/ and snap/)
+flatpak/portelo.deb
+flatpak/shared-modules/
+.flatpak-builder/
+build-dir/
+snap/local/*.deb
+*.flatpak
+*.snap

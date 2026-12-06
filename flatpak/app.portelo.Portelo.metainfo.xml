@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.portelo.Portelo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Portelo</name>
+  <summary>Your web services in a single window</summary>
+  <summary xml:lang="es">Tus servicios web, en una sola ventana</summary>
+  <developer id="app.portelo">
+    <name>David Ibáñez</name>
+  </developer>
+  <description>
+    <p>
+      Portelo keeps the web apps you use every day (chat, mail, calendars,
+      dashboards) in one window, grouped in workspaces. Every service has its own
+      isolated profile, so the same site can be added with several accounts.
+    </p>
+    <p xml:lang="es">
+      Portelo reúne en una sola ventana las aplicaciones web que usas cada día
+      (chat, correo, calendarios, paneles), agrupadas en espacios de trabajo. Cada
+      servicio tiene su propio perfil aislado, así que puedes añadir el mismo sitio
+      con varias cuentas.
+    </p>
+    <ul>
+      <li>Workspaces, a searchable service catalog and real icons</li>
+      <li xml:lang="es">Espacios de trabajo, un catálogo de servicios con buscador e iconos reales</li>
+      <li>Unread counters, desktop notifications and a tray icon</li>
+      <li xml:lang="es">Contadores de no leídos, notificaciones de escritorio e icono en la bandeja</li>
+      <li>Microphone and camera permissions per service and per site</li>
+      <li xml:lang="es">Permisos de micrófono y cámara por servicio y por sitio</li>
+      <li>Per-service proxy, user agent and trusted certificates</li>
+      <li xml:lang="es">Proxy, agente de usuario y certificados de confianza por servicio</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">app.portelo.Portelo.desktop</launchable>
+  <provides>
+    <binary>portelo</binary>
+  </provides>
+  <categories>
+    <category>Network</category>
+    <category>Chat</category>
+  </categories>
+  <requires>
+    <display_length compare="ge">760</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
+    <content_attribute id="social-contacts">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.1.0" date="2026-12-07">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>
