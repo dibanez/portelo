@@ -101,6 +101,8 @@ before(async () => {
   start("tauri-driver", ["--port", String(port), "--native-port", String(nativePort)], {
     PORTELO_DATA_DIR: dataDir,
     XDG_CONFIG_HOME: join(homeDir, "config"),
+    // Fake microphones and cameras for the permission tests.
+    PORTELO_MOCK_MEDIA: "1",
     WEBKIT_DISABLE_DMABUF_RENDERER: "1",
   });
   await launch();
@@ -293,4 +295,54 @@ test("offers only the folder of files that are not known to be inert", async () 
   assert.ok(existsSync(join(downloadsDir, "e2e-tool.sh")));
   const row = await session.waitFor("//li[@data-download][contains(., 'e2e-tool.sh')]", { using: "xpath" });
   assert.ok(!(await row.text()).includes("Abrir"));
+});
+
+test("asks before giving a service the microphone and camera, and remembers", async () => {
+  await addService("Llamada", `${pageBase}/media.html?instance=M`);
+  await session.waitForText("quiere usar el micrófono y la cámara", 20000);
+  await (await session.button("Permitir")).click();
+  const result = await waitForReport("M", "media");
+  assert.match(result, /^ok-2$/, `getUserMedia must succeed: ${result}`);
+  await waitUntil(
+    () => config().services.find((s) => s.name === "Llamada")?.mediaPermission === "allow",
+    "permission stored",
+  );
+
+  // Reloading asks no more: the stored answer is used.
+  const before = reports.length;
+  await (await session.waitFor('[aria-label="Recargar"]')).click();
+  await waitUntil(() => reports.slice(before).some((r) => r.instance === "M" && r.media), "second request");
+  assert.equal(reported("M", "media"), "ok-2");
+  assert.ok(!(await session.text()).includes("quiere usar"), "no prompt the second time");
+});
+
+test("denies the microphone and camera when the user says no", async () => {
+  await addService("Sin cámara", `${pageBase}/media.html?instance=N`);
+  await session.waitForText("quiere usar el micrófono y la cámara", 20000);
+  await (await session.button("Denegar")).click();
+  assert.equal(await waitForReport("N", "media"), "NotAllowedError");
+  assert.equal(config().services.find((s) => s.name === "Sin cámara")?.mediaPermission, "deny");
+});
+
+test("goes back and forward in a service", async () => {
+  await addService("Historial", `${pageBase}/history.html?instance=H&step=1`);
+  await waitForReport("H", "step", (step) => step === "2");
+  const back = await session.waitFor('[aria-label="Atrás"]:not([disabled])', { timeout: 15000 });
+  const before = reports.length;
+  await back.click();
+  await waitUntil(() => reports.slice(before).some((r) => r.instance === "H" && r.step === "1"), "back to step 1");
+  const forward = await session.waitFor('[aria-label="Adelante"]:not([disabled])');
+  const again = reports.length;
+  await forward.click();
+  await waitUntil(() => reports.slice(again).some((r) => r.instance === "H" && r.step === "2"), "forward to step 2");
+});
+
+test("mutes a service and turns do not disturb on", async () => {
+  await (await session.waitFor('[aria-label="Opciones de Historial"]')).click();
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Silenciar notificaciones')]", { using: "xpath" })).click();
+  await session.waitFor('[aria-label="Notificaciones silenciadas"]');
+  assert.equal(config().services.find((s) => s.name === "Historial")?.muted, true);
+  await (await session.waitFor('[aria-label="No molestar"]')).click();
+  await session.waitFor('[aria-label="No molestar"][aria-pressed="true"]');
+  assert.equal(config().doNotDisturb, true);
 });

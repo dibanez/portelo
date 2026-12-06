@@ -38,6 +38,11 @@ pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
 pub const ICON_EVENT: &str = "service-icon";
 pub const FIND_EVENT: &str = "find-result";
+pub const NOTIFICATION_EVENT: &str = "notification-clicked";
+pub const NAVIGATION_EVENT: &str = "service-navigation";
+/// Gives service webviews fake microphones and cameras (end-to-end tests).
+#[cfg(target_os = "linux")]
+const MOCK_MEDIA_ENV: &str = "PORTELO_MOCK_MEDIA";
 /// Matches counted by find in page; the UI shows "1000+" beyond it.
 #[cfg(target_os = "linux")]
 const MAX_FIND_MATCHES: u32 = 1000;
@@ -248,9 +253,20 @@ impl ViewManager {
         Ok(())
     }
 
+    /// Goes back (or forward) in the history of a loaded service.
+    pub fn navigate_history<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        forward: bool,
+    ) -> AppResult<()> {
+        history_step(&loaded_webview(app, service_id)?, forward)
+    }
+
     /// Destroys the webview to free resources. The profile stays on disk.
     pub fn unload<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
         self.lock().views.remove(service_id);
+        crate::media::cancel_service(app, service_id);
         close_popups(app, service_id);
         if let Some(webview) = app.get_webview(&service_label(service_id)) {
             webview.close()?;
@@ -387,6 +403,54 @@ impl ViewManager {
 fn loaded_webview<R: Runtime>(app: &AppHandle<R>, service_id: &str) -> AppResult<Webview<R>> {
     app.get_webview(&service_label(service_id))
         .ok_or_else(|| AppError::Webview("service is not loaded".to_string()))
+}
+
+#[cfg(target_os = "linux")]
+fn history_step<R: Runtime>(webview: &Webview<R>, forward: bool) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        use webkit2gtk::WebViewExt;
+        let view = platform.inner();
+        if forward {
+            view.go_forward();
+        } else {
+            view.go_back();
+        }
+    })?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn history_step<R: Runtime>(webview: &Webview<R>, forward: bool) -> AppResult<()> {
+    webview.eval(if forward {
+        "history.forward()"
+    } else {
+        "history.back()"
+    })?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NavigationPayload {
+    service_id: String,
+    can_go_back: bool,
+    can_go_forward: bool,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn emit_navigation<R: Runtime>(app: &AppHandle<R>, service_id: &str, back: bool, forward: bool) {
+    let payload = NavigationPayload {
+        service_id: service_id.to_string(),
+        can_go_back: back,
+        can_go_forward: forward,
+    };
+    if let Err(e) = app.emit_to(
+        EventTarget::webview(MAIN_WEBVIEW),
+        NAVIGATION_EVENT,
+        payload,
+    ) {
+        log::warn!("cannot emit navigation state: {e}");
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -696,14 +760,126 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
             });
         }
 
-        // Let services show their own desktop notifications. Other permission
-        // requests (camera, microphone, location) keep WebKit's default: deny.
-        view.connect_permission_request(|_view, request| {
+        // Microphone and camera (calls) need media streams and WebRTC, which
+        // WebKitGTK disables by default; each request is still answered below.
+        if let Some(settings) = WebViewExt::settings(&view) {
+            use webkit2gtk::SettingsExt;
+            settings.set_enable_media_stream(true);
+            settings.set_enable_webrtc(true);
+            // Fake devices, for the end-to-end tests.
+            if std::env::var_os(MOCK_MEDIA_ENV).is_some() {
+                settings.set_enable_mock_capture_devices(true);
+            }
+        }
+
+        // Notifications are allowed (WebKit shows them on the desktop);
+        // microphone and camera follow the service's stored permission or
+        // ask the user. Everything else (location...) keeps WebKit's default:
+        // deny.
+        let (app_perm, id_perm) = (app.clone(), service_id.clone());
+        view.connect_permission_request(move |view, request| {
+            use crate::media::{self, Decision, MediaRequests};
+            use webkit2gtk::{
+                glib::Cast, DeviceInfoPermissionRequest, UserMediaPermissionRequest,
+                UserMediaPermissionRequestExt,
+            };
             if request.is::<NotificationPermissionRequest>() {
                 request.allow();
                 return true;
             }
+            let permission = app_perm
+                .state::<ConfigStore>()
+                .snapshot()
+                .service(&id_perm)
+                .map(|s| s.media_permission)
+                .unwrap_or_default();
+            if let Some(user_media) = request.downcast_ref::<UserMediaPermissionRequest>() {
+                let kind = media::media_kind(
+                    user_media.is_for_audio_device(),
+                    user_media.is_for_video_device(),
+                );
+                match (media::decide(permission, kind), kind) {
+                    (Decision::Ask, Some(kind)) => {
+                        let origin = view
+                            .uri()
+                            .and_then(|uri| Url::parse(&uri).ok())
+                            .and_then(|url| url.host_str().map(str::to_string))
+                            .unwrap_or_default();
+                        let prompt = app_perm
+                            .state::<MediaRequests>()
+                            .open(&id_perm, kind, &origin);
+                        media::pending::hold(prompt.id, request.clone());
+                        media::emit_prompt(&app_perm, &prompt);
+                    }
+                    (Decision::Allow, _) => request.allow(),
+                    _ => request.deny(),
+                }
+                return true;
+            }
+            if request.is::<DeviceInfoPermissionRequest>() {
+                // Device names, only for services allowed to use them.
+                if permission == crate::config::MediaPermission::Allow {
+                    request.allow();
+                } else {
+                    request.deny();
+                }
+                return true;
+            }
             false
+        });
+
+        // Silenced services (or "do not disturb") show no notifications;
+        // clicking one opens its service.
+        let (app_note, id_note) = (app.clone(), service_id.clone());
+        view.connect_show_notification(move |_view, notification| {
+            use webkit2gtk::NotificationExt;
+            if app_note
+                .state::<ConfigStore>()
+                .snapshot()
+                .notifications_silenced(&id_note)
+            {
+                log::debug!("notification of service {id_note} silenced");
+                return true;
+            }
+            let (app_click, id_click) = (app_note.clone(), id_note.clone());
+            notification.connect_clicked(move |_| {
+                crate::tray::show_main(&app_click);
+                let payload = serde_json::json!({ "serviceId": id_click });
+                let _ = app_click.emit_to(
+                    EventTarget::webview(MAIN_WEBVIEW),
+                    NOTIFICATION_EVENT,
+                    payload,
+                );
+            });
+            false
+        });
+
+        // Back and forward availability, for the toolbar buttons.
+        let (app_load, id_load) = (app.clone(), service_id.clone());
+        view.connect_load_changed(move |view, _| {
+            emit_navigation(
+                &app_load,
+                &id_load,
+                view.can_go_back(),
+                view.can_go_forward(),
+            );
+        });
+        let (app_uri, id_uri) = (app.clone(), service_id.clone());
+        view.connect_uri_notify(move |view| {
+            emit_navigation(&app_uri, &id_uri, view.can_go_back(), view.can_go_forward());
+        });
+
+        // Mouse back and forward buttons.
+        view.connect_button_press_event(|view, event| match event.button() {
+            8 => {
+                view.go_back();
+                gtk::glib::Propagation::Stop
+            }
+            9 => {
+                view.go_forward();
+                gtk::glib::Propagation::Stop
+            }
+            _ => gtk::glib::Propagation::Proceed,
         });
     });
     if let Err(e) = result {

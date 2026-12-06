@@ -4,7 +4,7 @@
  * not its validation rules (those are tested in Rust).
  */
 import { vi } from "vitest";
-import type { AppConfig, Download, Service, ViewStatus } from "../../src/lib/types";
+import type { AppConfig, Download, PermissionPrompt, Service, ViewStatus } from "../../src/lib/types";
 
 export interface FakeBackend {
   config: AppConfig;
@@ -12,6 +12,7 @@ export interface FakeBackend {
   icons: Record<string, string>;
   workspaceLogos: Record<string, string>;
   downloads: Download[];
+  permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;
   /** Commands that must fail, with the error they reject with. */
   failures: Record<string, { code: string; message: string }>;
@@ -47,6 +48,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     icons: {},
     workspaceLogos: {},
     downloads: [],
+    permissionPrompts: [],
     loadWarning: null,
     failures: {},
     calls: [],
@@ -71,6 +73,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       icons: { ...backend.icons },
       workspaceLogos: { ...backend.workspaceLogos },
       downloads: structuredClone(backend.downloads),
+      permissionPrompts: structuredClone(backend.permissionPrompts),
       loadWarning: backend.loadWarning,
     }),
     validate_service_url: ({ url }) => (/^https?:\/\//.test(url) ? url : `https://${url}`),
@@ -130,6 +133,9 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       return snapshot();
     },
     show_service: ({ id }) => {
+      // Like Rust, showing a service selects its workspace.
+      const owner = c().services.find((x) => x.id === id)?.workspaceId;
+      if (owner) c().selectedWorkspaceId = owner;
       const ws = c().selectedWorkspaceId;
       if (id && ws) {
         c().selectedServiceByWorkspace[ws] = id;
@@ -160,6 +166,39 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     set_unread_count: () => undefined,
     open_download: () => undefined,
     show_download_in_folder: () => undefined,
+    go_back: () => undefined,
+    go_forward: () => undefined,
+    set_service_muted: ({ id, muted }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) {
+        if (muted) s.muted = true;
+        else delete s.muted;
+      }
+      return snapshot();
+    },
+    set_do_not_disturb: ({ enabled }) => {
+      if (enabled) c().doNotDisturb = true;
+      else delete c().doNotDisturb;
+      return snapshot();
+    },
+    set_media_permission: ({ id, permission }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) {
+        if (permission === "ask") delete s.mediaPermission;
+        else s.mediaPermission = permission;
+      }
+      return snapshot();
+    },
+    answer_permission_request: ({ id, allow, remember }) => {
+      const prompt = backend.permissionPrompts.find((p) => p.id === id);
+      if (!prompt) throw { code: "permission_request_not_found", message: String(id) };
+      backend.permissionPrompts = backend.permissionPrompts.filter(
+        (p) => p.id !== id && !(remember && p.serviceId === prompt.serviceId),
+      );
+      const s = c().services.find((x) => x.id === prompt.serviceId);
+      if (remember && s) s.mediaPermission = allow ? "allow" : "deny";
+      return snapshot();
+    },
     clear_downloads: () => {
       backend.downloads = backend.downloads.filter((d) => d.state === "inProgress");
       return structuredClone(backend.downloads);

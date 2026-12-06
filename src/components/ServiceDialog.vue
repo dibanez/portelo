@@ -4,7 +4,7 @@ import { api, isCommandError } from "../lib/api";
 import { CATEGORIES, catalogEntry, searchCatalog, siteUrl, type CatalogEntry } from "../lib/catalog";
 import { errorMessage } from "../lib/messages";
 import { store } from "../lib/store";
-import type { Service } from "../lib/types";
+import type { MediaPermission, Service } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
 import ModalDialog from "./ModalDialog.vue";
 import ServiceAvatar from "./ServiceAvatar.vue";
@@ -36,6 +36,8 @@ const form = ref<HTMLFormElement | null>(null);
 // Typing again clears a stale address error.
 watch([url, site], () => (urlError.value = null));
 
+/** Microphone and camera answer, only editable for an existing service. */
+const mediaPermission = ref<MediaPermission>(props.service?.mediaPermission ?? "ask");
 const moving = computed(() => !!props.service && props.service.workspaceId !== workspaceId.value);
 const results = computed(() => searchCatalog(query.value));
 const groups = computed(() =>
@@ -117,8 +119,12 @@ async function submit() {
     catalogId: entry.value?.id ?? null,
   };
   try {
-    if (props.service) await store.updateService(props.service.id, input);
-    else await store.addService(input);
+    if (props.service) {
+      await store.updateService(props.service.id, input);
+      if (mediaPermission.value !== (props.service.mediaPermission ?? "ask")) {
+        await store.setMediaPermission(props.service.id, mediaPermission.value);
+      }
+    } else await store.addService(input);
     emit("close");
   } catch (e) {
     const code = isCommandError(e) ? e.code : "";
@@ -259,6 +265,20 @@ async function submit() {
         >
           <option v-for="ws in store.workspaces.value" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
         </select>
+      </label>
+
+      <label v-if="editing" class="block">
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">Micrófono y cámara</span>
+        <select
+          v-model="mediaPermission"
+          data-field="media"
+          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+        >
+          <option value="ask">Preguntar cada vez</option>
+          <option value="allow">Permitir siempre</option>
+          <option value="deny">Denegar siempre</option>
+        </select>
+        <span class="mt-1 block text-xs text-mist-400">Para llamadas y videollamadas. Compartir la pantalla no está disponible.</span>
       </label>
 
       <p v-if="moving" class="rounded-xl bg-mist-100 px-3 py-2 text-xs leading-relaxed text-navy-700">

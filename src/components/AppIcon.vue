@@ -24,6 +24,12 @@ const PATHS = {
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   folder: "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
+  bell: "M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 21a2 2 0 0 0 4 0",
+  bellOff: "M6 16v-5a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8M10 21a2 2 0 0 0 4 0M3 3l18 18",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  camera: "M3 7h12v10H3zM15 10l6-3v10l-6-3",
+  back: "M15 6l-6 6 6 6",
+  forward: "M9 6l6 6-6 6",
 } as const;
 export { PATHS };
 </script>

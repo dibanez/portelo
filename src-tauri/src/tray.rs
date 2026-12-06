@@ -22,6 +22,8 @@ use crate::{
 
 pub const TRAY_ID: &str = "portelo";
 pub const SELECT_WORKSPACE_EVENT: &str = "tray-select-workspace";
+pub const DO_NOT_DISTURB_EVENT: &str = "do-not-disturb-changed";
+const DO_NOT_DISTURB_ID: &str = "dnd";
 const SHOW_ID: &str = "show";
 const QUIT_ID: &str = "quit";
 const WORKSPACE_PREFIX: &str = "ws:";
@@ -47,12 +49,14 @@ impl TrayState {
 #[derive(Debug, PartialEq, Eq)]
 pub enum MenuAction {
     SelectWorkspace(String),
+    ToggleDoNotDisturb,
     Show,
     Quit,
 }
 
 pub fn parse_menu_id(id: &str) -> Option<MenuAction> {
     match id {
+        DO_NOT_DISTURB_ID => Some(MenuAction::ToggleDoNotDisturb),
         SHOW_ID => Some(MenuAction::Show),
         QUIT_ID => Some(MenuAction::Quit),
         _ => id
@@ -254,6 +258,14 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     if !config.workspaces.is_empty() {
         items.push(Box::new(PredefinedMenuItem::separator(app)?));
     }
+    items.push(Box::new(CheckMenuItem::with_id(
+        app,
+        DO_NOT_DISTURB_ID,
+        "No molestar",
+        true,
+        config.do_not_disturb,
+        None::<&str>,
+    )?));
     items.push(Box::new(MenuItem::with_id(
         app,
         SHOW_ID,
@@ -287,10 +299,32 @@ fn handle_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
             // A check item toggles itself when clicked; restore the real state.
             refresh(app);
         }
+        Some(MenuAction::ToggleDoNotDisturb) => {
+            let enabled = !app.state::<ConfigStore>().snapshot().do_not_disturb;
+            set_do_not_disturb(app, enabled);
+        }
         Some(MenuAction::Show) => show_main(app),
         Some(MenuAction::Quit) => app.exit(0),
         None => {}
     }
+}
+
+/// Turns "do not disturb" on or off from the tray, and tells the UI.
+fn set_do_not_disturb<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
+    let store = app.state::<ConfigStore>();
+    if let Err(e) = store.update(|c| {
+        c.do_not_disturb = enabled;
+        Ok(())
+    }) {
+        log::warn!("cannot store do not disturb: {e}");
+    }
+    let payload = serde_json::json!({ "enabled": store.snapshot().do_not_disturb });
+    let _ = app.emit_to(
+        EventTarget::webview(MAIN_WEBVIEW),
+        DO_NOT_DISTURB_EVENT,
+        payload,
+    );
+    refresh(app);
 }
 
 /// Brings the main window back from the tray, minimized or hidden state.
@@ -311,6 +345,7 @@ mod tests {
     fn parses_menu_ids() {
         assert_eq!(parse_menu_id("show"), Some(MenuAction::Show));
         assert_eq!(parse_menu_id("quit"), Some(MenuAction::Quit));
+        assert_eq!(parse_menu_id("dnd"), Some(MenuAction::ToggleDoNotDisturb));
         assert_eq!(
             parse_menu_id("ws:abc"),
             Some(MenuAction::SelectWorkspace("abc".into()))

@@ -12,10 +12,12 @@ use tauri::{AppHandle, Runtime, State, Webview};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
-    config::{new_id, AppConfig, ConfigStore, Service, Workspace},
+    config::{new_id, AppConfig, ConfigStore, MediaPermission, Service, Workspace},
     downloads::{Download, DownloadManager},
     error::{AppError, AppResult},
-    icons, tray,
+    icons,
+    media::{self, MediaRequests, PermissionPrompt},
+    tray,
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
     zoom::{self, ZoomStep},
@@ -63,6 +65,8 @@ pub struct AppState {
     workspace_logos: HashMap<String, String>,
     /// Downloads of this session, oldest first.
     downloads: Vec<Download>,
+    /// Microphone and camera requests waiting for an answer.
+    permission_prompts: Vec<PermissionPrompt>,
     /// `reason|backup_path` when the stored config could not be used.
     load_warning: Option<String>,
 }
@@ -73,6 +77,7 @@ pub fn get_state<R: Runtime>(
     store: State<'_, ConfigStore>,
     views: State<'_, ViewManager>,
     downloads: State<'_, DownloadManager>,
+    media_requests: State<'_, MediaRequests>,
 ) -> AppResult<AppState> {
     ensure_main(&webview)?;
     let config = store.snapshot();
@@ -90,6 +95,7 @@ pub fn get_state<R: Runtime>(
         icons,
         workspace_logos,
         downloads: downloads.list(),
+        permission_prompts: media_requests.list(),
         load_warning: store.take_load_warning(),
     })
 }
@@ -251,6 +257,8 @@ pub fn add_service<R: Runtime>(
             workspace_id,
             catalog_id,
             zoom: None,
+            muted: false,
+            media_permission: MediaPermission::Ask,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -470,6 +478,127 @@ pub fn zoom_service<R: Runtime>(
         Ok(level)
     })?;
     views.set_zoom(&app, &id, level)?;
+    Ok(config)
+}
+
+/// Goes back in the history of a loaded service.
+#[tauri::command]
+pub async fn go_back<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.navigate_history(&app, &id, false)
+}
+
+#[tauri::command]
+pub async fn go_forward<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.navigate_history(&app, &id, true)
+}
+
+/// Silences (or not) the desktop notifications of a service.
+#[tauri::command]
+pub fn set_service_muted<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    muted: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.muted = muted;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Silences the desktop notifications of every service.
+#[tauri::command]
+pub fn set_do_not_disturb<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    enabled: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.do_not_disturb = enabled;
+        Ok(())
+    })?;
+    tray::refresh(&app);
+    Ok(config)
+}
+
+/// Stores how a service's microphone and camera requests are answered.
+/// Requests waiting for the user follow a new allow or deny at once.
+#[tauri::command]
+pub fn set_media_permission<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    media_requests: State<'_, MediaRequests>,
+    id: String,
+    permission: MediaPermission,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.media_permission = permission;
+        Ok(())
+    })?;
+    if permission != MediaPermission::Ask {
+        let open = media_requests.take_for_service(&id);
+        media::resolve(&app, open, permission == MediaPermission::Allow);
+    }
+    Ok(config)
+}
+
+/// Answers a microphone or camera request. With `remember`, the answer is
+/// stored for the service and applied to its other waiting requests.
+#[tauri::command]
+pub fn answer_permission_request<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    media_requests: State<'_, MediaRequests>,
+    id: u64,
+    allow: bool,
+    remember: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let prompt = media_requests.take(id)?;
+    let service_id = prompt.service_id.clone();
+    let mut prompts = vec![prompt];
+    let config = if remember {
+        let stored = store.update(|c| {
+            c.service_mut(&service_id)?.media_permission = if allow {
+                MediaPermission::Allow
+            } else {
+                MediaPermission::Deny
+            };
+            Ok(())
+        });
+        match stored {
+            Ok((_, config)) => {
+                prompts.extend(media_requests.take_for_service(&service_id));
+                config
+            }
+            Err(e) => {
+                media::resolve(&app, prompts, false);
+                return Err(e);
+            }
+        }
+    } else {
+        store.snapshot()
+    };
+    media::resolve(&app, prompts, allow);
     Ok(config)
 }
 

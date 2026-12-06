@@ -8,12 +8,30 @@ import ServiceAvatar from "./ServiceAvatar.vue";
 const service = store.activeService;
 const status = computed(() => (service.value ? (store.state.views[service.value.id] ?? null) : null));
 const pageTitle = computed(() => (service.value ? store.state.titles[service.value.id] : undefined));
+const navigation = computed(() => (service.value ? store.state.navigation[service.value.id] : undefined));
+// Without history information (other platforms), both stay enabled.
+const canGoBack = computed(() => !!status.value && (navigation.value?.canGoBack ?? true));
+const canGoForward = computed(() => !!status.value && (navigation.value?.canGoForward ?? true));
 const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100));
 </script>
 
 <template>
   <header class="flex h-14 shrink-0 items-center gap-3 border-b border-mist-200 bg-white px-4">
     <template v-if="service">
+      <div class="-ml-1 flex items-center">
+        <button class="toolbar-btn" :disabled="!canGoBack" title="Atrás (Alt+←)" aria-label="Atrás" @click="store.goBack(service.id)">
+          <AppIcon name="back" />
+        </button>
+        <button
+          class="toolbar-btn"
+          :disabled="!canGoForward"
+          title="Adelante (Alt+→)"
+          aria-label="Adelante"
+          @click="store.goForward(service.id)"
+        >
+          <AppIcon name="forward" />
+        </button>
+      </div>
       <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="sm" />
       <div class="min-w-0 flex-1">
         <div class="truncate text-sm font-semibold text-navy-900">{{ service.name }}</div>

@@ -1,8 +1,13 @@
 import { computed, reactive, watch } from "vue";
 import {
   api,
+  onDoNotDisturbChanged,
   onDownload,
   onFindResult,
+  onNotificationClicked,
+  onPermissionRequest,
+  onPermissionRequestDone,
+  onServiceNavigation,
   onServiceIcon,
   onServiceStatus,
   onServiceTitle,
@@ -12,7 +17,18 @@ import {
 import { catalogEntry } from "./catalog";
 import { configWarningMessage, errorMessage } from "./messages";
 import type { ShortcutAction } from "./shortcuts";
-import type { AppConfig, Bounds, Download, Service, ServiceInput, ViewStatus, ZoomStep } from "./types";
+import type {
+  AppConfig,
+  Bounds,
+  Download,
+  MediaPermission,
+  NavigationState,
+  PermissionPrompt,
+  Service,
+  ServiceInput,
+  ViewStatus,
+  ZoomStep,
+} from "./types";
 import { unreadFromTitle } from "./unread";
 
 interface Notice {
@@ -37,6 +53,10 @@ const state = reactive({
   opening: null as string | null,
   /** Downloads of this session, oldest first. */
   downloads: [] as Download[],
+  /** Microphone and camera requests waiting for an answer, oldest first. */
+  permissionPrompts: [] as PermissionPrompt[],
+  /** Back and forward availability of loaded services (Linux only). */
+  navigation: {} as Record<string, NavigationState>,
   /** Downloads hidden from the downloads bar. */
   dismissedDownloads: [] as number[],
   /** Find in page of the active service. */
@@ -180,9 +200,25 @@ export const store = {
       if (state.find.open && serviceId === activeServiceId.value) state.find.matches = matches;
     });
     await onTraySelectWorkspace((id) => void store.selectWorkspace(id));
+    await onNotificationClicked((serviceId) => void store.openFromNotification(serviceId));
+    await onPermissionRequest((prompt) => {
+      if (!state.permissionPrompts.some((p) => p.id === prompt.id)) state.permissionPrompts.push(prompt);
+    });
+    await onPermissionRequestDone((id) => {
+      state.permissionPrompts = state.permissionPrompts.filter((p) => p.id !== id);
+    });
+    await onServiceNavigation(({ serviceId, canGoBack, canGoForward }) => {
+      state.navigation[serviceId] = { canGoBack, canGoForward };
+    });
+    await onDoNotDisturbChanged((enabled) => {
+      if (state.config) state.config.doNotDisturb = enabled;
+    });
     await onServiceStatus(({ serviceId, status }) => {
       if (status) state.views[serviceId] = status;
-      else delete state.views[serviceId];
+      else {
+        delete state.views[serviceId];
+        delete state.navigation[serviceId];
+      }
     });
     await onServiceTitle(({ serviceId, title }) => {
       state.titles[serviceId] = title;
@@ -197,6 +233,7 @@ export const store = {
       state.icons = initial.icons;
       state.workspaceLogos = initial.workspaceLogos;
       state.downloads = initial.downloads ?? [];
+      state.permissionPrompts = initial.permissionPrompts ?? [];
       if (initial.loadWarning) {
         state.notice = { kind: "info", text: configWarningMessage(initial.loadWarning) };
       }
@@ -372,7 +409,50 @@ export const store = {
         return store.zoom(service.id, "out");
       case "zoom-reset":
         return store.zoom(service.id, "reset");
+      case "back":
+        return store.goBack(service.id);
+      case "forward":
+        return store.goForward(service.id);
     }
+  },
+
+  async goBack(id: string): Promise<void> {
+    if (state.views[id]) await attempt(() => api.goBack(id));
+  },
+
+  async goForward(id: string): Promise<void> {
+    if (state.views[id]) await attempt(() => api.goForward(id));
+  },
+
+  /** A notification was clicked: show its service, whatever the workspace. */
+  async openFromNotification(serviceId: string) {
+    if (state.config?.services.some((s) => s.id === serviceId)) await showService(serviceId);
+  },
+
+  async setMuted(id: string, muted: boolean) {
+    const config = await attempt(() => api.setServiceMuted(id, muted));
+    if (config) state.config = config;
+  },
+
+  async setDoNotDisturb(enabled: boolean) {
+    const config = await attempt(() => api.setDoNotDisturb(enabled));
+    if (config) state.config = config;
+  },
+
+  /** Throws, so the service form can show the error. */
+  async setMediaPermission(id: string, permission: MediaPermission) {
+    state.config = await api.setMediaPermission(id, permission);
+  },
+
+  /** Answers a microphone or camera request; `remember` stores the answer for the service. */
+  async answerPermission(id: number, allow: boolean, remember: boolean) {
+    const prompt = state.permissionPrompts.find((p) => p.id === id);
+    const config = await attempt(() => api.answerPermissionRequest(id, allow, remember));
+    // Answered (or already gone): the prompt goes away either way.
+    state.permissionPrompts = state.permissionPrompts.filter(
+      (p) => p.id !== id && !(remember && config && p.serviceId === prompt?.serviceId),
+    );
+    if (config) state.config = config;
   },
 
   /** Selects the next (1) or previous (-1) service of the workspace, wrapping around. */

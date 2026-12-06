@@ -19,7 +19,7 @@ const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) === "1");
 const menuFor = ref<string | null>(null);
 /** Fixed position of the menu when folded, so the scrolling list does not clip it. */
 const menuPosition = ref<{ left: number; top: number } | null>(null);
-const MENU_HEIGHT = 280;
+const MENU_HEIGHT = 320;
 const dragging = ref<string | null>(null);
 const dropTarget = ref<string | null>(null);
 
@@ -186,7 +186,17 @@ onBeforeUnmount(() => {
             </span>
             <template v-if="!collapsed">
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-medium">{{ service.name }}</span>
+                <span class="flex items-center gap-1 truncate text-sm font-medium">
+                  <span class="truncate">{{ service.name }}</span>
+                  <AppIcon
+                    v-if="service.muted"
+                    name="bellOff"
+                    :size="13"
+                    class="shrink-0 text-navy-300"
+                    role="img"
+                    aria-label="Notificaciones silenciadas"
+                  />
+                </span>
                 <span class="block truncate text-xs text-navy-300">{{ host(service.url) }}</span>
               </span>
               <span
@@ -230,6 +240,10 @@ onBeforeUnmount(() => {
           </button>
           <button class="menu-item" role="menuitem" @click="menuAction(() => store.moveService(service.id, 1))">
             <AppIcon name="down" :size="16" /> Bajar
+          </button>
+          <button class="menu-item" role="menuitem" @click="menuAction(() => store.setMuted(service.id, !service.muted))">
+            <AppIcon :name="service.muted ? 'bell' : 'bellOff'" :size="16" />
+            {{ service.muted ? "Activar notificaciones" : "Silenciar notificaciones" }}
           </button>
           <button
             v-if="statusOf(service.id)"

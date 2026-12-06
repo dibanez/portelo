@@ -33,6 +33,12 @@
     "allow-set-unread-count",
     "allow-open-download",
     "allow-show-download-in-folder",
-    "allow-clear-downloads"
+    "allow-clear-downloads",
+    "allow-go-back",
+    "allow-go-forward",
+    "allow-set-service-muted",
+    "allow-set-do-not-disturb",
+    "allow-set-media-permission",
+    "allow-answer-permission-request"
   ]
 }

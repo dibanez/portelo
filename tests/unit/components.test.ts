@@ -286,6 +286,24 @@ describe("ServiceDialog", () => {
     await dialog.find("form").trigger("submit");
     await flush();
     expect(backend.callsTo("update_service")[0]).toMatchObject({ id: "a", input: { workspaceId: "w2" } });
+    // The microphone and camera setting is only sent when it changes.
+    expect(backend.callsTo("set_media_permission")).toEqual([]);
+  });
+
+  it("sets how microphone and camera requests are answered", async () => {
+    const dialog = await open(store.servicesOf("w1")[0]);
+    await dialog.find('[data-field="media"]').setValue("allow");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_media_permission")).toEqual([{ id: "a", permission: "allow" }]);
+    expect(store.servicesOf("w1")[0]?.mediaPermission).toBe("allow");
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+
+  it("does not offer the microphone setting when adding", async () => {
+    const dialog = await open();
+    await dialog.findAll("button").find((b) => b.text().includes("Otro servicio"))?.trigger("click");
+    expect(dialog.find('[data-field="media"]').exists()).toBe(false);
   });
 });
 
@@ -460,6 +478,20 @@ describe("WorkspaceRail", () => {
     expect(store.state.overlays).toBe(0);
   });
 
+  it("toggles do not disturb", async () => {
+    const rail = await open();
+    const button = rail.find('[aria-label="No molestar"]');
+    expect(button.attributes("aria-pressed")).toBe("false");
+    await button.trigger("click");
+    await flush();
+    expect(backend.callsTo("set_do_not_disturb")).toEqual([{ enabled: true }]);
+    expect(rail.find('[aria-label="No molestar"]').attributes("aria-pressed")).toBe("true");
+    // Turned off from the tray menu.
+    backend.emit("do-not-disturb-changed", { enabled: false });
+    await flushPromises();
+    expect(rail.find('[aria-label="No molestar"]').attributes("aria-pressed")).toBe("false");
+  });
+
   it("shows the unread messages of each workspace", async () => {
     store.state.titles.c = "(120) Inbox";
     const rail = await open();
@@ -492,6 +524,24 @@ describe("ServiceToolbar", () => {
     expect(backend.callsTo("reload_service")).toEqual([{ id: "a" }]);
     expect(backend.callsTo("open_service_in_browser")).toEqual([{ id: "a" }]);
     expect(backend.callsTo("unload_service")).toEqual([{ id: "a" }]);
+  });
+
+  it("goes back and forward, following the page history", async () => {
+    const ServiceToolbar = await component("ServiceToolbar");
+    const toolbar = track(mount(ServiceToolbar));
+    const back = () => toolbar.find('[aria-label="Atrás"]');
+    const forward = () => toolbar.find('[aria-label="Adelante"]');
+    expect(back().attributes("disabled")).toBeDefined();
+    store.state.views.a = { state: "loaded" };
+    await flushPromises();
+    // No history information yet (other platforms): both enabled.
+    expect(back().attributes("disabled")).toBeUndefined();
+    backend.emit("service-navigation", { serviceId: "a", canGoBack: true, canGoForward: false });
+    await flushPromises();
+    expect(forward().attributes("disabled")).toBeDefined();
+    await back().trigger("click");
+    await flush();
+    expect(backend.callsTo("go_back")).toEqual([{ id: "a" }]);
   });
 
   it("shows the zoom level and resets it", async () => {
@@ -582,6 +632,50 @@ describe("FindBar", () => {
     await flushPromises();
     expect(store.state.find.open).toBe(false);
     expect(backend.callsTo("stop_find")).toEqual([{ id: "a" }]);
+  });
+});
+
+describe("PermissionBar", () => {
+  async function open() {
+    const PermissionBar = await component("PermissionBar");
+    return track(mount(PermissionBar));
+  }
+
+  it("asks for the microphone and camera, naming the service and the page", async () => {
+    const bar = await open();
+    expect(bar.find("section").exists()).toBe(false);
+    backend.permissionPrompts = [{ id: 1, serviceId: "a", kind: "microphoneAndCamera", origin: "meet.example.com" }];
+    backend.emit("permission-request", backend.permissionPrompts[0]);
+    await flushPromises();
+    expect(bar.text()).toContain("A (meet.example.com) quiere usar el micrófono y la cámara.");
+    await bar.findAll("button").find((b) => b.text() === "Permitir")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("answer_permission_request")).toEqual([{ id: 1, allow: true, remember: true }]);
+    expect(store.servicesOf("w1")[0]?.mediaPermission).toBe("allow");
+    expect(bar.find("section").exists()).toBe(false);
+  });
+
+  it("can deny once without remembering", async () => {
+    const bar = await open();
+    backend.permissionPrompts = [{ id: 2, serviceId: "b", kind: "camera", origin: "" }];
+    backend.emit("permission-request", backend.permissionPrompts[0]);
+    await flushPromises();
+    expect(bar.text()).toContain("B quiere usar la cámara.");
+    await bar.find('input[type="checkbox"]').setValue(false);
+    await bar.findAll("button").find((b) => b.text() === "Denegar")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("answer_permission_request")).toEqual([{ id: 2, allow: false, remember: false }]);
+    expect(store.servicesOf("w1")[1]?.mediaPermission).toBeUndefined();
+  });
+
+  it("drops prompts answered elsewhere", async () => {
+    const bar = await open();
+    backend.emit("permission-request", { id: 3, serviceId: "a", kind: "microphone", origin: "" });
+    await flushPromises();
+    expect(bar.text()).toContain("el micrófono");
+    backend.emit("permission-request-done", { id: 3 });
+    await flushPromises();
+    expect(bar.find("section").exists()).toBe(false);
   });
 });
 

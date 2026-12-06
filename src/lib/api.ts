@@ -6,6 +6,9 @@ import type {
   Bounds,
   CommandError,
   Download,
+  MediaPermission,
+  NavigationState,
+  PermissionPrompt,
   Service,
   ServiceInput,
   ViewStatus,
@@ -53,6 +56,15 @@ export const api = {
   openDownload: (id: number) => invoke<void>("open_download", { id }),
   showDownloadInFolder: (id: number) => invoke<void>("show_download_in_folder", { id }),
   clearDownloads: () => invoke<Download[]>("clear_downloads"),
+
+  goBack: (id: string) => invoke<void>("go_back", { id }),
+  goForward: (id: string) => invoke<void>("go_forward", { id }),
+  setServiceMuted: (id: string, muted: boolean) => invoke<AppConfig>("set_service_muted", { id, muted }),
+  setDoNotDisturb: (enabled: boolean) => invoke<AppConfig>("set_do_not_disturb", { enabled }),
+  setMediaPermission: (id: string, permission: MediaPermission) =>
+    invoke<AppConfig>("set_media_permission", { id, permission }),
+  answerPermissionRequest: (id: number, allow: boolean, remember: boolean) =>
+    invoke<AppConfig>("answer_permission_request", { id, allow, remember }),
 };
 
 export interface StatusEvent {
@@ -101,4 +113,28 @@ export function onFindResult(handler: (event: FindResultEvent) => void): Promise
 
 export function onTraySelectWorkspace(handler: (id: string) => void): Promise<UnlistenFn> {
   return listen<{ id: string }>("tray-select-workspace", (e) => handler(e.payload.id));
+}
+
+export function onNotificationClicked(handler: (serviceId: string) => void): Promise<UnlistenFn> {
+  return listen<{ serviceId: string }>("notification-clicked", (e) => handler(e.payload.serviceId));
+}
+
+export function onPermissionRequest(handler: (prompt: PermissionPrompt) => void): Promise<UnlistenFn> {
+  return listen<PermissionPrompt>("permission-request", (e) => handler(e.payload));
+}
+
+export function onPermissionRequestDone(handler: (id: number) => void): Promise<UnlistenFn> {
+  return listen<{ id: number }>("permission-request-done", (e) => handler(e.payload.id));
+}
+
+export interface NavigationEvent extends NavigationState {
+  serviceId: string;
+}
+
+export function onServiceNavigation(handler: (event: NavigationEvent) => void): Promise<UnlistenFn> {
+  return listen<NavigationEvent>("service-navigation", (e) => handler(e.payload));
+}
+
+export function onDoNotDisturbChanged(handler: (enabled: boolean) => void): Promise<UnlistenFn> {
+  return listen<{ enabled: boolean }>("do-not-disturb-changed", (e) => handler(e.payload.enabled));
 }

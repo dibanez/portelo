@@ -32,6 +32,15 @@ describe("shortcutFor", () => {
     expect(key("0")).toBe("zoom-reset");
   });
 
+  it("goes back and forward with Alt+arrows and the browser keys", () => {
+    expect(key("ArrowLeft", { ctrlKey: false, altKey: true })).toBe("back");
+    expect(key("ArrowRight", { ctrlKey: false, altKey: true })).toBe("forward");
+    expect(key("BrowserBack", { ctrlKey: false })).toBe("back");
+    expect(key("BrowserForward", { ctrlKey: false })).toBe("forward");
+    expect(key("ArrowLeft", { altKey: true })).toBeNull();
+    expect(key("ArrowLeft", { ctrlKey: false })).toBeNull();
+  });
+
   it("accepts Cmd on macOS and leaves Alt and other keys alone", () => {
     expect(key("r", { ctrlKey: false, metaKey: true })).toBe("reload");
     expect(key("r", { altKey: true })).toBeNull();

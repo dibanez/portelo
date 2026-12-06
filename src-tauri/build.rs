@@ -26,6 +26,12 @@ const APP_COMMANDS: &[&str] = &[
     "open_download",
     "show_download_in_folder",
     "clear_downloads",
+    "go_back",
+    "go_forward",
+    "set_service_muted",
+    "set_do_not_disturb",
+    "set_media_permission",
+    "answer_permission_request",
 ];
 
 fn main() {

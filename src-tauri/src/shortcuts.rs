@@ -20,6 +20,8 @@ pub enum Shortcut {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    Back,
+    Forward,
 }
 
 impl Shortcut {
@@ -34,6 +36,8 @@ impl Shortcut {
             Shortcut::ZoomIn => "zoom-in".into(),
             Shortcut::ZoomOut => "zoom-out".into(),
             Shortcut::ZoomReset => "zoom-reset".into(),
+            Shortcut::Back => "back".into(),
+            Shortcut::Forward => "forward".into(),
         }
     }
 }
@@ -44,14 +48,24 @@ pub struct ShortcutPayload {
 }
 
 /// Maps a key press to a shortcut. `key` is the GDK key name (`r`, `Tab`,
-/// `ISO_Left_Tab`, `plus`, `KP_Add`, `F5`...). Shortcuts with Alt are left to
-/// the page.
+/// `ISO_Left_Tab`, `plus`, `KP_Add`, `F5`, `Left`...). Other shortcuts with
+/// Alt than Alt+Left/Right are left to the page.
 pub fn shortcut_for(key: &str, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
     if alt {
-        return None;
+        return match key {
+            "Left" if !ctrl && !shift => Some(Shortcut::Back),
+            "Right" if !ctrl && !shift => Some(Shortcut::Forward),
+            _ => None,
+        };
     }
     if !ctrl {
-        return (key == "F5").then_some(Shortcut::Reload);
+        return match key {
+            "F5" => Some(Shortcut::Reload),
+            // Dedicated keys of some keyboards.
+            "Back" => Some(Shortcut::Back),
+            "Forward" => Some(Shortcut::Forward),
+            _ => None,
+        };
     }
     let digit = key.strip_prefix("KP_").unwrap_or(key);
     if let Ok(n @ 1..=9) = digit.parse::<u8>() {
@@ -84,6 +98,8 @@ pub fn all_actions() -> Vec<String> {
             Shortcut::ZoomIn,
             Shortcut::ZoomOut,
             Shortcut::ZoomReset,
+            Shortcut::Back,
+            Shortcut::Forward,
         ]
         .map(Shortcut::action),
     );
@@ -138,6 +154,26 @@ mod tests {
     }
 
     #[test]
+    fn alt_arrows_go_back_and_forward() {
+        assert_eq!(
+            shortcut_for("Left", false, false, true),
+            Some(Shortcut::Back)
+        );
+        assert_eq!(
+            shortcut_for("Right", false, false, true),
+            Some(Shortcut::Forward)
+        );
+        assert_eq!(
+            shortcut_for("Back", false, false, false),
+            Some(Shortcut::Back)
+        );
+        // Ctrl+Alt+Left (workspace switching in some desktops) and plain arrows stay.
+        assert_eq!(shortcut_for("Left", true, false, true), None);
+        assert_eq!(shortcut_for("Left", false, false, false), None);
+        assert_eq!(shortcut_for("Up", false, false, true), None);
+    }
+
+    #[test]
     fn leaves_other_keys_to_the_page() {
         assert_eq!(ctrl("c"), None);
         assert_eq!(ctrl("v"), None);
@@ -150,6 +186,6 @@ mod tests {
     fn action_names_are_stable() {
         assert_eq!(Shortcut::Workspace(2).action(), "workspace:2");
         assert_eq!(Shortcut::ZoomReset.action(), "zoom-reset");
-        assert_eq!(all_actions().len(), 16);
+        assert_eq!(all_actions().len(), 18);
     }
 }

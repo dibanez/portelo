@@ -7,6 +7,7 @@ mod error;
 mod icons;
 #[cfg(target_os = "linux")]
 mod linux_layout;
+mod media;
 mod navigation;
 mod shortcuts;
 mod tray;
@@ -21,6 +22,7 @@ use tauri::{LogicalPosition, Manager, WebviewBuilder, WebviewUrl, WindowEvent};
 use crate::{
     config::ConfigStore,
     downloads::DownloadManager,
+    media::MediaRequests,
     tray::TrayState,
     views::{ViewManager, MAIN_WEBVIEW, MAIN_WINDOW},
 };
@@ -56,6 +58,7 @@ pub fn run() {
             app.manage(ViewManager::default());
             app.manage(DownloadManager::default());
             app.manage(TrayState::default());
+            app.manage(MediaRequests::default());
 
             // The main window hosts several webviews: the local Portelo UI,
             // which fills the window, and one child webview per loaded service.
@@ -123,6 +126,12 @@ pub fn run() {
             commands::open_download,
             commands::show_download_in_folder,
             commands::clear_downloads,
+            commands::go_back,
+            commands::go_forward,
+            commands::set_service_muted,
+            commands::set_do_not_disturb,
+            commands::set_media_permission,
+            commands::answer_permission_request,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Portelo");

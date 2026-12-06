@@ -2,7 +2,7 @@
  * Cross-checks between the Rust backend and the Vue frontend, so a command or
  * an error code added on one side cannot be forgotten on the other.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { errorMessage } from "../../src/lib/messages";
@@ -71,12 +71,10 @@ describe("backend/frontend contract", () => {
   });
 
   it("listens to every event the backend emits", () => {
-    const rustEvents = [
-      ...matches(read("src-tauri/src/views.rs"), /_EVENT: &str = "([a-z-]+)"/g),
-      ...matches(read("src-tauri/src/shortcuts.rs"), /_EVENT: &str = "([a-z-]+)"/g),
-      ...matches(read("src-tauri/src/downloads.rs"), /_EVENT: &str = "([a-z-]+)"/g),
-      ...matches(read("src-tauri/src/tray.rs"), /_EVENT: &str = "([a-z-]+)"/g),
-    ].sort();
+    const rustEvents = readdirSync(resolve(root, "src-tauri/src"))
+      .filter((file) => file.endsWith(".rs"))
+      .flatMap((file) => matches(read(`src-tauri/src/${file}`), /_EVENT: &str = "([a-z-]+)"/g))
+      .sort();
     const uiEvents = matches(read("src/lib/api.ts"), /listen<[^>]*>\("([a-z-]+)"/g).sort();
     expect(uiEvents).toEqual(rustEvents);
   });

@@ -41,6 +41,33 @@ pub struct Service {
     /// Zoom level of the service pages; `None` is 100 %.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<f64>,
+    /// Desktop notifications of this service are silenced.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub muted: bool,
+    /// Answer to the service's requests for the microphone and camera.
+    #[serde(default, skip_serializing_if = "MediaPermission::is_ask")]
+    pub media_permission: MediaPermission,
+}
+
+/// Stored answer to microphone and camera requests of a service.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaPermission {
+    /// Ask the user every time (the default).
+    #[default]
+    Ask,
+    Allow,
+    Deny,
+}
+
+impl MediaPermission {
+    fn is_ask(&self) -> bool {
+        *self == MediaPermission::Ask
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -59,6 +86,9 @@ pub struct AppConfig {
     /// Profiles of deleted services whose directory could not be removed yet.
     #[serde(default)]
     pub pending_profile_deletions: Vec<String>,
+    /// Silences the desktop notifications of every service.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub do_not_disturb: bool,
 }
 
 impl Default for AppConfig {
@@ -74,6 +104,7 @@ impl Default for AppConfig {
             services: Vec::new(),
             selected_service_by_workspace: HashMap::new(),
             pending_profile_deletions: Vec::new(),
+            do_not_disturb: false,
         }
     }
 }
@@ -95,6 +126,11 @@ impl AppConfig {
             .iter()
             .find(|s| s.id == id)
             .ok_or_else(|| AppError::ServiceNotFound(id.to_string()))
+    }
+
+    /// Whether the desktop notifications of a service must not be shown.
+    pub fn notifications_silenced(&self, service_id: &str) -> bool {
+        self.do_not_disturb || self.service(service_id).map_or(true, |s| s.muted)
     }
 
     pub fn service_mut(&mut self, id: &str) -> AppResult<&mut Service> {
@@ -386,6 +422,8 @@ mod tests {
             workspace_id: ws.into(),
             catalog_id: None,
             zoom: None,
+            muted: false,
+            media_permission: MediaPermission::Ask,
         }
     }
 
@@ -508,6 +546,41 @@ mod tests {
             "services":[{"id":"s","name":"S","url":"https://a.b/","workspaceId":"w"}]}"#;
         let config = parse_config(raw).unwrap();
         assert_eq!(config.services[0].catalog_id, None);
+        assert!(!config.services[0].muted);
+        assert_eq!(config.services[0].media_permission, MediaPermission::Ask);
+        assert!(!config.do_not_disturb);
+    }
+
+    #[test]
+    fn stores_notification_and_media_settings_only_when_set() {
+        let mut c = AppConfig::default();
+        let ws = c.workspaces[0].id.clone();
+        c.services = vec![service("a", &ws), service("b", &ws)];
+        let plain = serde_json::to_value(&c).unwrap();
+        assert!(plain.get("doNotDisturb").is_none());
+        assert!(plain["services"][0].get("muted").is_none());
+        assert!(plain["services"][0].get("mediaPermission").is_none());
+
+        c.services[0].muted = true;
+        c.services[1].media_permission = MediaPermission::Allow;
+        let value = serde_json::to_value(&c).unwrap();
+        assert_eq!(value["services"][0]["muted"], true);
+        assert_eq!(value["services"][1]["mediaPermission"], "allow");
+        assert_eq!(parse_config(&value.to_string()).unwrap(), c);
+    }
+
+    #[test]
+    fn silences_muted_services_and_do_not_disturb() {
+        let mut c = AppConfig::default();
+        let ws = c.workspaces[0].id.clone();
+        c.services = vec![service("a", &ws), service("b", &ws)];
+        c.services[0].muted = true;
+        assert!(c.notifications_silenced("a"));
+        assert!(!c.notifications_silenced("b"));
+        // Notifications of unknown (deleted) services are dropped.
+        assert!(c.notifications_silenced("gone"));
+        c.do_not_disturb = true;
+        assert!(c.notifications_silenced("b"));
     }
 
     #[test]

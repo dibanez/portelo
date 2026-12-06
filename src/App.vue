@@ -5,6 +5,7 @@ import ContentStage from "./components/ContentStage.vue";
 import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
 import DeleteWorkspaceDialog from "./components/DeleteWorkspaceDialog.vue";
 import DownloadsBar from "./components/DownloadsBar.vue";
+import PermissionBar from "./components/PermissionBar.vue";
 import ServiceDialog from "./components/ServiceDialog.vue";
 import ServiceSidebar from "./components/ServiceSidebar.vue";
 import ServiceToolbar from "./components/ServiceToolbar.vue";
@@ -65,6 +66,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           <AppIcon name="close" :size="16" />
         </button>
       </div>
+      <PermissionBar />
       <DownloadsBar />
       <ContentStage @add="dialog = { kind: 'service', service: null }" />
     </main>

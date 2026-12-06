@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Media test</title>
+<p id="result">Asking for the microphone and camera…</p>
+<script>
+  // Asks for the microphone and camera on load and reports the outcome.
+  const instance = new URLSearchParams(location.search).get("instance") ?? "media";
+  const report = (media) => {
+    document.getElementById("result").textContent = media;
+    fetch(`/report?instance=${encodeURIComponent(instance)}&media=${encodeURIComponent(media)}`);
+  };
+  navigator.mediaDevices
+    .getUserMedia({ audio: true, video: true })
+    .then((stream) => {
+      report(`ok-${stream.getTracks().length}`);
+      stream.getTracks().forEach((track) => track.stop());
+    })
+    .catch((error) => report(error.name));
+</script>

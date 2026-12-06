@@ -48,6 +48,8 @@ pub enum AppError {
     DownloadMissing(String),
     #[error("this file type is not opened directly; open it from its folder")]
     DownloadUnsafe,
+    #[error("permission request not found: {0}")]
+    PermissionRequestNotFound(u64),
     #[error("find in page is not available on this platform")]
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     Unsupported,
@@ -80,6 +82,7 @@ impl AppError {
             AppError::DownloadNotFound(_) => "download_not_found",
             AppError::DownloadMissing(_) => "download_missing",
             AppError::DownloadUnsafe => "download_unsafe",
+            AppError::PermissionRequestNotFound(_) => "permission_request_not_found",
             AppError::Unsupported => "unsupported",
             AppError::Storage(_) => "storage_error",
         }
@@ -131,6 +134,7 @@ mod tests {
             AppError::DownloadNotFound(1),
             AppError::DownloadMissing(String::new()),
             AppError::DownloadUnsafe,
+            AppError::PermissionRequestNotFound(1),
             AppError::Unsupported,
             AppError::Storage(String::new()),
         ]

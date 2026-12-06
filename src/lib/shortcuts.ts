@@ -13,6 +13,8 @@ export const SHORTCUT_ACTIONS = [
   "zoom-in",
   "zoom-out",
   "zoom-reset",
+  "back",
+  "forward",
 ] as const;
 
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
@@ -21,9 +23,25 @@ type KeyInput = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "sh
 
 /** Maps a key press in the UI to a shortcut action, if any. */
 export function shortcutFor(event: KeyInput): ShortcutAction | null {
-  if (event.altKey) return null;
   const ctrl = event.ctrlKey || event.metaKey;
-  if (!ctrl) return event.key === "F5" ? "reload" : null;
+  if (event.altKey) {
+    if (ctrl || event.shiftKey) return null;
+    if (event.key === "ArrowLeft") return "back";
+    if (event.key === "ArrowRight") return "forward";
+    return null;
+  }
+  if (!ctrl) {
+    switch (event.key) {
+      case "F5":
+        return "reload";
+      case "BrowserBack":
+        return "back";
+      case "BrowserForward":
+        return "forward";
+      default:
+        return null;
+    }
+  }
   // `code` keeps digits working on layouts where they need Shift.
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1] ?? (/^[1-9]$/.test(event.key) ? event.key : null);
   if (digit) return `workspace:${digit}` as ShortcutAction;

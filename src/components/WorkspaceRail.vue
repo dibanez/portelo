@@ -92,6 +92,16 @@ onBeforeUnmount(() => {
     >
       <AppIcon name="plus" />
     </button>
+    <button
+      class="mt-auto flex size-11 items-center justify-center rounded-xl transition"
+      :class="store.state.config?.doNotDisturb ? 'bg-clay/90 text-white hover:bg-clay' : 'text-navy-300 hover:bg-navy-700 hover:text-white'"
+      :title="store.state.config?.doNotDisturb ? 'No molestar: activado. Las notificaciones están silenciadas.' : 'No molestar: desactivado'"
+      aria-label="No molestar"
+      :aria-pressed="store.state.config?.doNotDisturb ? 'true' : 'false'"
+      @click="store.setDoNotDisturb(!store.state.config?.doNotDisturb)"
+    >
+      <AppIcon :name="store.state.config?.doNotDisturb ? 'bellOff' : 'bell'" />
+    </button>
 
     <div
       v-if="menu"

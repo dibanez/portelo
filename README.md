@@ -23,7 +23,7 @@ It is built with **Rust + Tauri 2** (window and webviews) and **Vue 3 + TypeScri
 - **Multiple accounts.** Every service has a stable ID and its own persistent profile (cookies, localStorage, IndexedDB, cache). The same URL can be added several times, and renaming, moving or restarting never changes the profile.
 - **Real icons.** Most catalog services show a bundled logo from [Simple Icons](https://simpleicons.org) (CC0). The rest, and services added by URL, use the icon their own website declares, downloaded and validated by the Rust backend. On Linux, if a site does not allow the download, the favicon WebKit loads is captured instead.
 - **Lazy loading.** On startup only the selected service is loaded; others are created the first time you open them and kept in the background. *Unload view* destroys a webview to free memory while keeping its session on disk.
-- **Toolbar.** Reload, find in page, open in the system browser and unload. Failed loads show an error card with *Retry* and *Open in browser*. The zoom level of each service is shown there when it is not 100 %.
+- **Toolbar.** Back and forward, reload, find in page, open in the system browser and unload. The mouse's back and forward buttons also work inside a service. Failed loads show an error card with *Retry* and *Open in browser*. The zoom level of each service is shown there when it is not 100 %.
 - **Collapsible service list** that shows only avatars, status and unread counts. The preference is remembered.
 - **Unread counter** taken from page titles such as `(3) WhatsApp` or `Inbox (3) - …`, shown per service, per workspace, in the tray and in the window title.
 - **System tray.** The tray icon lists the workspaces (with their `Ctrl+1…9` shortcuts), *Show Portelo* and *Quit*, and shows the total unread count. When the desktop shows tray icons, closing the window keeps Portelo running in the background; launching Portelo again also brings the window back. On GNOME the tray needs the *AppIndicator* extension (enabled by default on Ubuntu); without it, closing the window quits as usual.
@@ -36,7 +36,10 @@ It is built with **Rust + Tauri 2** (window and webviews) and **Vue 3 + TypeScri
   | `Ctrl+R` or `F5` | Reload the service |
   | `Ctrl+F` | Find in page (`Enter` / `Shift+Enter` move between matches, `Esc` closes) |
   | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset; the level is saved per service |
+  | `Alt+←` / `Alt+→` | Back / forward |
 
+- **Notifications.** Services show their own desktop notifications; clicking one opens its service. Each service can be silenced from its menu (a crossed bell marks it), and *Do not disturb* (the bell at the bottom of the left rail, or the tray menu) silences them all.
+- **Microphone and camera** for calls. The first time a service asks, Portelo asks you in a bar above the page, naming the service and the site; the answer can be remembered for that service, and changed later in *Edit service* (ask every time, always allow, always deny). Screen sharing is not available yet.
 - **Downloads.** Files are saved to your downloads folder (never overwriting an existing file) and announced in a bar above the content, with *Open* and *Show in folder*. *Open* is only offered for documents, images, audio, video and archives; any other file (programs, scripts, macro-enabled documents, HTML…) is only shown in its folder.
 
 Not in scope yet: sync between devices, a public integrations catalog and unified notifications.
@@ -125,6 +128,7 @@ src-tauri/src/
   shortcuts.rs           Keyboard shortcuts caught inside service webviews
   tray.rs                Tray icon, its menu and the unread count
   zoom.rs                Per-service zoom levels
+  media.rs               Microphone and camera requests and their prompts
   linux_layout.rs        Placement of child webviews on GTK (see below)
 src-tauri/capabilities/  Tauri permissions (local interface only)
 tests/unit/              Frontend unit tests (Vitest)
@@ -159,7 +163,7 @@ Each service uses `WebviewBuilder::data_directory(profiles/<uuid>)`. On Linux, w
   - Sign-in popups (`about:blank`, commonly used for OAuth, and known identity providers such as `accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com` or `github.com`) open in a Portelo window related to its opener: they share the profile and keep `window.opener`. These windows have no IPC access, only navigate to `http(s)`, and are closed when the service is unloaded or deleted. Their title always shows the current domain, so a page cannot pose as a Portelo or identity-provider dialog. Popups are not restricted to a fixed domain list because corporate SSO (Okta, Keycloak, ADFS…) uses custom domains and chained redirects.
   - Any other `http(s)` link opens in the system browser. Other schemes are denied.
 - **Downloads** are accepted only as plain files directly inside the downloads folder. The interface refers to them by an ID, never by path, and *Open* only accepts an allowlist of inert file types (`src-tauri/src/downloads.rs`).
-- **Web permissions:** notifications are granted (WebKitGTK shows them as desktop notifications). Camera, microphone, geolocation and screen sharing are denied, which is the WebKitGTK default.
+- **Web permissions:** notifications are granted (WebKitGTK shows them as desktop notifications) unless the service is silenced or *Do not disturb* is on. Microphone and camera follow the service's stored answer or ask the user in Portelo's own interface, outside the page, so a page cannot imitate or hide the prompt; requests still waiting are denied when the service is unloaded. Device names are only exposed to services allowed to use them. Geolocation, screen sharing and any other request are denied, which is the WebKitGTK default.
 
 ### Load failure detection
 
@@ -176,6 +180,7 @@ Linux is the supported platform. Windows and macOS builds have not been verified
 | View placement | Native `set_bounds`. | Native `set_bounds`. |
 | Load failures | Not detected yet (`NavigationCompleted` with `IsSuccess == false`). | Not detected yet (`didFailProvisionalNavigation`). |
 | Sign-in popups | `window_features` must share the opener's WebView2 environment. | Must share the same `WKWebViewConfiguration`. |
+| Microphone and camera prompts, silencing notifications, back/forward availability | Not implemented yet: requests keep the engine's default, notifications are not filtered and both history buttons stay enabled. | Same as Windows. |
 | Shortcuts inside a service, find in page | Not implemented yet: shortcuts only work while the Portelo interface has the focus, and find in page reports that it is unavailable. | Same as Windows. |
 | Drag to reorder | The main webview disables Tauri's drag-and-drop handler (`disable_drag_drop_handler`) so HTML5 drag works. | No changes needed. |
 

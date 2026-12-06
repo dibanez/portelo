@@ -33,7 +33,7 @@ PORTELO_DATA_DIR=/tmp/portelo-test npm run tauri dev
 2. Sign in with email and code. With "Sign in with Google", the Google popup must open in a Portelo window and return to Slack when done.
 3. If the identity provider blocks embedded browsers (Google may answer "This browser or app may not be secure"), use Slack's email or magic-link sign-in, or *Open in browser*.
 4. Add two Slack workspaces from different accounts as two services and check that they do not mix.
-5. Huddles need the microphone, which Portelo currently denies.
+5. Start a huddle: Portelo asks for the microphone in the bar above the page. Allow it with *Recordar* checked, and check that the call works and that the next huddle does not ask again.
 
 ## 4. Internal dashboard (Grafana or Dokploy)
 
@@ -60,12 +60,20 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 5. **Find in page.** With the focus inside a service, `Ctrl+F` opens the find bar in the toolbar with the cursor in it. Typing highlights matches and shows their number; `Enter` and `Shift+Enter` move between them; `Esc` closes the bar and the focus returns to the page.
 6. **Downloads.** Open `http://127.0.0.1:8765/download.html?file=prueba.pdf` as a service: the file lands in your downloads folder (as `prueba (1).pdf` if one already exists) and the downloads bar offers *Abrir* and *Mostrar en la carpeta*. With `?file=prueba.sh`, only *Mostrar en la carpeta* is offered.
 
+## 7. Notifications, microphone and camera, history
+
+1. With Telegram or Slack open, receive a message while another service is shown: a desktop notification appears. Click it: Portelo comes to the front showing that service, even from another workspace or from the tray.
+2. Choose *Silenciar notificaciones* in the service's menu: a crossed bell appears next to its name and new messages show no notification (the unread counter still updates). Undo it, then turn on *No molestar* in the rail or the tray: no service shows notifications until it is turned off.
+3. Join a Google Meet or Teams call: the bar above the page asks for the microphone and camera, naming the service and the site. Deny it without *Recordar*: the call has no devices and the next attempt asks again. Allow it with *Recordar*: the call works, and *Editar servicio* shows "Permitir siempre".
+4. Browse inside a service: *Atrás* and *Adelante* in the toolbar, `Alt+←`/`Alt+→` and the mouse's side buttons move through its history, and the buttons are disabled when there is nowhere to go.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:
 
 - Completing sign-in in Telegram, Slack (including the Google popup) and a self-hosted Grafana or Dokploy.
-- Receiving desktop notifications from those services.
+- Receiving desktop notifications from those services, and clicking them (the end-to-end tests cannot see desktop notifications).
+- Real microphones and cameras in calls (the end-to-end tests use WebKit's fake devices).
 - Opening external links and `mailto:` in the system browser.
 - The tray icon on KDE and XFCE, and on GNOME without the AppIndicator extension (closing the window must then quit Portelo).
 - A native Wayland session with hardware acceleration (testing so far used X11 with software rendering).

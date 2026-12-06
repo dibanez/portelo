@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>History test</title>
+<p>History test page</p>
+<script>
+  // Reports its step; step 1 moves on to step 2 once, so there is history to go back to.
+  const params = new URLSearchParams(location.search);
+  const instance = params.get("instance") ?? "history";
+  const step = params.get("step") ?? "1";
+  document.querySelector("p").textContent = `Step ${step}`;
+  // `pageshow` also fires when the page comes back from the back-forward cache.
+  addEventListener("pageshow", () =>
+    fetch(`/report?instance=${encodeURIComponent(instance)}&step=${step}&t=${Date.now()}`),
+  );
+  if (step === "1" && !sessionStorage.getItem("forwarded")) {
+    sessionStorage.setItem("forwarded", "1");
+    setTimeout(() => {
+      params.set("step", "2");
+      location.href = `?${params}`;
+    }, 300);
+  }
+</script>

@@ -370,3 +370,80 @@ describe("downloads", () => {
     expect(store.state.dismissedDownloads).toEqual([]);
   });
 });
+
+describe("notifications", () => {
+  it("mutes a service and turns do not disturb on", async () => {
+    await store.setMuted("a", true);
+    expect(backend.callsTo("set_service_muted")).toEqual([{ id: "a", muted: true }]);
+    expect(store.activeService.value?.muted).toBe(true);
+    await store.setDoNotDisturb(true);
+    expect(store.state.config?.doNotDisturb).toBe(true);
+    backend.emit("do-not-disturb-changed", { enabled: false });
+    expect(store.state.config?.doNotDisturb).toBe(false);
+  });
+
+  it("opens the service of a clicked notification, in any workspace", async () => {
+    backend.emit("notification-clicked", { serviceId: "c" });
+    await flush();
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("c");
+    // A deleted service is ignored.
+    const calls = backend.callsTo("show_service").length;
+    backend.emit("notification-clicked", { serviceId: "gone" });
+    await flush();
+    expect(backend.callsTo("show_service")).toHaveLength(calls);
+  });
+});
+
+describe("microphone and camera", () => {
+  const prompt = { id: 1, serviceId: "a", kind: "microphone", origin: "a.example.com" } as const;
+
+  it("loads waiting requests and answers them", async () => {
+    await start((b) => (b.permissionPrompts = [{ ...prompt }, { ...prompt, id: 2 }, { ...prompt, id: 3, serviceId: "c" }]));
+    expect(store.state.permissionPrompts.map((p) => p.id)).toEqual([1, 2, 3]);
+    await store.answerPermission(1, true, true);
+    // Remembering also answers the other requests of the same service.
+    expect(store.state.permissionPrompts.map((p) => p.id)).toEqual([3]);
+    expect(store.servicesOf("w1")[0]?.mediaPermission).toBe("allow");
+  });
+
+  it("drops a request that is no longer waiting", async () => {
+    store.state.permissionPrompts = [{ ...prompt, id: 9 }];
+    await store.answerPermission(9, false, false);
+    expect(store.state.permissionPrompts).toEqual([]);
+    expect(store.state.notice?.text).toContain("ya no está pendiente");
+  });
+
+  it("follows requests opened and closed by the backend", () => {
+    backend.emit("permission-request", prompt);
+    backend.emit("permission-request", prompt);
+    expect(store.state.permissionPrompts).toHaveLength(1);
+    backend.emit("permission-request-done", { id: 1 });
+    expect(store.state.permissionPrompts).toEqual([]);
+  });
+
+  it("stores the permission from the service settings", async () => {
+    await store.setMediaPermission("a", "deny");
+    expect(backend.callsTo("set_media_permission")).toEqual([{ id: "a", permission: "deny" }]);
+    expect(store.activeService.value?.mediaPermission).toBe("deny");
+  });
+});
+
+describe("history", () => {
+  it("goes back and forward in loaded services only", async () => {
+    await store.runShortcut("back");
+    expect(backend.callsTo("go_back")).toEqual([]);
+    store.state.views.a = { state: "loaded" };
+    await store.runShortcut("back");
+    await store.runShortcut("forward");
+    expect(backend.callsTo("go_back")).toEqual([{ id: "a" }]);
+    expect(backend.callsTo("go_forward")).toEqual([{ id: "a" }]);
+  });
+
+  it("tracks the history state and forgets it on unload", () => {
+    backend.emit("service-navigation", { serviceId: "a", canGoBack: true, canGoForward: false });
+    expect(store.state.navigation.a).toEqual({ canGoBack: true, canGoForward: false });
+    backend.emit("service-status", { serviceId: "a", status: null });
+    expect(store.state.navigation.a).toBeUndefined();
+  });
+});

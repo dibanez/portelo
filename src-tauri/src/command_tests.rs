@@ -12,7 +12,12 @@ use tauri::{
 };
 
 use crate::{
-    commands, config::ConfigStore, downloads::DownloadManager, tray::TrayState, views::ViewManager,
+    commands,
+    config::ConfigStore,
+    downloads::DownloadManager,
+    media::{MediaKind, MediaRequests},
+    tray::TrayState,
+    views::ViewManager,
 };
 
 struct Harness {
@@ -34,6 +39,7 @@ fn harness() -> Harness {
         .manage(ViewManager::default())
         .manage(DownloadManager::default())
         .manage(TrayState::default())
+        .manage(MediaRequests::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::validate_service_url,
@@ -54,6 +60,11 @@ fn harness() -> Harness {
             commands::open_download,
             commands::show_download_in_folder,
             commands::clear_downloads,
+            commands::go_back,
+            commands::set_service_muted,
+            commands::set_do_not_disturb,
+            commands::set_media_permission,
+            commands::answer_permission_request,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build mock app");
@@ -464,4 +475,102 @@ fn opens_only_recorded_downloads() {
     );
 
     assert_eq!(h.ok("clear_downloads", json!({})), json!([]));
+}
+
+fn add(h: &Harness, name: &str) -> String {
+    let ws = h.first_workspace();
+    h.ok(
+        "add_service",
+        json!({ "input": { "name": name, "url": "meet.example.com", "workspaceId": ws } }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn mutes_services_and_sets_do_not_disturb() {
+    let h = harness();
+    let id = add(&h, "Chat");
+    let config = h.ok("set_service_muted", json!({ "id": id, "muted": true }));
+    assert_eq!(config["services"][0]["muted"], true);
+    let config = h.ok("set_service_muted", json!({ "id": id, "muted": false }));
+    assert_eq!(config["services"][0].get("muted"), None);
+    assert_eq!(
+        h.error_code("set_service_muted", json!({ "id": "nope", "muted": true })),
+        "service_not_found"
+    );
+
+    let config = h.ok("set_do_not_disturb", json!({ "enabled": true }));
+    assert_eq!(config["doNotDisturb"], true);
+    assert!(h.app.state::<ConfigStore>().snapshot().do_not_disturb);
+    let config = h.ok("set_do_not_disturb", json!({ "enabled": false }));
+    assert_eq!(config.get("doNotDisturb"), None);
+}
+
+#[test]
+fn answers_microphone_and_camera_requests() {
+    let h = harness();
+    let meet = add(&h, "Meet");
+    let other = add(&h, "Other");
+    let requests = h.app.state::<MediaRequests>();
+    let first = requests.open(&meet, MediaKind::Camera, "meet.example.com");
+    let second = requests.open(&meet, MediaKind::Microphone, "meet.example.com");
+    let elsewhere = requests.open(&other, MediaKind::Microphone, "meet.example.com");
+    let prompts = h.ok("get_state", json!({}))["permissionPrompts"].clone();
+    assert_eq!(prompts.as_array().unwrap().len(), 3);
+
+    // A one-off answer stores nothing and leaves the other requests open.
+    let config = h.ok(
+        "answer_permission_request",
+        json!({ "id": first.id, "allow": true, "remember": false }),
+    );
+    assert_eq!(config["services"][0].get("mediaPermission"), None);
+    assert_eq!(requests.list().len(), 2);
+    assert_eq!(
+        h.error_code(
+            "answer_permission_request",
+            json!({ "id": first.id, "allow": true, "remember": false })
+        ),
+        "permission_request_not_found"
+    );
+
+    // A remembered answer is stored and closes the service's other requests.
+    let third = requests.open(&meet, MediaKind::Camera, "meet.example.com");
+    let config = h.ok(
+        "answer_permission_request",
+        json!({ "id": second.id, "allow": false, "remember": true }),
+    );
+    assert_eq!(config["services"][0]["mediaPermission"], "deny");
+    let open: Vec<u64> = requests.list().iter().map(|p| p.id).collect();
+    assert_eq!(open, vec![elsewhere.id]);
+    assert!(!open.contains(&third.id));
+
+    // Changing the permission in the service settings answers waiting requests.
+    let config = h.ok(
+        "set_media_permission",
+        json!({ "id": other, "permission": "allow" }),
+    );
+    assert_eq!(config["services"][1]["mediaPermission"], "allow");
+    assert!(requests.list().is_empty());
+    let config = h.ok(
+        "set_media_permission",
+        json!({ "id": other, "permission": "ask" }),
+    );
+    assert_eq!(config["services"][1].get("mediaPermission"), None);
+    assert!(h
+        .call(
+            "set_media_permission",
+            json!({ "id": other, "permission": "always" })
+        )
+        .is_err());
+}
+
+#[test]
+fn history_needs_a_loaded_service() {
+    let h = harness();
+    assert_eq!(
+        h.error_code("go_back", json!({ "id": "nope" })),
+        "webview_error"
+    );
 }

@@ -11,7 +11,13 @@ export interface Service {
   catalogId?: string;
   /** Page zoom level; absent means 100 %. */
   zoom?: number;
+  /** Desktop notifications silenced. */
+  muted?: boolean;
+  /** Stored answer to microphone and camera requests; absent means "ask". */
+  mediaPermission?: MediaPermission;
 }
+
+export type MediaPermission = "ask" | "allow" | "deny";
 
 export interface AppConfig {
   version: number;
@@ -19,6 +25,8 @@ export interface AppConfig {
   services: Service[];
   selectedWorkspaceId: string | null;
   selectedServiceByWorkspace: Record<string, string>;
+  /** Silences the notifications of every service. */
+  doNotDisturb?: boolean;
 }
 
 export type ViewStatus =
@@ -32,6 +40,7 @@ export interface AppState {
   icons: Record<string, string>;
   workspaceLogos: Record<string, string>;
   downloads: Download[];
+  permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;
 }
 
@@ -65,3 +74,17 @@ export interface Download {
 }
 
 export type ZoomStep = "in" | "out" | "reset";
+
+/** A microphone or camera request waiting for the user. */
+export interface PermissionPrompt {
+  id: number;
+  serviceId: string;
+  kind: "microphone" | "camera" | "microphoneAndCamera";
+  /** Host of the page that asks. */
+  origin: string;
+}
+
+export interface NavigationState {
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
