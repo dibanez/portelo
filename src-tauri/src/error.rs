@@ -89,3 +89,52 @@ impl Serialize for AppError {
 }
 
 pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all() -> Vec<AppError> {
+        vec![
+            AppError::UrlEmpty,
+            AppError::UrlTooLong(1),
+            AppError::UrlInvalid(String::new()),
+            AppError::UrlScheme(String::new()),
+            AppError::UrlNoHost,
+            AppError::UrlCredentials,
+            AppError::UrlBlockedPort(22),
+            AppError::NameEmpty,
+            AppError::NameTooLong(1),
+            AppError::WorkspaceNotFound(String::new()),
+            AppError::LastWorkspace,
+            AppError::ServiceNotFound(String::new()),
+            AppError::InvalidOrder(String::new()),
+            AppError::ForbiddenCaller(String::new()),
+            AppError::Webview(String::new()),
+            AppError::OpenExternal(String::new()),
+            AppError::LogoTooLarge(512),
+            AppError::LogoUnsupported,
+            AppError::LogoEncoding,
+            AppError::Storage(String::new()),
+        ]
+    }
+
+    #[test]
+    fn codes_are_unique_and_stable() {
+        let codes: Vec<&str> = all().iter().map(AppError::code).collect();
+        let unique: std::collections::HashSet<_> = codes.iter().collect();
+        assert_eq!(unique.len(), codes.len());
+        assert!(codes
+            .iter()
+            .all(|c| c.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_')));
+    }
+
+    #[test]
+    fn serializes_code_and_message() {
+        let value = serde_json::to_value(AppError::UrlBlockedPort(22)).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({ "code": "url_blocked_port", "message": "port 22 is blocked by web engines" })
+        );
+    }
+}

@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod command_tests;
 mod commands;
 mod config;
 mod error;

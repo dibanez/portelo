@@ -1,0 +1,174 @@
+/**
+ * In-memory stand-in for the Rust commands, used to test the store and the
+ * components without Tauri. It mimics the backend's observable behaviour,
+ * not its validation rules (those are tested in Rust).
+ */
+import { vi } from "vitest";
+import type { AppConfig, Service, ViewStatus } from "../../src/lib/types";
+
+export interface FakeBackend {
+  config: AppConfig;
+  views: Record<string, ViewStatus>;
+  icons: Record<string, string>;
+  workspaceLogos: Record<string, string>;
+  loadWarning: string | null;
+  /** Commands that must fail, with the error they reject with. */
+  failures: Record<string, { code: string; message: string }>;
+  calls: { command: string; args: Record<string, unknown> | undefined }[];
+  listeners: Record<string, (event: { payload: unknown }) => void>;
+  invoke: ReturnType<typeof vi.fn>;
+  listen: ReturnType<typeof vi.fn>;
+  emit(event: string, payload: unknown): void;
+  callsTo(command: string): (Record<string, unknown> | undefined)[];
+}
+
+let nextId = 1;
+const newId = (prefix: string) => `${prefix}-${nextId++}`;
+
+export function service(id: string, workspaceId: string, extra: Partial<Service> = {}): Service {
+  return { id, name: id.toUpperCase(), url: `https://${id}.example.com/`, workspaceId, ...extra };
+}
+
+export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
+  const backend: FakeBackend = {
+    config: {
+      version: 1,
+      workspaces: [
+        { id: "w1", name: "Work" },
+        { id: "w2", name: "Home" },
+      ],
+      services: [service("a", "w1"), service("b", "w1"), service("c", "w2")],
+      selectedWorkspaceId: "w1",
+      selectedServiceByWorkspace: { w1: "a" },
+      ...config,
+    },
+    views: {},
+    icons: {},
+    workspaceLogos: {},
+    loadWarning: null,
+    failures: {},
+    calls: [],
+    listeners: {},
+    invoke: vi.fn(),
+    listen: vi.fn(),
+    emit(event, payload) {
+      backend.listeners[event]?.({ payload });
+    },
+    callsTo(command) {
+      return backend.calls.filter((c) => c.command === command).map((c) => c.args);
+    },
+  };
+
+  const snapshot = () => structuredClone(backend.config);
+  const c = () => backend.config;
+
+  const handlers: Record<string, (args: Record<string, any>) => unknown> = {
+    get_state: () => ({
+      config: snapshot(),
+      views: { ...backend.views },
+      icons: { ...backend.icons },
+      workspaceLogos: { ...backend.workspaceLogos },
+      loadWarning: backend.loadWarning,
+    }),
+    validate_service_url: ({ url }) => (/^https?:\/\//.test(url) ? url : `https://${url}`),
+    create_workspace: ({ name }) => {
+      const id = newId("w");
+      c().workspaces.push({ id, name });
+      c().selectedWorkspaceId = id;
+      return snapshot();
+    },
+    rename_workspace: ({ id, name }) => {
+      const ws = c().workspaces.find((w) => w.id === id);
+      if (ws) ws.name = name;
+      return snapshot();
+    },
+    delete_workspace: ({ id, moveServicesTo }) => {
+      c().workspaces = c().workspaces.filter((w) => w.id !== id);
+      c().services = moveServicesTo
+        ? c().services.map((s) => (s.workspaceId === id ? { ...s, workspaceId: moveServicesTo } : s))
+        : c().services.filter((s) => s.workspaceId !== id);
+      if (c().selectedWorkspaceId === id) c().selectedWorkspaceId = c().workspaces[0]?.id ?? null;
+      delete backend.workspaceLogos[id];
+      return snapshot();
+    },
+    select_workspace: ({ id }) => {
+      c().selectedWorkspaceId = id;
+      return snapshot();
+    },
+    set_workspace_logo: ({ id, data }) => {
+      backend.workspaceLogos[id] = `data:image/png;base64,${data}`;
+      return backend.workspaceLogos[id];
+    },
+    remove_workspace_logo: ({ id }) => {
+      delete backend.workspaceLogos[id];
+    },
+    add_service: ({ input }) => {
+      const created = service(newId("s"), input.workspaceId, {
+        name: input.name,
+        url: input.url,
+        ...(input.catalogId ? { catalogId: input.catalogId } : {}),
+      });
+      c().services.push(created);
+      return structuredClone(created);
+    },
+    update_service: ({ id, input }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) Object.assign(s, { name: input.name, url: input.url, workspaceId: input.workspaceId });
+      return snapshot();
+    },
+    reorder_services: ({ workspaceId, orderedIds }) => {
+      const others = c().services.filter((s) => s.workspaceId !== workspaceId);
+      const mine = orderedIds.map((id: string) => c().services.find((s) => s.id === id) as Service);
+      c().services = [...others, ...mine];
+      return snapshot();
+    },
+    delete_service: ({ id }) => {
+      c().services = c().services.filter((s) => s.id !== id);
+      return snapshot();
+    },
+    show_service: ({ id }) => {
+      const ws = c().selectedWorkspaceId;
+      if (id && ws) {
+        c().selectedServiceByWorkspace[ws] = id;
+        backend.views[id] = { state: "loaded" };
+      }
+      return snapshot();
+    },
+    set_content_bounds: () => undefined,
+    set_overlay_open: () => undefined,
+    reload_service: () => undefined,
+    retry_service: () => undefined,
+    unload_service: ({ id }) => {
+      delete backend.views[id];
+    },
+    open_service_in_browser: () => undefined,
+    fetch_service_icon: ({ id }) => backend.icons[id] ?? null,
+  };
+
+  backend.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+    backend.calls.push({ command, args });
+    const failure = backend.failures[command];
+    if (failure) throw failure;
+    const handler = handlers[command];
+    if (!handler) throw new Error(`unexpected command ${command}`);
+    return handler(args ?? {});
+  });
+  backend.listen.mockImplementation(async (event: string, handler: (e: { payload: unknown }) => void) => {
+    backend.listeners[event] = handler;
+    return () => delete backend.listeners[event];
+  });
+  return backend;
+}
+
+/** Mocks the Tauri modules with `backend` and returns a fresh store module. */
+export async function loadStore(backend: FakeBackend) {
+  vi.resetModules();
+  vi.doMock("@tauri-apps/api/core", () => ({ invoke: backend.invoke }));
+  vi.doMock("@tauri-apps/api/event", () => ({ listen: backend.listen }));
+  return (await import("../../src/lib/store")).store;
+}
+
+/** Lets pending promise chains (fire-and-forget calls) settle. */
+export async function flush() {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}

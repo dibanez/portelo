@@ -519,4 +519,61 @@ mod tests {
         assert_eq!(c.selected_workspace_id.as_deref(), Some(ws.as_str()));
         assert!(c.selected_service_by_workspace.is_empty());
     }
+
+    #[test]
+    fn failed_updates_change_nothing() {
+        let dir = temp_dir("failed-update");
+        let store = ConfigStore::load(dir.clone()).unwrap();
+        // The default config is only written by the first update.
+        store.update(|_| Ok(())).unwrap();
+        let before = store.snapshot();
+        let result = store.update(|c| {
+            c.workspaces.clear();
+            Err::<(), _>(AppError::LastWorkspace)
+        });
+        assert!(matches!(result, Err(AppError::LastWorkspace)));
+        assert_eq!(store.snapshot(), before);
+        assert_eq!(ConfigStore::load(dir.clone()).unwrap().snapshot(), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn deletes_profiles_and_retries_pending_deletions_on_start() {
+        let dir = temp_dir("pending");
+        let store = ConfigStore::load(dir.clone()).unwrap();
+        fs::create_dir_all(store.profile_dir("gone").join("cookies")).unwrap();
+        store.delete_profile("gone").unwrap();
+        assert!(!store.profile_dir("gone").exists());
+        // Deleting a profile that never existed is fine.
+        store.delete_profile("never").unwrap();
+
+        // A deletion that failed last time is retried when loading.
+        store
+            .update(|c| {
+                c.pending_profile_deletions.push("stuck".into());
+                Ok(())
+            })
+            .unwrap();
+        fs::create_dir_all(store.profile_dir("stuck")).unwrap();
+        let reloaded = ConfigStore::load(dir.clone()).unwrap();
+        assert!(!reloaded.profile_dir("stuck").exists());
+        assert!(reloaded.snapshot().pending_profile_deletions.is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_profiles_keyed_by_id() {
+        let dir = temp_dir("profile-path");
+        let store = ConfigStore::load(dir.clone()).unwrap();
+        assert_eq!(store.profile_dir("abc"), dir.join("profiles").join("abc"));
+        assert_eq!(store.data_dir(), dir.as_path());
+        assert!(store.take_load_warning().is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn generates_unique_ids() {
+        let ids: std::collections::HashSet<String> = (0..100).map(|_| new_id()).collect();
+        assert_eq!(ids.len(), 100);
+    }
 }

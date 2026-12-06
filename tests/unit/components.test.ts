@@ -1,0 +1,632 @@
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeBackend, flush, loadStore, service, type FakeBackend } from "./fakeBackend";
+
+let backend: FakeBackend;
+let store: Awaited<ReturnType<typeof loadStore>>;
+const mounted: VueWrapper[] = [];
+
+/** Fresh backend and store; components must be imported afterwards to share it. */
+async function start(setup?: (b: FakeBackend) => void) {
+  backend = createFakeBackend();
+  setup?.(backend);
+  store = await loadStore(backend);
+  await store.init();
+  await flush();
+  backend.calls.length = 0;
+}
+
+async function component(name: string) {
+  return (await import(`../../src/components/${name}.vue`)).default;
+}
+
+function track<T extends VueWrapper>(wrapper: T): T {
+  mounted.push(wrapper);
+  return wrapper;
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  await start();
+});
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount();
+});
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+describe("WorkspaceTile", () => {
+  it("shows initials or the logo", async () => {
+    const WorkspaceTile = await component("WorkspaceTile");
+    expect(mount(WorkspaceTile, { props: { name: "Side projects" } }).text()).toBe("SP");
+    expect(mount(WorkspaceTile, { props: { name: "work" } }).text()).toBe("WO");
+    const withLogo = mount(WorkspaceTile, { props: { name: "Work", logo: "data:image/png;base64,AA" } });
+    expect(withLogo.find("img").attributes("src")).toBe("data:image/png;base64,AA");
+    expect(withLogo.text()).toBe("");
+  });
+});
+
+describe("ServiceAvatar", () => {
+  it("prefers the bundled logo, then a downloaded icon, then initials", async () => {
+    const ServiceAvatar = await component("ServiceAvatar");
+    const bundled = mount(ServiceAvatar, { props: { id: "x", name: "Telegram", catalogId: "telegram" } });
+    expect(bundled.find("svg").attributes("aria-label")).toBe("Telegram");
+
+    store.state.icons.own = "data:image/png;base64,AA";
+    const downloaded = mount(ServiceAvatar, { props: { id: "own", name: "Panel" } });
+    expect(downloaded.find("img").attributes("src")).toBe("data:image/png;base64,AA");
+
+    const initials = mount(ServiceAvatar, { props: { id: "zz", name: "Outlook (Microsoft 365)" } });
+    expect(initials.text()).toBe("OM");
+  });
+
+  it("reuses the icon of another account of the same brand", async () => {
+    await start((b) => {
+      b.config.services.push(service("slack1", "w1", { catalogId: "slack" }));
+      b.icons.slack1 = "data:image/png;base64,SL";
+    });
+    const ServiceAvatar = await component("ServiceAvatar");
+    const second = mount(ServiceAvatar, { props: { id: "slack2", name: "Slack 2", catalogId: "slack" } });
+    expect(second.find("img").attributes("src")).toBe("data:image/png;base64,SL");
+  });
+});
+
+describe("ModalDialog", () => {
+  it("hides the webviews while open and closes with Escape", async () => {
+    const ModalDialog = await component("ModalDialog");
+    const dialog = mount(ModalDialog, { props: { title: "Hola" }, slots: { default: "<input />" }, attachTo: document.body });
+    await flushPromises();
+    expect(store.state.overlays).toBe(1);
+    expect(dialog.text()).toContain("Hola");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(dialog.emitted("close")).toHaveLength(1);
+    await dialog.find('[aria-label="Cerrar"]').trigger("click");
+    expect(dialog.emitted("close")).toHaveLength(2);
+    dialog.unmount();
+    await flushPromises();
+    expect(store.state.overlays).toBe(0);
+    expect(backend.callsTo("set_overlay_open")).toEqual([{ open: true }, { open: false }]);
+  });
+});
+
+describe("WorkspaceDialog", () => {
+  async function open(workspace: unknown = null) {
+    const WorkspaceDialog = await component("WorkspaceDialog");
+    return track(mount(WorkspaceDialog, { props: { workspace }, attachTo: document.body }));
+  }
+
+  async function chooseFile(dialog: VueWrapper, file: File) {
+    const input = dialog.find('input[type="file"]');
+    Object.defineProperty(input.element, "files", { value: [file], configurable: true });
+    await input.trigger("change");
+    await flush();
+  }
+
+  it("creates a workspace with a logo", async () => {
+    const dialog = await open();
+    await dialog.find("input:not([type])").setValue("Side");
+    await chooseFile(dialog, new File([PNG], "logo.png", { type: "image/png" }));
+    expect(dialog.find("img").attributes("src")).toMatch(/^data:image\/png;base64,/);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    const id = store.selectedWorkspaceId.value as string;
+    expect(store.selectedWorkspace.value?.name).toBe("Side");
+    expect(backend.callsTo("set_workspace_logo")).toEqual([{ id, data: "iVBORw0KGgo=" }]);
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+
+  it("rejects files larger than 512 KB before uploading", async () => {
+    const dialog = await open();
+    await chooseFile(dialog, new File([new Uint8Array(512 * 1024 + 1)], "big.png", { type: "image/png" }));
+    expect(dialog.find('[role="alert"]').text()).toContain("512 KB");
+    expect(dialog.find("img").exists()).toBe(false);
+  });
+
+  it("accepts a dropped image", async () => {
+    const dialog = await open();
+    const zone = dialog.find(".border-dashed");
+    await zone.trigger("dragover");
+    expect(zone.classes()).toContain("border-sea");
+    await zone.trigger("drop", { dataTransfer: { files: [new File([PNG], "l.png", { type: "image/png" })] } });
+    await flush();
+    expect(dialog.find("img").exists()).toBe(true);
+  });
+
+  it("renames and removes the logo of an existing workspace", async () => {
+    store.state.workspaceLogos.w1 = "data:image/png;base64,OLD";
+    backend.workspaceLogos.w1 = "data:image/png;base64,OLD";
+    const dialog = await open({ id: "w1", name: "Work" });
+    expect(dialog.find("img").attributes("src")).toBe("data:image/png;base64,OLD");
+    await dialog.find("input:not([type])").setValue("Office");
+    await dialog.findAll("button").find((b) => b.text() === "Quitar")?.trigger("click");
+    expect(dialog.find("img").exists()).toBe(false);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(store.selectedWorkspace.value?.name).toBe("Office");
+    expect(backend.callsTo("remove_workspace_logo")).toEqual([{ id: "w1" }]);
+  });
+
+  it("does not create the workspace twice when the logo upload fails", async () => {
+    backend.failures.set_workspace_logo = { code: "logo_unsupported", message: "" };
+    const dialog = await open();
+    await dialog.find("input:not([type])").setValue("Side");
+    await chooseFile(dialog, new File([PNG], "logo.png", { type: "image/png" }));
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[role="alert"]').text()).toContain("PNG");
+    expect(dialog.find('button[type="submit"]').text()).toBe("Guardar");
+    delete backend.failures.set_workspace_logo;
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("create_workspace")).toHaveLength(1);
+    expect(backend.callsTo("set_workspace_logo")).toHaveLength(2);
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+
+  it("shows backend validation errors", async () => {
+    backend.failures.create_workspace = { code: "name_empty", message: "" };
+    const dialog = await open();
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[role="alert"]').text()).toBe("Ponle un nombre.");
+    expect(dialog.emitted("close")).toBeUndefined();
+  });
+
+  it("offers deletion only when another workspace remains", async () => {
+    const dialog = await open({ id: "w1", name: "Work" });
+    const remove = dialog.findAll("button").find((b) => b.text().startsWith("Eliminar espacio"));
+    await remove?.trigger("click");
+    expect(dialog.emitted("remove")?.[0]).toEqual([{ id: "w1", name: "Work" }]);
+
+    await start((b) => (b.config.workspaces = [{ id: "w1", name: "Work" }]));
+    const last = await open({ id: "w1", name: "Work" });
+    const disabled = last.findAll("button").find((b) => b.text().startsWith("Eliminar espacio"));
+    expect(disabled?.attributes("disabled")).toBeDefined();
+  });
+});
+
+describe("ServiceDialog", () => {
+  async function open(serviceProp: unknown = null) {
+    const ServiceDialog = await component("ServiceDialog");
+    return track(mount(ServiceDialog, { props: { service: serviceProp }, attachTo: document.body }));
+  }
+  // Catalog tiles: an avatar (logo or initials) followed by the name.
+  const tile = (dialog: VueWrapper, name: string) =>
+    dialog.findAll("button").find((b) => b.find("span.truncate").exists() && b.find("span.truncate").text() === name);
+
+  it("adds a catalog service without typing a URL", async () => {
+    const dialog = await open();
+    await tile(dialog, "Telegram")?.trigger("click");
+    await flush();
+    expect(dialog.text()).toContain("https://web.telegram.org/a/");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("add_service")[0]).toEqual({
+      input: { name: "Telegram", url: "https://web.telegram.org/a/", workspaceId: "w1", catalogId: "telegram" },
+    });
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+
+  it("suggests a numbered name for a second account", async () => {
+    await start((b) => b.config.services.push(service("s1", "w1", { name: "Slack", catalogId: "slack" })));
+    const dialog = await open();
+    await tile(dialog, "Slack")?.trigger("click");
+    await flush();
+    expect((dialog.find('[data-field="name"]').element as HTMLInputElement).value).toBe("Slack 2");
+  });
+
+  it("filters the catalog and picks the first match with Enter", async () => {
+    const dialog = await open();
+    const search = dialog.find('input[type="search"]');
+    await search.setValue("grafa");
+    expect(tile(dialog, "Grafana")).toBeDefined();
+    expect(tile(dialog, "Telegram")).toBeUndefined();
+    await search.setValue("zzzz");
+    expect(dialog.text()).toContain("«zzzz» no está en la lista");
+    await search.setValue("grafana");
+    await search.trigger("keydown", { key: "Enter" });
+    await flush();
+    expect(dialog.find('[data-field="url"]').attributes("placeholder")).toBe("http://grafana.lan:3000");
+  });
+
+  it("builds Atlassian addresses from the site name", async () => {
+    const dialog = await open();
+    await tile(dialog, "Jira")?.trigger("click");
+    await flush();
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[role="alert"]').text()).toContain("nombre del sitio");
+    expect(backend.callsTo("add_service")).toHaveLength(0);
+    await dialog.find('[data-field="site"]').setValue("acme");
+    expect(dialog.text()).toContain("Se abrirá https://acme.atlassian.net/jira/");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect((backend.callsTo("add_service")[0]?.input as { url: string }).url).toBe("https://acme.atlassian.net/jira/");
+  });
+
+  it("adds any other service by URL and shows how it will be stored", async () => {
+    const dialog = await open();
+    await dialog.findAll("button").find((b) => b.text().startsWith("Otro servicio"))?.trigger("click");
+    await flush();
+    await dialog.find('[data-field="name"]').setValue("Panel");
+    const url = dialog.find('[data-field="url"]');
+    await url.setValue("panel.example.com");
+    await url.trigger("blur");
+    await flush();
+    expect(dialog.text()).toContain("Se guardará como https://panel.example.com");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("add_service")[0]?.input).toMatchObject({ name: "Panel", catalogId: null });
+  });
+
+  it("routes backend errors to the matching field", async () => {
+    const dialog = await open();
+    await dialog.findAll("button").find((b) => b.text().startsWith("Otro servicio"))?.trigger("click");
+    await flush();
+    backend.failures.add_service = { code: "url_blocked_port", message: "" };
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[data-field="url"]').element.parentElement?.textContent).toContain("puerto");
+    backend.failures.add_service = { code: "name_too_long", message: "" };
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[data-field="name"]').element.parentElement?.textContent).toContain("60 caracteres");
+    backend.failures.add_service = { code: "storage_error", message: "" };
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.text()).toContain("No se pudo guardar la configuración");
+  });
+
+  it("edits a service and warns when it moves to another workspace", async () => {
+    const dialog = await open(store.servicesOf("w1")[0]);
+    expect(dialog.text()).toContain("Editar servicio");
+    await dialog.find("select").setValue("w2");
+    expect(dialog.text()).toContain("conserva su sesión");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_service")[0]).toMatchObject({ id: "a", input: { workspaceId: "w2" } });
+  });
+});
+
+describe("DeleteWorkspaceDialog", () => {
+  async function open(workspace = { id: "w1", name: "Work" }) {
+    const DeleteWorkspaceDialog = await component("DeleteWorkspaceDialog");
+    return track(mount(DeleteWorkspaceDialog, { props: { workspace }, attachTo: document.body }));
+  }
+  const confirmButton = (dialog: VueWrapper) => dialog.findAll("button").at(-1);
+
+  it("moves the services by default", async () => {
+    const dialog = await open();
+    expect(dialog.text()).toContain("Tiene 2 servicios: A, B");
+    expect(confirmButton(dialog)?.text()).toBe("Mover y eliminar espacio");
+    await confirmButton(dialog)?.trigger("click");
+    await flush();
+    expect(backend.callsTo("delete_workspace")).toEqual([{ id: "w1", moveServicesTo: "w2" }]);
+  });
+
+  it("can delete the services too", async () => {
+    const dialog = await open();
+    await dialog.find('input[value="delete"]').setValue(true);
+    expect(confirmButton(dialog)?.text()).toBe("Eliminar espacio y 2 servicios");
+    await confirmButton(dialog)?.trigger("click");
+    await flush();
+    expect(backend.callsTo("delete_workspace")).toEqual([{ id: "w1", moveServicesTo: null }]);
+  });
+
+  it("deletes an empty workspace directly and refuses the last one", async () => {
+    const empty = await open({ id: "w2", name: "Home" });
+    await start((b) => (b.config.services = []));
+    const emptyDialog = await open({ id: "w2", name: "Home" });
+    expect(emptyDialog.text()).toContain("Está vacío");
+    await confirmButton(emptyDialog)?.trigger("click");
+    await flush();
+    expect(backend.callsTo("delete_workspace")).toEqual([{ id: "w2", moveServicesTo: null }]);
+    empty.unmount();
+
+    await start((b) => (b.config.workspaces = [{ id: "w1", name: "Work" }]));
+    const last = await open();
+    expect(last.text()).toContain("Debe quedar al menos un espacio");
+    expect(confirmButton(last)?.text()).toBe("Cerrar");
+  });
+});
+
+describe("DeleteServiceDialog", () => {
+  it("deletes the service after confirmation", async () => {
+    const DeleteServiceDialog = await component("DeleteServiceDialog");
+    const dialog = track(mount(DeleteServiceDialog, { props: { service: store.servicesOf("w1")[0] }, attachTo: document.body }));
+    expect(dialog.text()).toContain("(a.example.com)");
+    await dialog.findAll("button").at(-1)?.trigger("click");
+    await flush();
+    expect(backend.callsTo("delete_service")).toEqual([{ id: "a" }]);
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+});
+
+describe("ServiceSidebar", () => {
+  async function open() {
+    const ServiceSidebar = await component("ServiceSidebar");
+    return track(mount(ServiceSidebar, { attachTo: document.body }));
+  }
+
+  it("lists the services of the workspace with unread counts and status", async () => {
+    store.state.titles.b = "(12) Inbox";
+    store.state.views.a = { state: "failed", code: "network", detail: "", url: "" };
+    const sidebar = await open();
+    expect(sidebar.text()).toContain("A");
+    expect(sidebar.text()).toContain("b.example.com");
+    expect(sidebar.find('[title="12 sin leer"]').exists()).toBe(true);
+    expect(sidebar.find('[title="Error de carga"]').exists()).toBe(true);
+    expect(sidebar.text()).not.toContain("c.example.com");
+  });
+
+  it("selects a service on click", async () => {
+    const sidebar = await open();
+    await sidebar.findAll("li button").find((b) => b.text().includes("B"))?.trigger("click");
+    await flush();
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("b");
+  });
+
+  it("collapses and remembers the choice", async () => {
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Plegar servicios"]').trigger("click");
+    expect(localStorage.getItem("portelo.sidebarCollapsed")).toBe("1");
+    expect(sidebar.text()).not.toContain("b.example.com");
+    sidebar.unmount();
+    const again = await open();
+    expect(again.find('[aria-label="Desplegar servicios"]').exists()).toBe(true);
+  });
+
+  it("opens the options menu and runs its actions", async () => {
+    store.state.views.a = { state: "loaded" };
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    const item = (text: string) => sidebar.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
+    expect(item("Descargar vista")).toBeDefined();
+    await item("Bajar")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("reorder_services")).toEqual([{ workspaceId: "w1", orderedIds: ["b", "a"] }]);
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    await item("Editar")?.trigger("click");
+    expect(sidebar.emitted("edit")?.[0]?.[0]).toMatchObject({ id: "a" });
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    await item("Eliminar")?.trigger("click");
+    expect(sidebar.emitted("remove")?.[0]?.[0]).toMatchObject({ id: "a" });
+  });
+
+  it("hides the webview while the folded menu sticks out over it", async () => {
+    localStorage.setItem("portelo.sidebarCollapsed", "1");
+    const sidebar = await open();
+    await sidebar.findAll("li")[0]?.trigger("contextmenu");
+    await flush();
+    expect(store.state.overlays).toBe(1);
+    window.dispatchEvent(new MouseEvent("mousedown"));
+    await flush();
+    expect(store.state.overlays).toBe(0);
+  });
+
+  it("reorders by drag and drop", async () => {
+    const sidebar = await open();
+    const [first, second] = sidebar.findAll("li");
+    await first?.trigger("dragstart", { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+    await second?.trigger("dragover");
+    await second?.trigger("drop");
+    await flush();
+    expect(backend.callsTo("reorder_services")).toEqual([{ workspaceId: "w1", orderedIds: ["b", "a"] }]);
+  });
+
+  it("shows the workspace logo next to its name", async () => {
+    store.state.workspaceLogos.w1 = "data:image/png;base64,LOGO";
+    const sidebar = await open();
+    expect(sidebar.find("header img").attributes("src")).toBe("data:image/png;base64,LOGO");
+  });
+});
+
+describe("WorkspaceRail", () => {
+  async function open() {
+    const WorkspaceRail = await component("WorkspaceRail");
+    return track(mount(WorkspaceRail, { attachTo: document.body }));
+  }
+
+  it("shows each workspace and marks the selected one", async () => {
+    store.state.workspaceLogos.w2 = "data:image/png;base64,HOME";
+    const rail = await open();
+    const work = rail.find('[aria-label="Work"]');
+    expect(work.attributes("aria-current")).toBe("true");
+    expect(work.text()).toBe("WO");
+    expect(rail.find('[aria-label="Home"] img').attributes("src")).toBe("data:image/png;base64,HOME");
+  });
+
+  it("switches workspace and asks to create one", async () => {
+    const rail = await open();
+    await rail.find('[aria-label="Home"]').trigger("click");
+    await flush();
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+    await rail.find('[aria-label="Nuevo espacio de trabajo"]').trigger("click");
+    expect(rail.emitted("create")).toHaveLength(1);
+  });
+
+  it("edits or deletes from the context menu", async () => {
+    const rail = await open();
+    await rail.find('[aria-label="Home"]').trigger("contextmenu");
+    await flush();
+    expect(store.state.overlays).toBe(1);
+    await rail.findAll('[role="menuitem"]')[0]?.trigger("click");
+    expect(rail.emitted("edit")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
+    await rail.find('[aria-label="Home"]').trigger("contextmenu");
+    await rail.findAll('[role="menuitem"]')[1]?.trigger("click");
+    expect(rail.emitted("remove")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
+    await flush();
+    expect(store.state.overlays).toBe(0);
+  });
+
+  it("disables deleting the last workspace", async () => {
+    await start((b) => (b.config.workspaces = [{ id: "w1", name: "Work" }]));
+    const rail = await open();
+    await rail.find('[aria-label="Work"]').trigger("contextmenu");
+    expect(rail.findAll('[role="menuitem"]')[1]?.attributes("disabled")).toBeDefined();
+  });
+});
+
+describe("ServiceToolbar", () => {
+  it("shows the active service and runs its actions", async () => {
+    const ServiceToolbar = await component("ServiceToolbar");
+    store.state.titles.a = "Inbox";
+    const toolbar = track(mount(ServiceToolbar));
+    expect(toolbar.text()).toContain("Vista no cargada");
+    expect(toolbar.find('[title="Recargar"]').attributes("disabled")).toBeDefined();
+    store.state.views.a = { state: "loaded" };
+    await flushPromises();
+    expect(toolbar.text()).toContain("Inbox");
+    await toolbar.find('[title="Recargar"]').trigger("click");
+    await toolbar.find('[title="Abrir en el navegador"]').trigger("click");
+    await toolbar.find('[title^="Descargar vista"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("reload_service")).toEqual([{ id: "a" }]);
+    expect(backend.callsTo("open_service_in_browser")).toEqual([{ id: "a" }]);
+    expect(backend.callsTo("unload_service")).toEqual([{ id: "a" }]);
+  });
+
+  it("shows the app name without an active service", async () => {
+    await start((b) => (b.config.selectedServiceByWorkspace = {}));
+    const ServiceToolbar = await component("ServiceToolbar");
+    expect(track(mount(ServiceToolbar)).text()).toBe("Portelo");
+  });
+});
+
+describe("ContentStage", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number);
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function open() {
+    const ContentStage = await component("ContentStage");
+    return track(mount(ContentStage, { attachTo: document.body }));
+  }
+
+  it("measures itself and then opens the selected service", async () => {
+    await open();
+    await flush();
+    expect(store.state.bounds).not.toBeNull();
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("a");
+  });
+
+  it("invites to add a service in an empty workspace", async () => {
+    await start((b) => (b.config.services = []));
+    const stage = await open();
+    expect(stage.text()).toContain("Este espacio está vacío");
+    await stage.find("button").trigger("click");
+    expect(stage.emitted("add")).toHaveLength(1);
+  });
+
+  it("shows load failures with retry and open in browser", async () => {
+    store.state.views.a = { state: "failed", code: "tls_error", detail: "bad cert", url: "https://a.example.com/" };
+    const stage = await open();
+    expect(stage.text()).toContain("El certificado del servidor no es de confianza");
+    expect(stage.text()).toContain("bad cert");
+    const buttons = stage.findAll('[role="alert"] button');
+    await buttons.find((b) => b.text().includes("navegador"))?.trigger("click");
+    await buttons.find((b) => b.text().includes("Reintentar"))?.trigger("click");
+    await flush();
+    expect(backend.callsTo("open_service_in_browser")).toEqual([{ id: "a" }]);
+    expect(backend.callsTo("retry_service")[0]?.id).toBe("a");
+  });
+
+  it("offers to reopen an unloaded service", async () => {
+    const stage = await open();
+    await flush();
+    delete store.state.views.a;
+    await flushPromises();
+    expect(stage.text()).toContain("La vista está descargada");
+  });
+});
+
+describe("App", () => {
+  it("renders the shell once ready and shows notices", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const App = (await import("../../src/App.vue")).default;
+    const app = track(mount(App, { attachTo: document.body }));
+    await flush();
+    expect(app.find('nav[aria-label="Espacios de trabajo"]').exists()).toBe(true);
+    store.state.notice = { kind: "error", text: "Algo falló" };
+    await flushPromises();
+    expect(app.text()).toContain("Algo falló");
+    await app.find('[aria-label="Cerrar aviso"]').trigger("click");
+    expect(store.state.notice).toBeNull();
+    await app.find('[aria-label="Nuevo espacio de trabajo"]').trigger("click");
+    await flushPromises();
+    expect(app.text()).toContain("Nuevo espacio de trabajo");
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the right dialog for each action", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const App = (await import("../../src/App.vue")).default;
+    const WorkspaceRail = await component("WorkspaceRail");
+    const ServiceSidebar = await component("ServiceSidebar");
+    const ContentStage = await component("ContentStage");
+    const ModalDialog = await component("ModalDialog");
+    const app = track(mount(App, { attachTo: document.body }));
+    await flush();
+    const title = () => app.findComponent(ModalDialog).props("title");
+    const close = async () => {
+      await app.find('[aria-label="Cerrar"]').trigger("click");
+      await flushPromises();
+    };
+    const workspace = { id: "w2", name: "Home" };
+    const svc = store.servicesOf("w1")[0];
+
+    app.findComponent(WorkspaceRail).vm.$emit("edit", workspace);
+    await flushPromises();
+    expect(title()).toBe("Editar espacio");
+    await app.findAll("button").find((b) => b.text() === "Eliminar espacio…")?.trigger("click");
+    await flushPromises();
+    expect(title()).toBe("Eliminar espacio");
+    await close();
+
+    app.findComponent(WorkspaceRail).vm.$emit("remove", workspace);
+    await flushPromises();
+    expect(title()).toBe("Eliminar espacio");
+    await close();
+
+    app.findComponent(ServiceSidebar).vm.$emit("renameWorkspace");
+    await flushPromises();
+    expect(title()).toBe("Editar espacio");
+    await close();
+
+    app.findComponent(ServiceSidebar).vm.$emit("add");
+    await flushPromises();
+    expect(title()).toBe("Añadir servicio");
+    await close();
+
+    app.findComponent(ContentStage).vm.$emit("add");
+    await flushPromises();
+    expect(title()).toBe("Añadir servicio");
+    await close();
+
+    app.findComponent(ServiceSidebar).vm.$emit("edit", svc);
+    await flushPromises();
+    expect(title()).toBe("Editar servicio");
+    await close();
+
+    app.findComponent(ServiceSidebar).vm.$emit("remove", svc);
+    await flushPromises();
+    expect(title()).toBe("Eliminar servicio");
+    await close();
+    expect(app.findComponent(ModalDialog).exists()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+});

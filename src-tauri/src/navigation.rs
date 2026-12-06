@@ -187,4 +187,85 @@ mod tests {
             NewWindowDecision::Deny
         );
     }
+
+    #[test]
+    fn every_identity_provider_opens_a_session_popup() {
+        for host in AUTH_POPUP_HOSTS {
+            assert_eq!(
+                new_window_decision(&url(&format!("https://{host}/login"))),
+                NewWindowDecision::PopupWithSession,
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn lookalike_hosts_go_to_the_system_browser() {
+        for lookalike in [
+            "https://accounts.google.com.evil.example/",
+            "https://evil-accounts.google.com.example/",
+            "https://login.microsoftonline.com.attacker.io/",
+            "https://githubusercontent.com/",
+        ] {
+            assert_eq!(
+                new_window_decision(&url(lookalike)),
+                NewWindowDecision::SystemBrowser,
+                "{lookalike}"
+            );
+        }
+    }
+
+    #[test]
+    fn mail_and_phone_links_open_externally_everywhere() {
+        for link in ["mailto:a@b.c", "tel:+34600000000"] {
+            assert_eq!(
+                navigation_decision(&url(link)),
+                NavigationDecision::OpenExternally
+            );
+            assert_eq!(
+                popup_navigation_decision(&url(link)),
+                NavigationDecision::OpenExternally
+            );
+            assert_eq!(
+                new_window_decision(&url(link)),
+                NewWindowDecision::OpenExternally
+            );
+        }
+    }
+
+    #[test]
+    fn denies_dangerous_schemes_for_new_windows() {
+        for link in [
+            "file:///etc/passwd",
+            "data:text/html,x",
+            "blob:https://a.b/x",
+            "tg://resolve",
+        ] {
+            assert_eq!(
+                new_window_decision(&url(link)),
+                NewWindowDecision::Deny,
+                "{link}"
+            );
+        }
+    }
+
+    #[test]
+    fn popup_titles_ignore_blank_page_titles() {
+        assert_eq!(
+            popup_title(Some(&url("https://login.example/")), Some("   "), "x"),
+            "login.example"
+        );
+        assert_eq!(
+            popup_title(None, Some("Fake"), "app.slack.com"),
+            "Ventana emergente de app.slack.com"
+        );
+        assert_eq!(
+            popup_title(
+                Some(&url("blob:https://a.b/x")),
+                Some("Fake"),
+                "app.slack.com"
+            ),
+            "Ventana emergente de app.slack.com"
+        );
+    }
 }

@@ -65,16 +65,17 @@ npm run tauri build
 npm run tauri build -- --debug --no-bundle
 ```
 
-### Checks
+### Tests
 
 ```bash
-npm run typecheck                            # vue-tsc
-npm run build                                # vue-tsc + vite build
-cd src-tauri && cargo test                   # URL validation, config, navigation policies, icons
-cd src-tauri && cargo clippy --all-targets   # no warnings expected
+npm run typecheck                                     # vue-tsc (app and tests)
+npm test                                              # frontend unit tests (Vitest)
+cd src-tauri && cargo test                            # Rust unit and IPC tests
+cd src-tauri && cargo clippy --all-targets -- -D warnings
+npm run test:e2e                                      # end-to-end, needs tauri-driver
 ```
 
-Manual test procedures (profile isolation, real services, error handling) are described in [docs/manual-testing.md](docs/manual-testing.md).
+[docs/testing.md](docs/testing.md) describes each test level and how to run the end-to-end tests; [docs/manual-testing.md](docs/manual-testing.md) covers what still needs real accounts.
 
 ## Data storage
 
@@ -110,7 +111,9 @@ src-tauri/src/
   icons.rs               Icon discovery, validation and cache; workspace logos
   linux_layout.rs        Placement of child webviews on GTK (see below)
 src-tauri/capabilities/  Tauri permissions (local interface only)
-tests/manual/            Test page and server for the isolation test
+tests/unit/              Frontend unit tests (Vitest)
+tests/e2e/               End-to-end tests (WebDriver)
+tests/manual/            Local test page and server (isolation test, E2E)
 docs/                    Additional documentation
 ```
 
@@ -162,7 +165,7 @@ Linux is the supported platform. Windows and macOS builds have not been verified
 
 Issues and pull requests are welcome. Before opening a pull request:
 
-- run the checks above (`npm run typecheck`, `cargo test`, `cargo clippy --all-targets`);
+- run the tests above and add tests for your change (see [docs/testing.md](docs/testing.md));
 - write code, comments, identifiers and commit messages in English, with commit messages in the imperative mood ("Add…", "Fix…");
 - keep user-facing texts in Spanish for now, in `src/lib/messages.ts` or next to the component.
 

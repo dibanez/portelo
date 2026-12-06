@@ -594,3 +594,70 @@ fn attach_platform_handlers<R: Runtime>(_webview: &Webview<R>) {
     // TODO(windows, macos): detect main-frame load failures (WebView2
     // NavigationCompleted / WKNavigationDelegate didFail) to show the retry UI.
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn labels_round_trip_service_ids() {
+        let label = service_label("0b6f");
+        assert_eq!(label, "service-0b6f");
+        assert_eq!(service_id_from_label(&label), Some("0b6f"));
+        assert_eq!(service_id_from_label("main"), None);
+        assert_eq!(service_id_from_label("popup-1"), None);
+        // Service webviews never get the main webview's label.
+        assert_ne!(service_label(MAIN_WEBVIEW), MAIN_WEBVIEW);
+    }
+
+    #[test]
+    fn status_serializes_as_the_ui_expects() {
+        assert_eq!(
+            serde_json::to_value(ViewStatus::Loading).unwrap(),
+            json!({ "state": "loading" })
+        );
+        assert_eq!(
+            serde_json::to_value(ViewStatus::Loaded).unwrap(),
+            json!({ "state": "loaded" })
+        );
+        let failed = ViewStatus::Failed {
+            code: "tls_error".into(),
+            detail: "bad cert".into(),
+            url: "https://a.b/".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(failed).unwrap(),
+            json!({ "state": "failed", "code": "tls_error", "detail": "bad cert", "url": "https://a.b/" })
+        );
+        let payload = StatusPayload {
+            service_id: "s".into(),
+            status: None,
+        };
+        assert_eq!(
+            serde_json::to_value(payload).unwrap(),
+            json!({ "serviceId": "s", "status": null })
+        );
+    }
+
+    #[test]
+    fn bounds_use_plain_field_names() {
+        let bounds: Bounds =
+            serde_json::from_value(json!({ "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0 }))
+                .unwrap();
+        assert_eq!(
+            bounds,
+            Bounds {
+                x: 1.0,
+                y: 2.0,
+                width: 3.0,
+                height: 4.0
+            }
+        );
+    }
+
+    #[test]
+    fn starts_with_no_loaded_views() {
+        assert!(ViewManager::default().statuses().is_empty());
+    }
+}

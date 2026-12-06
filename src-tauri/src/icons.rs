@@ -724,4 +724,89 @@ mod tests {
         assert!(load_logos(&dir, ["ws"].into_iter()).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
+
+    /// Minimal HTTP server on 127.0.0.1 serving fixed responses by path.
+    fn serve(routes: Vec<(&'static str, &'static str, Vec<u8>)>) -> Url {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+                // Skip the request headers.
+                let mut header = String::new();
+                while reader.read_line(&mut header).is_ok_and(|n| n > 2) {
+                    header.clear();
+                }
+                let mut stream = stream;
+                match routes.iter().find(|(p, _, _)| *p == path) {
+                    Some((_, content_type, body)) => {
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(head.as_bytes());
+                        let _ = stream.write_all(body);
+                    }
+                    None => {
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                    }
+                }
+            }
+        });
+        Url::parse(&format!("http://{addr}/")).unwrap()
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-test-icon";
+
+    #[test]
+    fn discovers_the_declared_icon_of_an_internal_service() {
+        let page = br#"<html><head><link rel="icon" href="/static/logo.png"></head></html>"#;
+        let base = serve(vec![
+            ("/", "text/html", page.to_vec()),
+            ("/static/logo.png", "image/png", PNG.to_vec()),
+        ]);
+        let found = tauri::async_runtime::block_on(discover(&base));
+        assert_eq!(found, Some((PNG.to_vec(), IconFormat::Png)));
+    }
+
+    #[test]
+    fn skips_candidates_that_are_not_images_and_falls_back_to_favicon() {
+        let page = br#"<link rel="icon" href="/fake.png">"#;
+        let ico = [0u8, 0, 1, 0, 1, 0, 16, 16].to_vec();
+        let base = serve(vec![
+            ("/", "text/html", page.to_vec()),
+            // Claims to be a PNG, but the bytes are HTML.
+            ("/fake.png", "image/png", b"<html>login</html>".to_vec()),
+            ("/favicon.ico", "image/x-icon", ico.clone()),
+        ]);
+        let found = tauri::async_runtime::block_on(discover(&base));
+        assert_eq!(found, Some((ico, IconFormat::Ico)));
+    }
+
+    #[test]
+    fn rejects_oversized_icons() {
+        let mut huge = PNG.to_vec();
+        huge.resize(MAX_ICON_BYTES + 1, 0);
+        let page = br#"<link rel="icon" href="/huge.png">"#;
+        let base = serve(vec![
+            ("/", "text/html", page.to_vec()),
+            ("/huge.png", "image/png", huge),
+        ]);
+        assert_eq!(tauri::async_runtime::block_on(discover(&base)), None);
+    }
+
+    #[test]
+    fn gives_up_when_the_site_is_unreachable() {
+        // Port 9 (discard) is closed on test machines.
+        let url = Url::parse("http://127.0.0.1:9/").unwrap();
+        assert_eq!(tauri::async_runtime::block_on(discover(&url)), None);
+    }
 }

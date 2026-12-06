@@ -1,0 +1,370 @@
+//! Integration tests of the IPC commands, run through Tauri's mock runtime
+//! with the real configuration and capabilities (ACL included).
+
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+use tauri::{
+    ipc::{CallbackFn, InvokeBody},
+    test::{get_ipc_response, mock_builder, INVOKE_KEY},
+    webview::InvokeRequest,
+    App, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+
+use crate::{commands, config::ConfigStore, views::ViewManager};
+
+struct Harness {
+    _app: App<tauri::test::MockRuntime>,
+    main: WebviewWindow<tauri::test::MockRuntime>,
+    dir: PathBuf,
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn harness() -> Harness {
+    let dir = std::env::temp_dir().join(format!("portelo-ipc-{}", uuid::Uuid::new_v4()));
+    let app = mock_builder()
+        .manage(ConfigStore::load(dir.clone()).unwrap())
+        .manage(ViewManager::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::validate_service_url,
+            commands::create_workspace,
+            commands::rename_workspace,
+            commands::delete_workspace,
+            commands::select_workspace,
+            commands::add_service,
+            commands::update_service,
+            commands::reorder_services,
+            commands::delete_service,
+            commands::set_overlay_open,
+            commands::set_workspace_logo,
+            commands::remove_workspace_logo,
+        ])
+        .build(tauri::generate_context!())
+        .expect("failed to build mock app");
+    let main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
+        .build()
+        .unwrap();
+    Harness {
+        _app: app,
+        main,
+        dir,
+    }
+}
+
+fn request(cmd: &str, args: Value, url: &str) -> InvokeRequest {
+    InvokeRequest {
+        cmd: cmd.into(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: url.parse().unwrap(),
+        body: InvokeBody::Json(args),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.to_string(),
+    }
+}
+
+impl Harness {
+    fn call(&self, cmd: &str, args: Value) -> Result<Value, Value> {
+        get_ipc_response(&self.main, request(cmd, args, "tauri://localhost"))
+            .map(|body| body.deserialize::<Value>().unwrap())
+    }
+
+    fn ok(&self, cmd: &str, args: Value) -> Value {
+        self.call(cmd, args)
+            .unwrap_or_else(|e| panic!("{cmd} failed: {e}"))
+    }
+
+    fn error_code(&self, cmd: &str, args: Value) -> String {
+        let err = self.call(cmd, args).expect_err("command should fail");
+        err["code"].as_str().unwrap_or_default().to_string()
+    }
+
+    fn first_workspace(&self) -> String {
+        self.ok("get_state", json!({}))["config"]["workspaces"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+}
+
+#[test]
+fn starts_with_a_default_workspace() {
+    let h = harness();
+    let state = h.ok("get_state", json!({}));
+    assert_eq!(state["config"]["version"], 1);
+    assert_eq!(state["config"]["workspaces"].as_array().unwrap().len(), 1);
+    assert_eq!(state["config"]["services"], json!([]));
+    assert_eq!(state["icons"], json!({}));
+    assert_eq!(state["workspaceLogos"], json!({}));
+    assert_eq!(state["loadWarning"], Value::Null);
+}
+
+#[test]
+fn manages_workspaces() {
+    let h = harness();
+    let config = h.ok("create_workspace", json!({ "name": "  Side  " }));
+    let side = config["selectedWorkspaceId"].as_str().unwrap().to_string();
+    assert_eq!(config["workspaces"][1]["name"], "Side");
+
+    let config = h.ok(
+        "rename_workspace",
+        json!({ "id": side, "name": "Projects" }),
+    );
+    assert_eq!(config["workspaces"][1]["name"], "Projects");
+
+    let first = h.first_workspace();
+    let config = h.ok("select_workspace", json!({ "id": first }));
+    assert_eq!(config["selectedWorkspaceId"], first);
+
+    assert_eq!(
+        h.error_code("create_workspace", json!({ "name": "  " })),
+        "name_empty"
+    );
+    assert_eq!(
+        h.error_code("rename_workspace", json!({ "id": "nope", "name": "X" })),
+        "workspace_not_found"
+    );
+    assert_eq!(
+        h.error_code("select_workspace", json!({ "id": "nope" })),
+        "workspace_not_found"
+    );
+}
+
+#[test]
+fn adds_validates_and_updates_services() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let service = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Slack", "url": "app.slack.com", "workspaceId": ws, "catalogId": "slack" } }),
+    );
+    assert_eq!(service["url"], "https://app.slack.com/");
+    assert_eq!(service["catalogId"], "slack");
+    let id = service["id"].as_str().unwrap().to_string();
+
+    // Invalid catalog ids are dropped rather than stored.
+    let other = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Panel", "url": "http://localhost:3000", "workspaceId": ws, "catalogId": "../etc" } }),
+    );
+    assert_eq!(other.get("catalogId"), None);
+
+    for (url, code) in [
+        ("ftp://example.com", "url_scheme"),
+        ("https://user:pw@example.com", "url_credentials"),
+        ("http://example.com:22", "url_blocked_port"),
+        ("", "url_empty"),
+    ] {
+        let input = json!({ "input": { "name": "X", "url": url, "workspaceId": ws } });
+        assert_eq!(h.error_code("add_service", input), code, "{url}");
+    }
+    assert_eq!(
+        h.error_code(
+            "add_service",
+            json!({ "input": { "name": "X", "url": "a.com", "workspaceId": "nope" } })
+        ),
+        "workspace_not_found"
+    );
+
+    let config = h.ok(
+        "update_service",
+        json!({ "id": id, "input": { "name": "Work Slack", "url": "https://app.slack.com/client", "workspaceId": ws } }),
+    );
+    let updated = &config["services"][0];
+    assert_eq!(updated["name"], "Work Slack");
+    assert_eq!(updated["url"], "https://app.slack.com/client");
+    // The catalog id is fixed at creation.
+    assert_eq!(updated["catalogId"], "slack");
+    assert_eq!(
+        h.ok("validate_service_url", json!({ "url": "localhost:8080" })),
+        "http://localhost:8080/"
+    );
+}
+
+#[test]
+fn moves_reorders_and_deletes_services() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let add = |name: &str| {
+        h.ok(
+            "add_service",
+            json!({ "input": { "name": name, "url": "https://example.com", "workspaceId": ws } }),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (a, b) = (add("A"), add("B"));
+
+    let config = h.ok(
+        "reorder_services",
+        json!({ "workspaceId": ws, "orderedIds": [b, a] }),
+    );
+    assert_eq!(config["services"][0]["id"], b);
+    assert_eq!(
+        h.error_code(
+            "reorder_services",
+            json!({ "workspaceId": ws, "orderedIds": [a] })
+        ),
+        "invalid_order"
+    );
+
+    let other = h.ok("create_workspace", json!({ "name": "Other" }))["selectedWorkspaceId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let config = h.ok(
+        "update_service",
+        json!({ "id": a, "input": { "name": "A", "url": "https://example.com", "workspaceId": other } }),
+    );
+    assert_eq!(config["services"][1]["workspaceId"], other);
+
+    // Deleting a workspace can move its services elsewhere...
+    let config = h.ok(
+        "delete_workspace",
+        json!({ "id": other, "moveServicesTo": ws }),
+    );
+    assert_eq!(config["services"].as_array().unwrap().len(), 2);
+    assert_eq!(config["services"][1]["workspaceId"], ws);
+
+    // ...but the last workspace cannot go.
+    assert_eq!(
+        h.error_code(
+            "delete_workspace",
+            json!({ "id": ws, "moveServicesTo": null })
+        ),
+        "last_workspace"
+    );
+
+    std::fs::create_dir_all(h.dir.join("profiles").join(&b)).unwrap();
+    let config = h.ok("delete_service", json!({ "id": b }));
+    assert_eq!(config["services"].as_array().unwrap().len(), 1);
+    assert!(!h.dir.join("profiles").join(&b).exists());
+    assert_eq!(
+        h.error_code("delete_service", json!({ "id": b })),
+        "service_not_found"
+    );
+}
+
+#[test]
+fn deleting_a_workspace_can_delete_its_services() {
+    let h = harness();
+    let other = h.ok("create_workspace", json!({ "name": "Other" }))["selectedWorkspaceId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let id = h.ok(
+        "add_service",
+        json!({ "input": { "name": "A", "url": "https://example.com", "workspaceId": other } }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    std::fs::create_dir_all(h.dir.join("profiles").join(&id)).unwrap();
+    h.ok(
+        "set_workspace_logo",
+        json!({ "id": other, "data": "iVBORw0KGgo=" }),
+    );
+
+    let config = h.ok(
+        "delete_workspace",
+        json!({ "id": other, "moveServicesTo": null }),
+    );
+    assert_eq!(config["services"], json!([]));
+    assert!(!h.dir.join("profiles").join(&id).exists());
+    assert_eq!(h.ok("get_state", json!({}))["workspaceLogos"], json!({}));
+}
+
+#[test]
+fn stores_validated_workspace_logos() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let url = h.ok(
+        "set_workspace_logo",
+        json!({ "id": ws, "data": "iVBORw0KGgo=" }),
+    );
+    assert_eq!(url, "data:image/png;base64,iVBORw0KGgo=");
+    assert_eq!(h.ok("get_state", json!({}))["workspaceLogos"][&ws], url);
+
+    // "<html>" is not an image, whatever the file was called.
+    assert_eq!(
+        h.error_code(
+            "set_workspace_logo",
+            json!({ "id": ws, "data": "PGh0bWw+" })
+        ),
+        "logo_unsupported"
+    );
+    assert_eq!(
+        h.error_code("set_workspace_logo", json!({ "id": ws, "data": "%%%" })),
+        "logo_encoding"
+    );
+    let huge = "A".repeat(800 * 1024);
+    assert_eq!(
+        h.error_code("set_workspace_logo", json!({ "id": ws, "data": huge })),
+        "logo_too_large"
+    );
+    assert_eq!(
+        h.error_code(
+            "set_workspace_logo",
+            json!({ "id": "nope", "data": "iVBORw0KGgo=" })
+        ),
+        "workspace_not_found"
+    );
+
+    h.ok("remove_workspace_logo", json!({ "id": ws }));
+    assert_eq!(h.ok("get_state", json!({}))["workspaceLogos"], json!({}));
+}
+
+#[test]
+fn persists_changes_across_restarts() {
+    let h = harness();
+    h.ok("create_workspace", json!({ "name": "Kept" }));
+    let reloaded = ConfigStore::load(h.dir.clone()).unwrap().snapshot();
+    assert!(reloaded.workspaces.iter().any(|w| w.name == "Kept"));
+}
+
+#[test]
+fn service_webviews_cannot_call_commands() {
+    let h = harness();
+    let service = WebviewWindowBuilder::new(
+        h.main.app_handle(),
+        "service-test",
+        WebviewUrl::External("https://example.com".parse().unwrap()),
+    )
+    .build()
+    .unwrap();
+    // A remote page matches no capability: the ACL rejects the call.
+    let denied = get_ipc_response(
+        &service,
+        request("get_state", json!({}), "https://example.com"),
+    )
+    .expect_err("remote webview must be denied");
+    assert!(denied.to_string().contains("not allowed"), "{denied}");
+
+    // A local URL does not help a webview other than the main one.
+    let refused = get_ipc_response(
+        &service,
+        request("get_state", json!({}), "tauri://localhost"),
+    )
+    .expect_err("non-main webview must be refused");
+    assert!(refused.to_string().contains("not allowed"), "{refused}");
+}
+
+#[test]
+fn the_main_webview_is_denied_on_remote_pages() {
+    let h = harness();
+    // If the main webview were ever navigated to a remote page, that page
+    // would get no access either: the capability only covers local URLs.
+    let denied = get_ipc_response(
+        &h.main,
+        request("get_state", json!({}), "https://evil.example"),
+    )
+    .expect_err("remote URL must be denied");
+    assert!(denied.to_string().contains("not allowed"), "{denied}");
+}

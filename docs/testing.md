@@ -1,0 +1,31 @@
+# Testing
+
+Portelo is tested at four levels. All of them run in CI (`.github/workflows/ci.yml`).
+
+| Level | Where | What it covers | Command |
+| --- | --- | --- | --- |
+| Rust unit tests | `src-tauri/src/*.rs` (`#[cfg(test)]`) | URL and name validation, navigation and popup policies, config persistence and repair, icon discovery against a local HTTP server, SSRF guards, logo validation, error codes, serialization shared with the UI | `cd src-tauri && cargo test` |
+| Rust IPC tests | `src-tauri/src/command_tests.rs` | The real commands through Tauri's mock runtime, with the real capabilities: workspace and service flows, validation errors, logos, persistence, and the ACL denying service webviews and remote pages | `cd src-tauri && cargo test` |
+| Frontend unit tests | `tests/unit/` (Vitest + Vue Test Utils, jsdom) | Store logic, API calls, catalog data, messages and every component, against an in-memory fake backend; plus contract checks that commands, permissions and error codes match between Rust and TypeScript | `npm test` (`npm run test:coverage` for coverage) |
+| End-to-end tests | `tests/e2e/` (node:test + WebDriver) | The built app driven through `tauri-driver`: creating workspaces, adding services, profile isolation between two accounts of the same site, IPC denied to service pages, load failures, persistence across restarts, logos, moving and deleting services | `npm run test:e2e` |
+
+Static checks: `npm run typecheck` (app and tests), `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
+
+## Running the end-to-end tests
+
+They need a display, a debug build and two drivers:
+
+```bash
+# Ubuntu 24.04: webkit2gtk-driver; Ubuntu 26.04: webkitgtk-webdriver
+sudo apt install webkit2gtk-driver xvfb
+cargo install tauri-driver --locked
+
+npm run tauri build -- --debug --no-bundle
+xvfb-run --auto-servernum npm run test:e2e     # or just `npm run test:e2e` on a desktop
+```
+
+The tests use a temporary data directory (`PORTELO_DATA_DIR`) and the local page in `tests/manual/`, so they never touch your sessions or reach external services. Set `PORTELO_APP` to test another binary.
+
+## What is still manual
+
+Real third-party services (sign-in flows, notifications) and Windows/macOS: see [manual-testing.md](manual-testing.md).

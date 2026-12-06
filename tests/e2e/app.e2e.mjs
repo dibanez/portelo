@@ -1,0 +1,247 @@
+// End-to-end tests: drive the real Portelo binary through tauri-driver and
+// WebKitWebDriver, with local test pages only (no external services).
+//
+// Requirements: a built binary (npm run tauri build -- --debug --no-bundle),
+// `tauri-driver` and `WebKitWebDriver` in PATH, and a display (use xvfb-run
+// on headless machines). See docs/testing.md.
+
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { Session, sleep, waitUntil } from "./webdriver.mjs";
+
+const root = resolve(import.meta.dirname, "../..");
+const application = process.env.PORTELO_APP ?? join(root, "src-tauri/target/debug/portelo");
+const dataDir = mkdtempSync(join(tmpdir(), "portelo-e2e-"));
+const children = [];
+const reports = [];
+let session;
+let driverUrl;
+let pageBase;
+
+function freePort() {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.unref();
+    server.on("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+}
+
+function start(command, args, env = {}) {
+  const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  children.push(child);
+  return child;
+}
+
+async function launch() {
+  session = await Session.create(driverUrl, application);
+  await session.waitFor('nav[aria-label="Espacios de trabajo"]', { timeout: 30000 });
+}
+
+async function quit() {
+  await session?.delete();
+  session = undefined;
+  await sleep(500);
+}
+
+/** Last value reported by the isolation page for an instance and field. */
+function reported(instance, field) {
+  const line = reports.findLast((r) => r.instance === instance && r[field] !== undefined);
+  return line?.[field];
+}
+
+function waitForReport(instance, field, predicate = () => true) {
+  return waitUntil(() => {
+    const value = reported(instance, field);
+    return value !== undefined && predicate(value) ? value : undefined;
+  }, `report ${field} from instance ${instance}`, 20000);
+}
+
+function config() {
+  return JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"));
+}
+
+async function addService(name, url) {
+  await (await session.button("Añadir servicio")).click();
+  await (await session.button("Otro servicio")).click();
+  await (await session.waitFor('[data-field="name"]')).type(name);
+  await (await session.waitFor('[data-field="url"]')).type(url);
+  await (await session.waitFor('button[type="submit"]')).click();
+}
+
+before(async () => {
+  const pagePort = await freePort();
+  pageBase = `http://127.0.0.1:${pagePort}`;
+  const server = start("python3", ["-u", join(root, "tests/manual/serve.py"), String(pagePort)]);
+  server.stdout.setEncoding("utf8").on("data", (chunk) => {
+    for (const line of chunk.split("\n")) {
+      if (!line.startsWith("REPORT ")) continue;
+      reports.push(Object.fromEntries(line.slice(7).split(" ").map((pair) => pair.split("="))));
+    }
+  });
+  await waitUntil(() => fetch(`${pageBase}/isolation.html`).then((r) => r.ok), "test page server");
+
+  const port = await freePort();
+  const nativePort = await freePort();
+  driverUrl = `http://127.0.0.1:${port}`;
+  start("tauri-driver", ["--port", String(port), "--native-port", String(nativePort)], {
+    PORTELO_DATA_DIR: dataDir,
+    WEBKIT_DISABLE_DMABUF_RENDERER: "1",
+  });
+  await launch();
+});
+
+after(async () => {
+  await quit();
+  for (const child of children) child.kill();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test("starts with a default workspace", async () => {
+  await session.waitForText("Personal");
+  await session.waitForText("Este espacio está vacío");
+});
+
+test("creates a workspace and stores it", async () => {
+  await (await session.waitFor('[aria-label="Nuevo espacio de trabajo"]')).click();
+  await (await session.waitFor('input[placeholder^="Personal"]')).type("Pruebas E2E");
+  await (await session.waitFor('button[type="submit"]')).click();
+  await session.waitFor('[aria-label="Pruebas E2E"]');
+  assert.ok(config().workspaces.some((w) => w.name === "Pruebas E2E"));
+});
+
+test("rejects addresses that are not http or https", async () => {
+  await addService("Malo", "ftp://example.com");
+  await session.waitForText("Solo se admiten direcciones que empiecen por http:// o https://");
+  await session.key(""); // Escape
+  await waitUntil(async () => !(await session.text()).includes("Añadir otro servicio"), "dialog to close");
+  assert.ok(!config().services.some((s) => s.name === "Malo"));
+});
+
+test("isolates two accounts of the same site and denies them IPC", async () => {
+  await addService("Cuenta A", `${pageBase}/isolation.html?instance=A`);
+  const a = await waitForReport("A", "ls");
+  await addService("Cuenta B", `${pageBase}/isolation.html?instance=B`);
+  const b = await waitForReport("B", "ls");
+  assert.notEqual(a, b, "each account must have its own localStorage");
+  assert.notEqual(reported("A", "cookie"), reported("B", "cookie"), "and its own cookies");
+  for (const instance of ["A", "B"]) {
+    const ipc = decodeURIComponent(await waitForReport(instance, "ipc"));
+    assert.match(ipc, /denegado|sin puente IPC/, `IPC must be denied to ${instance}: ${ipc}`);
+  }
+  const loaded = await waitUntil(async () => {
+    const dots = await session.findAll('[title="Cargado en memoria"]');
+    return dots.length >= 2 ? dots : undefined;
+  }, "both views loaded");
+  assert.ok(loaded.length >= 2);
+});
+
+test("switches between views without reloading them", async () => {
+  const before = reports.length;
+  await (await session.button("Cuenta A")).click();
+  await sleep(1500);
+  await (await session.button("Cuenta B")).click();
+  await sleep(1500);
+  assert.equal(reports.length, before, "hidden views must not reload");
+});
+
+test("shows a load failure for an unreachable service", async () => {
+  const closedPort = await freePort();
+  await addService("Caído", `http://127.0.0.1:${closedPort}/`);
+  await session.waitForText("No se pudo cargar el servicio", 20000);
+  await session.waitFor('[title="Error de carga"]');
+});
+
+test("keeps sessions after a restart", async () => {
+  const valueA = reported("A", "ls");
+  await quit();
+  const before = reports.length;
+  await launch();
+  // The selected workspace and service are restored: only that view loads.
+  await session.waitForText("Caído");
+  await sleep(1500);
+  assert.ok(!reports.slice(before).some((r) => r.instance === "A" || r.instance === "B"), "other views stay unloaded");
+  await (await session.button("Cuenta A")).click();
+  await waitUntil(() => reports.slice(before).some((r) => r.instance === "A" && r.ls), "reload of A");
+  assert.equal(reported("A", "ls"), valueA);
+});
+
+test("sets a workspace logo", async () => {
+  // A valid 1×1 PNG.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const file = join(dataDir, "logo-test.png");
+  writeFileSync(file, png);
+  await (await session.waitFor('[title="Renombrar espacio"]')).click();
+  const input = await session.waitFor('input[type="file"]');
+  await session.execute("arguments[0].classList.remove('hidden')", [{ "element-6066-11e4-a52e-4f735466cecf": input.id }]);
+  await session.cmd("POST", `/element/${input.id}/value`, { text: file });
+  await session.waitFor("form img");
+  await (await session.waitFor('button[type="submit"]')).click();
+  await session.waitFor("nav img");
+  const workspace = config().workspaces.find((w) => w.name === "Pruebas E2E");
+  const stored = readFileSync(join(dataDir, "workspace-logos", `${workspace.id}.png`));
+  assert.deepEqual(stored, png);
+});
+
+test("adds a self-hosted service from the catalog", async () => {
+  await (await session.button("Añadir servicio")).click();
+  await (await session.waitFor('input[type="search"]')).type("grafana");
+  await (await session.button("Grafana")).click();
+  const url = await session.waitFor('[data-field="url"]');
+  assert.equal(await url.attribute("placeholder"), "http://grafana.lan:3000");
+  await url.type(`${pageBase}/isolation.html?instance=G`);
+  await (await session.waitFor('button[type="submit"]')).click();
+  await waitForReport("G", "ls");
+  const grafana = config().services.find((s) => s.name === "Grafana");
+  assert.equal(grafana?.catalogId, "grafana");
+});
+
+test("moves a service to another workspace keeping its session", async () => {
+  const valueB = await waitForReport("B", "ls");
+  await (await session.button("Cuenta B")).click();
+  const row = await session.waitFor('[aria-label="Opciones de Cuenta B"]');
+  await row.click();
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Editar')]", { using: "xpath" })).click();
+  const select = await session.waitFor("form select");
+  await session.execute(
+    "const s = arguments[0]; s.value = [...s.options].find(o => o.text === 'Personal').value; s.dispatchEvent(new Event('change'))",
+    [{ "element-6066-11e4-a52e-4f735466cecf": select.id }],
+  );
+  await session.waitForText("conserva su sesión");
+  await (await session.waitFor('button[type="submit"]')).click();
+  await waitUntil(async () => !(await session.text()).includes("Editar servicio"), "dialog to close");
+
+  await (await session.waitFor('[aria-label="Personal"]')).click();
+  const before = reports.length;
+  await (await session.button("Cuenta B")).click();
+  await sleep(1000);
+  // The view may have stayed loaded (no new report) or reloaded with the same profile.
+  const fresh = reports.slice(before).filter((r) => r.instance === "B" && r.ls);
+  for (const report of fresh) assert.equal(report.ls, valueB);
+  assert.equal(config().services.find((s) => s.name === "Cuenta B")?.workspaceId, config().selectedWorkspaceId);
+});
+
+test("unloads a view and deletes a service with its profile", async () => {
+  await (await session.button("Cuenta B")).click();
+  await session.waitFor('[title="Cargado en memoria"]');
+  await (await session.waitFor('[aria-label^="Descargar vista"]')).click();
+  await session.waitForText("La vista está descargada");
+
+  const id = config().services.find((s) => s.name === "Cuenta B").id;
+  await (await session.waitFor('[aria-label="Opciones de Cuenta B"]')).click();
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Eliminar')]", { using: "xpath" })).click();
+  await (await session.waitFor("button.primary")).click();
+  await waitUntil(() => !config().services.some((s) => s.id === id), "service removed from config");
+  await waitUntil(() => !existsSync(join(dataDir, "profiles", id)), "profile removed");
+});

@@ -457,3 +457,19 @@ pub async fn fetch_service_icon<R: Runtime>(
         .map(Some)
         .map_err(|e| AppError::Storage(format!("cannot store icon: {e}")))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_catalog_id;
+
+    #[test]
+    fn keeps_only_well_formed_catalog_ids() {
+        let keep = |id: &str| sanitize_catalog_id(Some(id.to_string()));
+        assert_eq!(keep("google-calendar").as_deref(), Some("google-calendar"));
+        assert_eq!(keep("x2").as_deref(), Some("x2"));
+        for bad in ["", "Slack", "../etc", "a b", "ñ", &"a".repeat(41)] {
+            assert_eq!(keep(bad), None, "{bad}");
+        }
+        assert_eq!(sanitize_catalog_id(None), None);
+    }
+}

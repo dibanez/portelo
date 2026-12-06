@@ -189,4 +189,80 @@ mod tests {
             Err(AppError::NameTooLong(_))
         ));
     }
+
+    #[test]
+    fn handles_ipv6_and_local_names() {
+        assert_eq!(
+            normalize_service_url("[::1]:8080").unwrap().as_str(),
+            "http://[::1]:8080/"
+        );
+        assert_eq!(
+            normalize_service_url("app.localhost:5173")
+                .unwrap()
+                .as_str(),
+            "http://app.localhost:5173/"
+        );
+        assert_eq!(
+            normalize_service_url("https://[2001:db8::1]/")
+                .unwrap()
+                .as_str(),
+            "https://[2001:db8::1]/"
+        );
+        // Only loopback names default to http.
+        assert_eq!(
+            normalize_service_url("grafana.lan:3000").unwrap().as_str(),
+            "https://grafana.lan:3000/"
+        );
+    }
+
+    #[test]
+    fn treats_host_and_port_as_an_address_not_a_scheme() {
+        assert_eq!(
+            normalize_service_url("example.com:8443/path")
+                .unwrap()
+                .as_str(),
+            "https://example.com:8443/path"
+        );
+        assert!(matches!(
+            normalize_service_url("mailto:me@example.com"),
+            Err(AppError::UrlScheme(_))
+        ));
+    }
+
+    #[test]
+    fn checks_every_blocked_port_but_allows_web_ports() {
+        for port in BLOCKED_PORTS {
+            assert!(
+                matches!(
+                    normalize_service_url(&format!("http://example.com:{port}")),
+                    Err(AppError::UrlBlockedPort(p)) if p == *port
+                ),
+                "{port}"
+            );
+        }
+        for port in [80, 443, 3000, 8080, 8443, 9443] {
+            assert!(normalize_service_url(&format!("http://example.com:{port}")).is_ok());
+        }
+    }
+
+    #[test]
+    fn accepts_urls_up_to_the_limit() {
+        let base = "https://example.com/";
+        let exact = format!("{base}{}", "a".repeat(MAX_URL_LEN - base.len()));
+        assert!(normalize_service_url(&exact).is_ok());
+        assert!(matches!(
+            normalize_service_url("https://"),
+            Err(AppError::UrlInvalid(_) | AppError::UrlNoHost)
+        ));
+    }
+
+    #[test]
+    fn counts_name_length_in_characters() {
+        let accented = "ñ".repeat(MAX_NAME_LEN);
+        assert_eq!(normalize_name(&accented).unwrap(), accented);
+        assert!(matches!(
+            normalize_name(&"ñ".repeat(MAX_NAME_LEN + 1)),
+            Err(AppError::NameTooLong(_))
+        ));
+    }
 }

@@ -65,16 +65,17 @@ npm run tauri build
 npm run tauri build -- --debug --no-bundle
 ```
 
-### Comprobaciones
+### Tests
 
 ```bash
-npm run typecheck                            # vue-tsc
-npm run build                                # vue-tsc + vite build
-cd src-tauri && cargo test                   # validación de URLs, configuración, políticas de navegación, iconos
-cd src-tauri && cargo clippy --all-targets   # sin avisos
+npm run typecheck                                     # vue-tsc (app y tests)
+npm test                                              # tests unitarios del frontend (Vitest)
+cd src-tauri && cargo test                            # tests unitarios y de IPC en Rust
+cd src-tauri && cargo clippy --all-targets -- -D warnings
+npm run test:e2e                                      # end-to-end, necesita tauri-driver
 ```
 
-Las pruebas manuales (aislamiento de perfiles, servicios reales, gestión de errores) están descritas, en inglés, en [docs/manual-testing.md](docs/manual-testing.md).
+[docs/testing.md](docs/testing.md) describe cada nivel de tests y cómo lanzar los end-to-end; [docs/manual-testing.md](docs/manual-testing.md) cubre lo que aún necesita cuentas reales (ambos en inglés).
 
 ## Dónde se guardan los datos
 
@@ -110,7 +111,9 @@ src-tauri/src/
   icons.rs               Descubrimiento, validación y caché de iconos; logos de espacios
   linux_layout.rs        Colocación de las webviews hijas en GTK (ver más abajo)
 src-tauri/capabilities/  Permisos de Tauri (solo la interfaz local)
-tests/manual/            Página y servidor para la prueba de aislamiento
+tests/unit/              Tests unitarios del frontend (Vitest)
+tests/e2e/               Tests end-to-end (WebDriver)
+tests/manual/            Página y servidor de prueba locales (aislamiento, E2E)
 docs/                    Documentación adicional
 ```
 
@@ -162,7 +165,7 @@ Linux es la plataforma soportada. Las versiones para Windows y macOS aún no se 
 
 Las incidencias y los pull requests son bienvenidos. Antes de abrir un pull request:
 
-- pasa las comprobaciones de arriba (`npm run typecheck`, `cargo test`, `cargo clippy --all-targets`);
+- pasa los tests de arriba y añade tests para tu cambio (ver [docs/testing.md](docs/testing.md));
 - escribe el código, los comentarios, los identificadores y los mensajes de commit en inglés, con los commits en imperativo («Add…», «Fix…»);
 - de momento, los textos que ve el usuario van en español, en `src/lib/messages.ts` o junto al componente.
 
