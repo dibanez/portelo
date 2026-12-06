@@ -1,22 +1,32 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/manrope";
 
+/*
+ * Portelo visual identity: ink navy, slate, Atlantic green and estuary green
+ * on a mist background. Inter for the interface, Manrope for headings.
+ */
 @theme {
-  --font-sans: "Inter", "Cantarell", "Ubuntu", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --color-pine-950: #0f221e;
-  --color-pine-900: #16302b;
-  --color-pine-800: #1e3c36;
-  --color-pine-700: #2a4e46;
-  --color-pine-600: #3b655c;
-  --color-pine-300: #9fbdb5;
-  --color-pine-200: #c7dbd5;
-  --color-sand-50: #fbf8f3;
-  --color-sand-100: #f5efe5;
-  --color-sand-200: #e9dfcf;
-  --color-sand-400: #b9a990;
-  --color-ink: #1d2422;
-  --color-amber: #f2a541;
-  --color-amber-strong: #d9861c;
-  --color-clay: #c4553b;
+  --font-sans: "Inter Variable", "Inter", "Cantarell", "Ubuntu", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Manrope Variable", "Manrope", var(--font-sans);
+  --color-navy-950: #0b1424;
+  --color-navy-900: #15233b;
+  --color-navy-800: #1b2b46;
+  --color-navy-700: #2e4060;
+  --color-navy-600: #3d5272;
+  --color-navy-300: #a9b6c6;
+  --color-navy-200: #c3cdd8;
+  --color-mist-50: #f7f9fb;
+  --color-mist-100: #eef2f5;
+  --color-mist-200: #d5dce3;
+  --color-mist-400: #5a6878;
+  --color-ink: #15233b;
+  --color-slate: #3d4c5f;
+  --color-sea: #19a47f;
+  --color-sea-deep: #0d7a5f;
+  --color-sea-deeper: #0a6650;
+  --color-sea-foam: #d3efe5;
+  --color-clay: #b4412a;
 }
 
 html,
@@ -30,7 +40,7 @@ body,
 body {
   font-family: var(--font-sans);
   color: var(--color-ink);
-  background: var(--color-sand-50);
+  background: var(--color-mist-100);
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -40,7 +50,13 @@ textarea {
   user-select: text;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-amber);
+  outline: 2px solid var(--color-sea);
   outline-offset: 2px;
 }

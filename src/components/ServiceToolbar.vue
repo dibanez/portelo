@@ -10,12 +10,12 @@ const pageTitle = computed(() => (service.value ? store.state.titles[service.val
 </script>
 
 <template>
-  <header class="flex h-14 shrink-0 items-center gap-3 border-b border-sand-200 bg-sand-50 px-4">
+  <header class="flex h-14 shrink-0 items-center gap-3 border-b border-mist-200 bg-white px-4">
     <template v-if="service">
       <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="sm" />
       <div class="min-w-0 flex-1">
-        <div class="truncate text-sm font-semibold text-pine-900">{{ service.name }}</div>
-        <div class="truncate text-xs text-sand-400">
+        <div class="truncate text-sm font-semibold text-navy-900">{{ service.name }}</div>
+        <div class="truncate text-xs text-mist-400">
           <template v-if="status?.state === 'loading'">Cargando…</template>
           <template v-else-if="status?.state === 'failed'">Error de carga</template>
           <template v-else-if="!status">Vista no cargada</template>
@@ -46,7 +46,7 @@ const pageTitle = computed(() => (service.value ? store.state.titles[service.val
         </button>
       </div>
     </template>
-    <div v-else class="text-sm text-sand-400">Portelo</div>
+    <div v-else class="font-display text-[15px] font-bold text-navy-900">Portelo</div>
   </header>
 </template>
 
@@ -54,6 +54,6 @@ const pageTitle = computed(() => (service.value ? store.state.titles[service.val
 @reference "../style.css";
 
 .toolbar-btn {
-  @apply rounded-lg p-2 text-pine-700 hover:bg-sand-100 hover:text-pine-900 disabled:cursor-not-allowed disabled:text-sand-200 disabled:hover:bg-transparent;
+  @apply rounded-lg p-2 text-navy-700 hover:bg-mist-100 hover:text-navy-900 disabled:cursor-not-allowed disabled:text-mist-200 disabled:hover:bg-transparent;
 }
 </style>

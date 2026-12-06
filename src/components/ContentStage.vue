@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { loadFailureHint, loadFailureTitle } from "../lib/messages";
 import { store } from "../lib/store";
 import AppIcon from "./AppIcon.vue";
+import BrandMark from "./BrandMark.vue";
 import ServiceAvatar from "./ServiceAvatar.vue";
 
 const emit = defineEmits<{ add: [] }>();
@@ -46,40 +47,40 @@ onBeforeUnmount(() => {
 <template>
   <!-- The service webview is placed exactly over this element; what is drawn
        here is only visible while no webview covers it. -->
-  <section ref="stage" class="relative flex flex-1 items-center justify-center overflow-hidden bg-sand-100">
+  <section ref="stage" class="relative flex flex-1 items-center justify-center overflow-hidden bg-mist-100">
     <div v-if="emptyWorkspace" class="max-w-sm text-center">
-      <div class="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-pine-900 text-amber">
-        <AppIcon name="gate" :size="30" />
+      <div class="mx-auto mb-5 flex justify-center">
+        <BrandMark :size="56" />
       </div>
-      <h2 class="text-lg font-semibold text-pine-900">Este espacio está vacío</h2>
-      <p class="mt-2 text-sm leading-relaxed text-pine-700">
+      <h2 class="text-2xl font-extrabold tracking-tight text-navy-900">Este espacio está vacío</h2>
+      <p class="mt-2 text-sm leading-relaxed text-slate">
         Añade la dirección de un servicio web —Slack, Telegram, Grafana o un panel interno— para tenerlo a mano en esta ventana.
       </p>
-      <button class="mt-5 rounded-xl bg-pine-900 px-4 py-2.5 text-sm font-medium text-sand-50 hover:bg-pine-800" @click="emit('add')">
+      <button class="mt-5 rounded-[10px] bg-sea-deep px-4 py-2.5 text-sm font-semibold text-white hover:bg-sea-deeper" @click="emit('add')">
         Añadir servicio
       </button>
     </div>
 
-    <div v-else-if="!service" class="text-center text-sm text-pine-700">
+    <div v-else-if="!service" class="text-center text-sm text-slate">
       Elige un servicio en la barra lateral.
     </div>
 
-    <div v-else-if="failure" class="max-w-md rounded-2xl bg-sand-50 p-6 shadow-sm ring-1 ring-sand-200" role="alert">
+    <div v-else-if="failure" class="max-w-md rounded-2xl bg-white p-6 shadow-sm ring-1 ring-mist-200" role="alert">
       <div class="flex items-start gap-3">
         <span class="mt-0.5 text-clay"><AppIcon name="alert" :size="22" /></span>
         <div class="min-w-0">
-          <h2 class="font-semibold text-pine-900">{{ loadFailureTitle(failure.code) }}</h2>
-          <p class="mt-1 text-sm leading-relaxed text-pine-700">{{ loadFailureHint(failure.code) }}</p>
-          <p class="mt-3 break-all rounded-lg bg-sand-100 px-2 py-1.5 font-mono text-[11px] text-pine-600">
+          <h2 class="text-lg font-bold text-navy-900">{{ loadFailureTitle(failure.code) }}</h2>
+          <p class="mt-1 text-sm leading-relaxed text-slate">{{ loadFailureHint(failure.code) }}</p>
+          <p class="mt-3 break-all rounded-lg bg-mist-100 px-2 py-1.5 font-mono text-[11px] text-navy-600">
             {{ failure.url }}<br />{{ failure.detail }}
           </p>
         </div>
       </div>
       <div class="mt-5 flex justify-end gap-2">
-        <button class="rounded-xl px-4 py-2 text-sm text-pine-700 hover:bg-sand-100" @click="store.openInBrowser(service.id)">
+        <button class="rounded-xl px-4 py-2 text-sm text-slate hover:bg-mist-100" @click="store.openInBrowser(service.id)">
           Abrir en el navegador
         </button>
-        <button class="rounded-xl bg-pine-900 px-4 py-2 text-sm font-medium text-sand-50 hover:bg-pine-800" @click="store.retry(service.id)">
+        <button class="rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper" @click="store.retry(service.id)">
           Reintentar
         </button>
       </div>
@@ -87,14 +88,14 @@ onBeforeUnmount(() => {
 
     <div v-else-if="!status && store.state.opening !== service.id" class="max-w-sm text-center">
       <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="mx-auto" />
-      <h2 class="mt-4 font-semibold text-pine-900">{{ service.name }}</h2>
-      <p class="mt-1 text-sm text-pine-700">La vista está descargada. La sesión se conserva.</p>
-      <button class="mt-4 rounded-xl bg-pine-900 px-4 py-2 text-sm font-medium text-sand-50 hover:bg-pine-800" @click="store.selectService(service.id)">
+      <h2 class="mt-4 text-lg font-bold text-navy-900">{{ service.name }}</h2>
+      <p class="mt-1 text-sm text-slate">La vista está descargada. La sesión se conserva.</p>
+      <button class="mt-4 rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper" @click="store.selectService(service.id)">
         Abrir
       </button>
     </div>
 
-    <div v-else class="flex flex-col items-center gap-3 text-sm text-pine-700">
+    <div v-else class="flex flex-col items-center gap-3 text-sm text-slate">
       <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="animate-pulse" />
       <span>{{ status?.state === "loaded" ? service.name : `Cargando ${service.name}…` }}</span>
     </div>

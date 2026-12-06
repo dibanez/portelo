@@ -141,17 +141,17 @@ async function submit() {
         type="search"
         placeholder="Buscar: Slack, correo, Grafana…"
         aria-label="Buscar servicio"
-        class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+        class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         @keydown.enter.prevent="pickFirst"
       />
       <div class="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
         <section v-for="group in groups" :key="group.category">
-          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-sand-400">{{ group.category }}</h3>
+          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-400">{{ group.category }}</h3>
           <div class="grid grid-cols-3 gap-2">
             <button
               v-for="item in group.entries"
               :key="item.id"
-              class="flex items-center gap-2.5 rounded-xl border border-sand-200 bg-white px-2.5 py-2 text-left text-sm text-pine-900 hover:border-amber hover:bg-amber/5"
+              class="flex items-center gap-2.5 rounded-xl border border-mist-200 bg-white px-2.5 py-2 text-left text-sm text-navy-900 hover:border-sea hover:bg-sea-foam/60"
               @click="choose(item)"
             >
               <ServiceAvatar :id="item.id" :name="item.name" :catalog-id="item.id" size="sm" />
@@ -159,18 +159,18 @@ async function submit() {
             </button>
           </div>
         </section>
-        <p v-if="groups.length === 0" class="py-4 text-center text-sm text-pine-700">
+        <p v-if="groups.length === 0" class="py-4 text-center text-sm text-navy-700">
           «{{ query }}» no está en la lista. Puedes añadirlo con su dirección.
         </p>
       </div>
       <button
-        class="flex w-full items-center gap-3 rounded-xl border border-dashed border-pine-300 px-3 py-2.5 text-left text-sm text-pine-800 hover:border-amber hover:bg-amber/5"
+        class="flex w-full items-center gap-3 rounded-xl border border-dashed border-navy-300 px-3 py-2.5 text-left text-sm text-navy-800 hover:border-sea hover:bg-sea-foam/60"
         @click="choose(null)"
       >
-        <span class="flex size-7 items-center justify-center rounded-lg bg-sand-100 text-pine-700"><AppIcon name="plus" :size="16" /></span>
+        <span class="flex size-7 items-center justify-center rounded-lg bg-mist-100 text-navy-700"><AppIcon name="plus" :size="16" /></span>
         <span>
           <span class="block font-medium">Otro servicio</span>
-          <span class="block text-xs text-sand-400">Escribe la dirección de cualquier web o panel interno</span>
+          <span class="block text-xs text-mist-400">Escribe la dirección de cualquier web o panel interno</span>
         </span>
       </button>
     </div>
@@ -180,91 +180,91 @@ async function submit() {
       <button
         v-if="!editing"
         type="button"
-        class="-mt-1 flex items-center gap-1 text-xs text-pine-600 hover:text-pine-900"
+        class="-mt-1 flex items-center gap-1 text-xs text-navy-600 hover:text-navy-900"
         @click="step = 'pick'"
       >
         <AppIcon name="up" :size="14" class="-rotate-90" /> Elegir otro servicio
       </button>
 
       <label class="block">
-        <span class="mb-1.5 block text-sm font-medium text-pine-800">Nombre</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">Nombre</span>
         <input
           v-model="name"
           data-field="name"
           maxlength="60"
           placeholder="Slack del trabajo, Telegram personal…"
-          class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
         <span v-if="nameError" class="mt-1 block text-sm text-clay" role="alert">{{ nameError }}</span>
-        <span v-else-if="!editing" class="mt-1 block text-xs text-sand-400">
+        <span v-else-if="!editing" class="mt-1 block text-xs text-mist-400">
           Para usar otra cuenta del mismo servicio, añádelo otra vez con un nombre distinto.
         </span>
       </label>
 
       <!-- Fixed address from the catalog -->
-      <div v-if="urlMode === 'fixed'" class="rounded-xl bg-sand-100 px-3 py-2">
+      <div v-if="urlMode === 'fixed'" class="rounded-xl bg-mist-100 px-3 py-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs text-pine-700">Dirección</span>
-          <button type="button" class="text-xs text-pine-600 underline-offset-2 hover:underline" @click="(customUrl = true), (url = entry?.url ?? '')">
+          <span class="text-xs text-navy-700">Dirección</span>
+          <button type="button" class="text-xs text-navy-600 underline-offset-2 hover:underline" @click="(customUrl = true), (url = entry?.url ?? '')">
             Usar otra dirección
           </button>
         </div>
-        <div class="truncate font-mono text-[12px] text-pine-900">{{ entry?.url }}</div>
+        <div class="truncate font-mono text-[12px] text-navy-900">{{ entry?.url }}</div>
       </div>
 
       <!-- Address built from a site name -->
       <label v-else-if="urlMode === 'site'" class="block">
-        <span class="mb-1.5 block text-sm font-medium text-pine-800">{{ entry?.site?.label }}</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ entry?.site?.label }}</span>
         <input
           v-model="site"
           data-field="site"
           spellcheck="false"
           :placeholder="entry?.site?.placeholder"
-          class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
         <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
-        <span v-else class="mt-1 block truncate text-xs text-pine-600">
+        <span v-else class="mt-1 block truncate text-xs text-navy-600">
           {{ effectiveUrl ? `Se abrirá ${effectiveUrl}` : `Por ejemplo: ${entry?.site?.placeholder}` }}
         </span>
       </label>
 
       <!-- Free address: self-hosted, other service, or editing -->
       <label v-else class="block">
-        <span class="mb-1.5 block text-sm font-medium text-pine-800">Dirección</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">Dirección</span>
         <input
           v-model="url"
           data-field="url"
           inputmode="url"
           spellcheck="false"
           :placeholder="urlPlaceholder"
-          class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
           @blur="checkUrl"
         />
         <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
-        <span v-else-if="normalizedUrl" class="mt-1 block text-xs text-pine-600">Se guardará como {{ normalizedUrl }}</span>
-        <span v-else-if="entry?.selfHosted" class="mt-1 block text-xs text-sand-400">
+        <span v-else-if="normalizedUrl" class="mt-1 block text-xs text-navy-600">Se guardará como {{ normalizedUrl }}</span>
+        <span v-else-if="entry?.selfHosted" class="mt-1 block text-xs text-mist-400">
           La dirección de tu instalación de {{ entry.name }}. Se admiten http:// y https://.
         </span>
-        <span v-else class="mt-1 block text-xs text-sand-400">Se admiten http:// y https://, también paneles de tu red interna.</span>
+        <span v-else class="mt-1 block text-xs text-mist-400">Se admiten http:// y https://, también paneles de tu red interna.</span>
       </label>
 
       <label class="block">
-        <span class="mb-1.5 block text-sm font-medium text-pine-800">Espacio de trabajo</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">Espacio de trabajo</span>
         <select
           v-model="workspaceId"
-          class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         >
           <option v-for="ws in store.workspaces.value" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
         </select>
       </label>
 
-      <p v-if="moving" class="rounded-xl bg-sand-100 px-3 py-2 text-xs leading-relaxed text-pine-700">
+      <p v-if="moving" class="rounded-xl bg-mist-100 px-3 py-2 text-xs leading-relaxed text-navy-700">
         Al moverlo de espacio conserva su sesión: el perfil de navegación no cambia.
       </p>
       <p v-if="formError" class="text-sm text-clay" role="alert">{{ formError }}</p>
       <div class="flex justify-end gap-2 pt-1">
-        <button type="button" class="rounded-xl px-4 py-2 text-sm text-pine-700 hover:bg-sand-100" @click="emit('close')">Cancelar</button>
-        <button type="submit" class="primary rounded-xl bg-pine-900 px-4 py-2 text-sm font-medium text-sand-50 hover:bg-pine-800 disabled:opacity-60" :disabled="busy">
+        <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">Cancelar</button>
+        <button type="submit" class="primary rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper disabled:opacity-60" :disabled="busy">
           {{ editing ? "Guardar cambios" : "Añadir y abrir" }}
         </button>
       </div>

@@ -97,7 +97,7 @@ onBeforeUnmount(() => {
 
 <template>
   <aside
-    class="flex shrink-0 flex-col bg-pine-900 text-pine-200"
+    class="flex shrink-0 flex-col bg-navy-800 text-navy-200"
     :class="collapsed ? 'w-[64px]' : 'w-[256px]'"
     :aria-label="collapsed ? 'Servicios (plegado)' : 'Servicios'"
   >
@@ -108,11 +108,11 @@ onBeforeUnmount(() => {
         title="Renombrar espacio"
         @click="emit('renameWorkspace')"
       >
-        <span class="truncate text-[15px] font-semibold text-sand-50">{{ store.selectedWorkspace.value?.name }}</span>
-        <AppIcon name="edit" :size="14" class="shrink-0 text-pine-300 opacity-0 transition group-hover:opacity-100" />
+        <span class="truncate font-display text-base font-bold text-white">{{ store.selectedWorkspace.value?.name }}</span>
+        <AppIcon name="edit" :size="14" class="shrink-0 text-navy-300 opacity-0 transition group-hover:opacity-100" />
       </button>
       <button
-        class="shrink-0 rounded-lg p-1.5 text-pine-300 hover:bg-pine-800 hover:text-sand-50"
+        class="shrink-0 rounded-lg p-1.5 text-navy-300 hover:bg-navy-700 hover:text-white"
         :title="collapsed ? 'Desplegar servicios' : 'Plegar servicios'"
         :aria-label="collapsed ? 'Desplegar servicios' : 'Plegar servicios'"
         :aria-expanded="!collapsed"
@@ -139,8 +139,8 @@ onBeforeUnmount(() => {
           class="group flex items-center rounded-xl py-2 transition"
           :class="[
             collapsed ? 'justify-center px-0' : 'gap-3 px-2',
-            service.id === store.activeServiceId.value ? 'bg-pine-700 text-sand-50' : 'hover:bg-pine-800',
-            dropTarget === service.id && dragging !== service.id ? 'ring-2 ring-amber/70' : '',
+            service.id === store.activeServiceId.value ? 'bg-navy-700 text-white shadow-[inset_3px_0_0_var(--color-sea)]' : 'hover:bg-navy-700/50',
+            dropTarget === service.id && dragging !== service.id ? 'ring-2 ring-sea' : '',
             dragging === service.id ? 'opacity-50' : '',
           ]"
         >
@@ -155,11 +155,11 @@ onBeforeUnmount(() => {
               <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" />
               <span
                 v-if="statusOf(service.id)"
-                class="absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-pine-900"
+                class="absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-navy-800"
                 :class="{
-                  'bg-emerald-400': statusOf(service.id) === 'loaded',
-                  'animate-pulse bg-amber': statusOf(service.id) === 'loading',
-                  'bg-clay': statusOf(service.id) === 'failed',
+                  'bg-sea': statusOf(service.id) === 'loaded',
+                  'animate-pulse bg-navy-300': statusOf(service.id) === 'loading',
+                  'bg-[#e0664d]': statusOf(service.id) === 'failed',
                 }"
                 :title="
                   statusOf(service.id) === 'failed'
@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
               />
               <span
                 v-if="collapsed && unreadCount(service.id)"
-                class="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-amber px-1 text-center text-[9px] font-bold leading-4 text-pine-950 ring-2 ring-pine-900"
+                class="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-sea px-1 text-center text-[9px] font-bold leading-4 text-navy-950 ring-2 ring-navy-800"
               >
                 {{ unreadCount(service.id) }}
               </span>
@@ -179,11 +179,11 @@ onBeforeUnmount(() => {
             <template v-if="!collapsed">
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-medium">{{ service.name }}</span>
-                <span class="block truncate text-xs text-pine-300">{{ host(service.url) }}</span>
+                <span class="block truncate text-xs text-navy-300">{{ host(service.url) }}</span>
               </span>
               <span
                 v-if="unreadCount(service.id)"
-                class="rounded-full bg-amber px-1.5 py-0.5 text-[10px] font-bold text-pine-950"
+                class="rounded-full bg-sea px-1.5 py-0.5 text-[10px] font-bold text-navy-950"
                 :title="`${unreadCount(service.id)} sin leer`"
               >
                 {{ unreadCount(service.id) }}
@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!collapsed"
             data-service-menu
-            class="rounded-lg p-1 text-pine-300 opacity-0 transition hover:bg-pine-600 hover:text-sand-50 group-hover:opacity-100 focus:opacity-100"
+            class="rounded-lg p-1 text-navy-300 opacity-0 transition hover:bg-navy-600 hover:text-white group-hover:opacity-100 focus:opacity-100"
             :class="{ 'opacity-100': menuFor === service.id }"
             :aria-label="`Opciones de ${service.name}`"
             @click="toggleMenu(service.id)"
@@ -205,14 +205,14 @@ onBeforeUnmount(() => {
         <div
           v-if="menuFor === service.id"
           data-service-menu
-          class="z-20 w-52 overflow-hidden rounded-xl bg-sand-50 py-1 text-sm text-ink shadow-xl ring-1 ring-pine-900/10"
+          class="z-20 w-52 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl ring-1 ring-navy-900/10"
           :class="collapsed ? 'fixed' : 'absolute right-1 top-11'"
           :style="collapsed && menuPosition ? { left: `${menuPosition.left}px`, top: `${menuPosition.top}px` } : undefined"
           role="menu"
         >
-          <div v-if="collapsed" class="border-b border-sand-200 px-3 pb-2 pt-1.5">
-            <div class="truncate font-medium text-pine-900">{{ service.name }}</div>
-            <div class="truncate text-xs text-sand-400">{{ host(service.url) }}</div>
+          <div v-if="collapsed" class="border-b border-mist-200 px-3 pb-2 pt-1.5">
+            <div class="truncate font-medium text-navy-900">{{ service.name }}</div>
+            <div class="truncate text-xs text-mist-400">{{ host(service.url) }}</div>
           </div>
           <button class="menu-item" role="menuitem" @click="menuAction(() => emit('edit', service))">
             <AppIcon name="edit" :size="16" /> Editar
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
 
     <div :class="collapsed ? 'p-2' : 'p-3'">
       <button
-        class="flex w-full items-center justify-center gap-2 rounded-xl bg-pine-800 py-2.5 text-sm font-medium text-sand-50 hover:bg-pine-700"
+        class="flex w-full items-center justify-center gap-2 rounded-[10px] py-2.5 text-sm font-semibold text-navy-200 ring-[1.5px] ring-navy-600 ring-inset hover:text-white hover:ring-sea"
         :title="collapsed ? 'Añadir servicio' : undefined"
         :aria-label="collapsed ? 'Añadir servicio' : undefined"
         @click="emit('add')"
@@ -255,6 +255,6 @@ onBeforeUnmount(() => {
 @reference "../style.css";
 
 .menu-item {
-  @apply flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-sand-100;
+  @apply flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-mist-100;
 }
 </style>

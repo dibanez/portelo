@@ -59,7 +59,7 @@ const imageClass = computed(() => ({ sm: "size-5", md: "size-7", lg: "size-11" }
   </span>
   <span
     v-else
-    class="inline-flex shrink-0 items-center justify-center font-semibold tracking-wide text-pine-950"
+    class="inline-flex shrink-0 items-center justify-center font-semibold tracking-wide text-navy-950"
     :class="sizeClass"
     :style="{ backgroundColor: color }"
   >

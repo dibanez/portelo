@@ -17,7 +17,6 @@ const PATHS = {
   down: "M6 9l6 6 6-6",
   close: "M6 6l12 12M18 6 6 18",
   info: "M12 11v6M12 7.5h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
-  gate: "M6 20V11a6 6 0 0 1 12 0v9M12 5v15",
   collapse: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
   expand: "M13 17l5-5-5-5M6 17l5-5-5-5",
 } as const;

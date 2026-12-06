@@ -25,18 +25,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-pine-950/45 p-6" @mousedown.self="emit('close')">
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/45 p-6" @mousedown.self="emit('close')">
     <section
       ref="panel"
       role="dialog"
       aria-modal="true"
       :aria-label="title"
-      class="w-full rounded-2xl bg-sand-50 shadow-2xl ring-1 ring-pine-900/10"
+      class="w-full rounded-2xl bg-white shadow-2xl ring-1 ring-navy-900/10"
       :class="{ md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-2xl' }[size ?? 'md']"
     >
       <header class="flex items-center justify-between px-6 pt-5">
-        <h2 class="text-base font-semibold text-pine-900">{{ title }}</h2>
-        <button class="rounded-lg p-1 text-sand-400 hover:bg-sand-100 hover:text-pine-900" aria-label="Cerrar" @click="emit('close')">
+        <h2 class="text-lg font-bold tracking-tight text-navy-900">{{ title }}</h2>
+        <button class="rounded-lg p-1 text-mist-400 hover:bg-mist-100 hover:text-navy-900" aria-label="Cerrar" @click="emit('close')">
           <AppIcon name="close" />
         </button>
       </header>

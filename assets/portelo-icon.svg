@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="208" fill="#16302B"/>
-  <path d="M312 800V470a200 200 0 0 1 400 0v330" fill="none" stroke="#F2A541" stroke-width="72" stroke-linecap="round"/>
-  <path d="M512 330v470" stroke="#F2A541" stroke-width="56" stroke-linecap="round" opacity="0.55"/>
-  <rect x="380" y="560" width="88" height="88" rx="20" fill="#F7EBD8"/>
-  <rect x="556" y="560" width="88" height="88" rx="20" fill="#F7EBD8" opacity="0.7"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024">
+  <path d="M14 0H50A14 14 0 0 1 64 14V50A14 14 0 0 1 50 64H14A14 14 0 0 1 0 50V14A14 14 0 0 1 14 0Z" fill="#15233B"/>
+  <path d="M17 13H47A7 7 0 0 1 54 20V44A7 7 0 0 1 47 51H17A7 7 0 0 1 10 44V20A7 7 0 0 1 17 13Z" fill="#FFFFFF"/>
+  <path d="M17 13H25V51H17A7 7 0 0 1 10 44V20A7 7 0 0 1 17 13Z" fill="#19A47F"/>
+  <path d="M14 26V21.5A3.5 3.5 0 0 1 21 21.5V26Z" fill="#FFFFFF"/>
+  <path d="M15.75 30H19.25A1.75 1.75 0 0 1 21 31.75V35.25A1.75 1.75 0 0 1 19.25 37H15.75A1.75 1.75 0 0 1 14 35.25V31.75A1.75 1.75 0 0 1 15.75 30ZM15.75 40H19.25A1.75 1.75 0 0 1 21 41.75V45.25A1.75 1.75 0 0 1 19.25 47H15.75A1.75 1.75 0 0 1 14 45.25V41.75A1.75 1.75 0 0 1 15.75 40Z" fill="#15233B"/>
 </svg>

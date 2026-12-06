@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
 import type { Workspace } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
+import BrandMark from "./BrandMark.vue";
 
 const emit = defineEmits<{ create: []; edit: [workspace: Workspace]; remove: [workspace: Workspace] }>();
 
@@ -48,18 +49,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <nav class="flex w-[68px] shrink-0 flex-col items-center gap-2 bg-pine-950 py-3" aria-label="Espacios de trabajo">
-    <div class="mb-2 flex size-10 items-center justify-center rounded-xl text-amber" title="Portelo">
-      <AppIcon name="gate" :size="26" />
+  <nav class="flex w-[72px] shrink-0 flex-col items-center gap-3 bg-navy-900 py-3.5" aria-label="Espacios de trabajo">
+    <div class="mb-1 flex size-11 items-center justify-center" title="Portelo">
+      <BrandMark :size="36" on-dark />
     </div>
     <button
       v-for="ws in store.workspaces.value"
       :key="ws.id"
-      class="group relative flex size-11 items-center justify-center rounded-2xl text-sm font-semibold transition"
+      class="group relative flex size-11 items-center justify-center rounded-xl font-display text-[15px] font-bold transition"
       :class="
         ws.id === store.selectedWorkspaceId.value
-          ? 'bg-amber text-pine-950'
-          : 'bg-pine-800 text-pine-200 hover:rounded-xl hover:bg-pine-700'
+          ? 'bg-sea text-navy-950'
+          : 'bg-navy-700 text-white hover:bg-navy-600'
       "
       :title="`${ws.name} (clic derecho: editar o eliminar)`"
       :aria-current="ws.id === store.selectedWorkspaceId.value ? 'true' : undefined"
@@ -68,13 +69,13 @@ onBeforeUnmount(() => {
     >
       <span
         v-if="ws.id === store.selectedWorkspaceId.value"
-        class="absolute -left-3 h-6 w-1 rounded-r-full bg-amber"
+        class="absolute -left-3.5 h-5 w-1 rounded-r-full bg-sea"
         aria-hidden="true"
       />
       {{ initials(ws.name) }}
     </button>
     <button
-      class="mt-1 flex size-11 items-center justify-center rounded-2xl border border-dashed border-pine-600 text-pine-300 hover:border-amber hover:text-amber"
+      class="flex size-11 items-center justify-center rounded-xl text-navy-300 ring-[1.5px] ring-navy-600 ring-inset hover:text-sea hover:ring-sea"
       title="Nuevo espacio de trabajo"
       aria-label="Nuevo espacio de trabajo"
       @click="emit('create')"
@@ -85,14 +86,14 @@ onBeforeUnmount(() => {
     <div
       v-if="menu"
       data-workspace-menu
-      class="fixed z-30 w-52 overflow-hidden rounded-xl bg-sand-50 py-1 text-sm text-ink shadow-xl ring-1 ring-pine-900/10"
+      class="fixed z-30 w-52 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl ring-1 ring-navy-900/10"
       :style="{ left: `${menu.left}px`, top: `${menu.top}px` }"
       role="menu"
     >
-      <div class="truncate border-b border-sand-200 px-3 pb-2 pt-1.5 font-medium text-pine-900">{{ menu.workspace.name }}</div>
+      <div class="truncate border-b border-mist-200 px-3 pb-2 pt-1.5 font-medium text-navy-900">{{ menu.workspace.name }}</div>
       <button class="menu-item" role="menuitem" @click="act('edit')"><AppIcon name="edit" :size="16" /> Editar</button>
       <button
-        class="menu-item text-clay disabled:cursor-not-allowed disabled:text-sand-400"
+        class="menu-item text-clay disabled:cursor-not-allowed disabled:text-mist-400"
         role="menuitem"
         :disabled="store.workspaces.value.length <= 1"
         :title="store.workspaces.value.length <= 1 ? 'Debe quedar al menos un espacio' : ''"
@@ -108,6 +109,6 @@ onBeforeUnmount(() => {
 @reference "../style.css";
 
 .menu-item {
-  @apply flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-sand-100 disabled:hover:bg-transparent;
+  @apply flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-mist-100 disabled:hover:bg-transparent;
 }
 </style>

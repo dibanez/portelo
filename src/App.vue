@@ -41,7 +41,7 @@ onMounted(() => store.init());
       <div
         v-if="store.state.notice"
         class="flex items-start gap-2 border-b px-4 py-2 text-sm"
-        :class="store.state.notice.kind === 'error' ? 'border-clay/20 bg-clay/10 text-clay' : 'border-amber/30 bg-amber/15 text-pine-900'"
+        :class="store.state.notice.kind === 'error' ? 'border-clay/20 bg-clay/10 text-clay' : 'border-sea/30 bg-sea-foam text-navy-900'"
         role="status"
       >
         <AppIcon :name="store.state.notice.kind === 'error' ? 'alert' : 'info'" :size="16" class="mt-0.5 shrink-0" />

@@ -33,12 +33,12 @@ async function submit() {
   <ModalDialog :title="editing ? 'Editar espacio' : 'Nuevo espacio de trabajo'" @close="emit('close')">
     <form class="space-y-4" @submit.prevent="submit">
       <label class="block">
-        <span class="mb-1.5 block text-sm font-medium text-pine-800">Nombre</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">Nombre</span>
         <input
           v-model="name"
           maxlength="60"
           placeholder="Personal, Trabajo, Proyectos…"
-          class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
       </label>
       <p v-if="error" class="text-sm text-clay" role="alert">{{ error }}</p>
@@ -46,7 +46,7 @@ async function submit() {
         <button
           v-if="workspace"
           type="button"
-          class="text-sm text-clay disabled:cursor-not-allowed disabled:text-sand-400"
+          class="text-sm text-clay disabled:cursor-not-allowed disabled:text-mist-400"
           :disabled="isLast"
           :title="isLast ? 'Debe quedar al menos un espacio' : ''"
           @click="emit('remove', workspace)"
@@ -55,8 +55,8 @@ async function submit() {
         </button>
         <span v-else />
         <div class="flex gap-2">
-          <button type="button" class="rounded-xl px-4 py-2 text-sm text-pine-700 hover:bg-sand-100" @click="emit('close')">Cancelar</button>
-          <button type="submit" class="primary rounded-xl bg-pine-900 px-4 py-2 text-sm font-medium text-sand-50 hover:bg-pine-800 disabled:opacity-60" :disabled="busy">
+          <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">Cancelar</button>
+          <button type="submit" class="primary rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper disabled:opacity-60" :disabled="busy">
             {{ editing ? "Guardar" : "Crear espacio" }}
           </button>
         </div>
