@@ -13,9 +13,42 @@ pub enum NavigationDecision {
 
 pub fn navigation_decision(url: &Url) -> NavigationDecision {
     match url.scheme() {
-        "http" | "https" | "about" | "blob" | "data" => NavigationDecision::Allow,
+        // `data:` is denied: a top-level data URL can render arbitrary content
+        // (e.g. a fake sign-in form) without any origin to show the user.
+        "http" | "https" | "about" | "blob" => NavigationDecision::Allow,
         "mailto" | "tel" => NavigationDecision::OpenExternally,
         _ => NavigationDecision::Deny,
+    }
+}
+
+/// Stricter policy for sign-in popups: only real web origins (plus the
+/// initial `about:blank`), so the window title can always name the origin.
+pub fn popup_navigation_decision(url: &Url) -> NavigationDecision {
+    match url.scheme() {
+        "http" | "https" | "about" => NavigationDecision::Allow,
+        "mailto" | "tel" => NavigationDecision::OpenExternally,
+        _ => NavigationDecision::Deny,
+    }
+}
+
+/// Title for a popup window: always shows the origin it is displaying, so a
+/// page cannot pass itself off as a Portelo or provider dialog.
+pub fn popup_title(url: Option<&Url>, page_title: Option<&str>) -> String {
+    let origin = match url {
+        Some(u) if matches!(u.scheme(), "http" | "https") => {
+            let host = u.host_str().unwrap_or_default();
+            let lock = if u.scheme() == "https" {
+                ""
+            } else {
+                " (no seguro)"
+            };
+            format!("{host}{lock}")
+        }
+        _ => "Ventana emergente".to_string(),
+    };
+    match page_title.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(title) => format!("{origin} — {title}"),
+        None => origin,
     }
 }
 
@@ -87,6 +120,41 @@ mod tests {
         assert_eq!(
             navigation_decision(&url("slack://open")),
             NavigationDecision::Deny
+        );
+        assert_eq!(
+            navigation_decision(&url("data:text/html,<form>")),
+            NavigationDecision::Deny
+        );
+    }
+
+    #[test]
+    fn popup_policy_and_title() {
+        assert_eq!(
+            popup_navigation_decision(&url("https://evil.example/login")),
+            NavigationDecision::Allow
+        );
+        assert_eq!(
+            popup_navigation_decision(&url("blob:https://a.b/x")),
+            NavigationDecision::Deny
+        );
+        assert_eq!(
+            popup_navigation_decision(&url("data:text/html,x")),
+            NavigationDecision::Deny
+        );
+        assert_eq!(
+            popup_title(
+                Some(&url("https://evil.example/login")),
+                Some("Portelo · Inicio de sesión")
+            ),
+            "evil.example — Portelo · Inicio de sesión"
+        );
+        assert_eq!(
+            popup_title(Some(&url("http://intranet.lan/")), None),
+            "intranet.lan (no seguro)"
+        );
+        assert_eq!(
+            popup_title(Some(&url("about:blank")), None),
+            "Ventana emergente"
         );
     }
 

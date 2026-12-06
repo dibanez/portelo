@@ -24,7 +24,10 @@ use url::Url;
 use crate::{
     config::ConfigStore,
     error::{AppError, AppResult},
-    navigation::{navigation_decision, new_window_decision, NavigationDecision, NewWindowDecision},
+    navigation::{
+        navigation_decision, new_window_decision, popup_navigation_decision, popup_title,
+        NavigationDecision, NewWindowDecision,
+    },
 };
 
 pub const MAIN_WINDOW: &str = "main";
@@ -374,7 +377,14 @@ fn open_externally<R: Runtime>(app: &AppHandle<R>, url: &Url) {
 }
 
 fn navigation_handler<R: Runtime>(app: AppHandle<R>) -> impl Fn(&Url) -> bool + Send + 'static {
-    move |url| match navigation_decision(url) {
+    policy_handler(app, navigation_decision)
+}
+
+fn policy_handler<R: Runtime>(
+    app: AppHandle<R>,
+    decide: fn(&Url) -> NavigationDecision,
+) -> impl Fn(&Url) -> bool + Send + 'static {
+    move |url| match decide(url) {
         NavigationDecision::Allow => true,
         NavigationDecision::OpenExternally => {
             open_externally(&app, url);
@@ -404,8 +414,8 @@ fn new_window_handler<R: Runtime>(
                 WebviewUrl::External("about:blank".parse().expect("valid url")),
             )
             .window_features(features)
-            .title("Portelo · Inicio de sesión")
-            .on_navigation(navigation_handler(app.clone()))
+            .title(popup_title(None, None))
+            .on_navigation(policy_handler(app.clone(), popup_navigation_decision))
             .on_new_window({
                 let app = app.clone();
                 move |url, _| {
@@ -415,8 +425,13 @@ fn new_window_handler<R: Runtime>(
                     NewWindowResponse::Deny
                 }
             })
+            // The title always names the origin being shown (see popup_title).
+            .on_page_load(|window, payload| {
+                let _ = window.set_title(&popup_title(Some(payload.url()), None));
+            })
             .on_document_title_changed(|window, title| {
-                let _ = window.set_title(&title);
+                let url = window.url().ok();
+                let _ = window.set_title(&popup_title(url.as_ref(), Some(&title)));
             })
             .build();
             match built {
