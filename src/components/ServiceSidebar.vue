@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
             @click="store.selectService(service.id)"
           >
             <span class="relative">
-              <ServiceAvatar :id="service.id" :name="service.name" />
+              <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" />
               <span
                 v-if="statusOf(service.id)"
                 class="absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-pine-900"

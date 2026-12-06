@@ -24,8 +24,6 @@ pub enum AppError {
     NameTooLong(usize),
     #[error("workspace not found: {0}")]
     WorkspaceNotFound(String),
-    #[error("workspace still has services: {0}")]
-    WorkspaceNotEmpty(String),
     #[error("cannot delete the last workspace")]
     LastWorkspace,
     #[error("service not found: {0}")]
@@ -55,7 +53,6 @@ impl AppError {
             AppError::NameEmpty => "name_empty",
             AppError::NameTooLong(_) => "name_too_long",
             AppError::WorkspaceNotFound(_) => "workspace_not_found",
-            AppError::WorkspaceNotEmpty(_) => "workspace_not_empty",
             AppError::LastWorkspace => "last_workspace",
             AppError::ServiceNotFound(_) => "service_not_found",
             AppError::InvalidOrder(_) => "invalid_order",

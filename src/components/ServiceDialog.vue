@@ -1,24 +1,92 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { api, isCommandError } from "../lib/api";
+import { CATEGORIES, catalogEntry, searchCatalog, siteUrl, type CatalogEntry } from "../lib/catalog";
 import { errorMessage } from "../lib/messages";
 import { store } from "../lib/store";
 import type { Service } from "../lib/types";
+import AppIcon from "./AppIcon.vue";
 import ModalDialog from "./ModalDialog.vue";
+import ServiceAvatar from "./ServiceAvatar.vue";
 
 const props = defineProps<{ service?: Service | null }>();
 const emit = defineEmits<{ close: [] }>();
 
+const editing = computed(() => !!props.service);
+
+// Adding starts by picking from the catalog; editing goes straight to the form.
+const step = ref<"pick" | "form">(editing.value ? "form" : "pick");
+/** Chosen catalog entry; null means "other service" (free URL). */
+const entry = ref<CatalogEntry | null>(catalogEntry(props.service?.catalogId) ?? null);
+/** A fixed-URL entry whose address the user chose to change. */
+const customUrl = ref(false);
+const query = ref("");
+
 const name = ref(props.service?.name ?? "");
 const url = ref(props.service?.url ?? "");
+const site = ref("");
 const workspaceId = ref(props.service?.workspaceId ?? store.selectedWorkspaceId.value ?? "");
 const nameError = ref<string | null>(null);
 const urlError = ref<string | null>(null);
 const formError = ref<string | null>(null);
 const normalizedUrl = ref<string | null>(null);
 const busy = ref(false);
-const editing = computed(() => !!props.service);
+const form = ref<HTMLFormElement | null>(null);
+
 const moving = computed(() => !!props.service && props.service.workspaceId !== workspaceId.value);
+const results = computed(() => searchCatalog(query.value));
+const groups = computed(() =>
+  CATEGORIES.map((category) => ({ category, entries: results.value.filter((e) => e.category === category) })).filter(
+    (g) => g.entries.length > 0,
+  ),
+);
+
+/** What the form asks for, depending on the chosen entry. */
+const urlMode = computed<"fixed" | "site" | "free">(() => {
+  if (editing.value || !entry.value || customUrl.value) return "free";
+  if (entry.value.url) return "fixed";
+  if (entry.value.site) return "site";
+  return "free";
+});
+const effectiveUrl = computed(() => {
+  if (urlMode.value === "fixed") return entry.value?.url ?? "";
+  if (urlMode.value === "site" && entry.value) return site.value.trim() ? siteUrl(entry.value, site.value) : "";
+  return url.value;
+});
+const urlPlaceholder = computed(
+  () => entry.value?.selfHosted?.placeholder ?? "https://app.ejemplo.com o http://grafana.lan:3000",
+);
+
+/** "Slack", or "Slack 2" if this workspace already has a "Slack" (second account). */
+function suggestedName(base: string): string {
+  const taken = new Set(store.servicesOf(workspaceId.value).map((s) => s.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
+  return `${base} ${n}`;
+}
+
+async function choose(chosen: CatalogEntry | null) {
+  entry.value = chosen;
+  customUrl.value = false;
+  name.value = chosen ? suggestedName(chosen.name) : "";
+  url.value = "";
+  site.value = "";
+  nameError.value = urlError.value = formError.value = normalizedUrl.value = null;
+  step.value = "form";
+  await nextTick();
+  // Focus the first thing the user has to type.
+  const order = chosen?.url ? ["name"] : ["site", "url", "name"];
+  const field = order
+    .map((f) => form.value?.querySelector<HTMLInputElement>(`[data-field=${f}]`))
+    .find((el) => el);
+  field?.focus();
+}
+
+function pickFirst() {
+  const first = results.value[0];
+  if (first) void choose(first);
+}
 
 async function checkUrl() {
   urlError.value = null;
@@ -33,9 +101,18 @@ async function checkUrl() {
 }
 
 async function submit() {
-  busy.value = true;
   nameError.value = urlError.value = formError.value = null;
-  const input = { name: name.value, url: url.value, workspaceId: workspaceId.value };
+  if (urlMode.value === "site" && !site.value.trim()) {
+    urlError.value = `Escribe el nombre del sitio (${entry.value?.site?.placeholder}).`;
+    return;
+  }
+  busy.value = true;
+  const input = {
+    name: name.value,
+    url: effectiveUrl.value,
+    workspaceId: workspaceId.value,
+    catalogId: entry.value?.id ?? null,
+  };
   try {
     if (props.service) await store.updateService(props.service.id, input);
     else await store.addService(input);
@@ -52,32 +129,125 @@ async function submit() {
 </script>
 
 <template>
-  <ModalDialog :title="editing ? 'Editar servicio' : 'Añadir servicio'" wide @close="emit('close')">
-    <form class="space-y-4" @submit.prevent="submit">
+  <ModalDialog
+    :title="editing ? 'Editar servicio' : step === 'pick' ? 'Añadir servicio' : `Añadir ${entry?.name ?? 'otro servicio'}`"
+    :size="step === 'pick' ? 'xl' : 'lg'"
+    @close="emit('close')"
+  >
+    <!-- Step 1: pick a service from the catalog -->
+    <div v-if="step === 'pick'" class="space-y-4">
+      <input
+        v-model="query"
+        type="search"
+        placeholder="Buscar: Slack, correo, Grafana…"
+        aria-label="Buscar servicio"
+        class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+        @keydown.enter.prevent="pickFirst"
+      />
+      <div class="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
+        <section v-for="group in groups" :key="group.category">
+          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-sand-400">{{ group.category }}</h3>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              v-for="item in group.entries"
+              :key="item.id"
+              class="flex items-center gap-2.5 rounded-xl border border-sand-200 bg-white px-2.5 py-2 text-left text-sm text-pine-900 hover:border-amber hover:bg-amber/5"
+              @click="choose(item)"
+            >
+              <ServiceAvatar :id="item.id" :name="item.name" :catalog-id="item.id" size="sm" />
+              <span class="min-w-0 flex-1 truncate">{{ item.name }}</span>
+            </button>
+          </div>
+        </section>
+        <p v-if="groups.length === 0" class="py-4 text-center text-sm text-pine-700">
+          «{{ query }}» no está en la lista. Puedes añadirlo con su dirección.
+        </p>
+      </div>
+      <button
+        class="flex w-full items-center gap-3 rounded-xl border border-dashed border-pine-300 px-3 py-2.5 text-left text-sm text-pine-800 hover:border-amber hover:bg-amber/5"
+        @click="choose(null)"
+      >
+        <span class="flex size-7 items-center justify-center rounded-lg bg-sand-100 text-pine-700"><AppIcon name="plus" :size="16" /></span>
+        <span>
+          <span class="block font-medium">Otro servicio</span>
+          <span class="block text-xs text-sand-400">Escribe la dirección de cualquier web o panel interno</span>
+        </span>
+      </button>
+    </div>
+
+    <!-- Step 2 (or editing): service details -->
+    <form v-else ref="form" class="space-y-4" @submit.prevent="submit">
+      <button
+        v-if="!editing"
+        type="button"
+        class="-mt-1 flex items-center gap-1 text-xs text-pine-600 hover:text-pine-900"
+        @click="step = 'pick'"
+      >
+        <AppIcon name="up" :size="14" class="-rotate-90" /> Elegir otro servicio
+      </button>
+
       <label class="block">
         <span class="mb-1.5 block text-sm font-medium text-pine-800">Nombre</span>
         <input
           v-model="name"
+          data-field="name"
           maxlength="60"
           placeholder="Slack del trabajo, Telegram personal…"
           class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
         />
         <span v-if="nameError" class="mt-1 block text-sm text-clay" role="alert">{{ nameError }}</span>
+        <span v-else-if="!editing" class="mt-1 block text-xs text-sand-400">
+          Para usar otra cuenta del mismo servicio, añádelo otra vez con un nombre distinto.
+        </span>
       </label>
-      <label class="block">
+
+      <!-- Fixed address from the catalog -->
+      <div v-if="urlMode === 'fixed'" class="rounded-xl bg-sand-100 px-3 py-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs text-pine-700">Dirección</span>
+          <button type="button" class="text-xs text-pine-600 underline-offset-2 hover:underline" @click="(customUrl = true), (url = entry?.url ?? '')">
+            Usar otra dirección
+          </button>
+        </div>
+        <div class="truncate font-mono text-[12px] text-pine-900">{{ entry?.url }}</div>
+      </div>
+
+      <!-- Address built from a site name -->
+      <label v-else-if="urlMode === 'site'" class="block">
+        <span class="mb-1.5 block text-sm font-medium text-pine-800">{{ entry?.site?.label }}</span>
+        <input
+          v-model="site"
+          data-field="site"
+          spellcheck="false"
+          :placeholder="entry?.site?.placeholder"
+          class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
+        />
+        <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
+        <span v-else class="mt-1 block truncate text-xs text-pine-600">
+          {{ effectiveUrl ? `Se abrirá ${effectiveUrl}` : `Por ejemplo: ${entry?.site?.placeholder}` }}
+        </span>
+      </label>
+
+      <!-- Free address: self-hosted, other service, or editing -->
+      <label v-else class="block">
         <span class="mb-1.5 block text-sm font-medium text-pine-800">Dirección</span>
         <input
           v-model="url"
+          data-field="url"
           inputmode="url"
           spellcheck="false"
-          placeholder="https://app.slack.com o http://grafana.lan:3000"
+          :placeholder="urlPlaceholder"
           class="w-full rounded-xl border border-sand-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-amber focus:ring-2 focus:ring-amber/30"
           @blur="checkUrl"
         />
         <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
         <span v-else-if="normalizedUrl" class="mt-1 block text-xs text-pine-600">Se guardará como {{ normalizedUrl }}</span>
+        <span v-else-if="entry?.selfHosted" class="mt-1 block text-xs text-sand-400">
+          La dirección de tu instalación de {{ entry.name }}. Se admiten http:// y https://.
+        </span>
         <span v-else class="mt-1 block text-xs text-sand-400">Se admiten http:// y https://, también paneles de tu red interna.</span>
       </label>
+
       <label class="block">
         <span class="mb-1.5 block text-sm font-medium text-pine-800">Espacio de trabajo</span>
         <select
@@ -87,11 +257,8 @@ async function submit() {
           <option v-for="ws in store.workspaces.value" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
         </select>
       </label>
-      <p v-if="!editing" class="rounded-xl bg-sand-100 px-3 py-2 text-xs leading-relaxed text-pine-700">
-        Cada servicio tiene su propio perfil de navegación. Puedes añadir la misma dirección varias veces para usar cuentas
-        distintas: sus cookies y datos no se mezclan.
-      </p>
-      <p v-else-if="moving" class="rounded-xl bg-sand-100 px-3 py-2 text-xs leading-relaxed text-pine-700">
+
+      <p v-if="moving" class="rounded-xl bg-sand-100 px-3 py-2 text-xs leading-relaxed text-pine-700">
         Al moverlo de espacio conserva su sesión: el perfil de navegación no cambia.
       </p>
       <p v-if="formError" class="text-sm text-clay" role="alert">{{ formError }}</p>

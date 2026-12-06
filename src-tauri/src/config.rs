@@ -33,6 +33,11 @@ pub struct Service {
     pub name: String,
     pub url: String,
     pub workspace_id: String,
+    /// Entry of the built-in service catalog this service was created from,
+    /// if any. Only used by the UI (avatar colour); optional, so configs
+    /// written before it existed still load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -139,6 +144,49 @@ impl AppConfig {
             .collect();
         self.services = services;
         Ok(())
+    }
+
+    /// Removes a workspace. Its services move to `move_to` (keeping their
+    /// profiles) or, without a target, are removed too. Returns the ids of
+    /// the removed services, whose views and profiles the caller must drop.
+    pub fn delete_workspace(&mut self, id: &str, move_to: Option<&str>) -> AppResult<Vec<String>> {
+        self.workspace(id)?;
+        if self.workspaces.len() == 1 {
+            return Err(AppError::LastWorkspace);
+        }
+        let removed = match move_to {
+            Some(target) => {
+                if target == id {
+                    return Err(AppError::WorkspaceNotFound(target.to_string()));
+                }
+                self.workspace(target)?;
+                // Keep their relative order, after the target's own services.
+                let (moved, mut rest): (Vec<Service>, Vec<Service>) =
+                    self.services.drain(..).partition(|s| s.workspace_id == id);
+                rest.extend(moved.into_iter().map(|mut s| {
+                    s.workspace_id = target.to_string();
+                    s
+                }));
+                self.services = rest;
+                if self.selected_workspace_id.as_deref() == Some(id) {
+                    self.selected_workspace_id = Some(target.to_string());
+                }
+                Vec::new()
+            }
+            None => {
+                let removed: Vec<String> = self
+                    .services
+                    .iter()
+                    .filter(|s| s.workspace_id == id)
+                    .map(|s| s.id.clone())
+                    .collect();
+                self.services.retain(|s| s.workspace_id != id);
+                removed
+            }
+        };
+        self.workspaces.retain(|w| w.id != id);
+        self.selected_service_by_workspace.remove(id);
+        Ok(removed)
     }
 
     /// Drops dangling selections (deleted workspaces or services).
@@ -329,6 +377,7 @@ mod tests {
             name: id.into(),
             url: "https://example.com/".into(),
             workspace_id: ws.into(),
+            catalog_id: None,
         }
     }
 
@@ -404,6 +453,53 @@ mod tests {
         assert!(c
             .reorder_workspace_services(&ws, &["a".into(), "b".into(), "x".into()])
             .is_err());
+    }
+
+    #[test]
+    fn deletes_workspace_moving_or_removing_services() {
+        let mut c = AppConfig::default();
+        let ws = c.workspaces[0].id.clone();
+        c.workspaces.push(Workspace {
+            id: "w2".into(),
+            name: "Work".into(),
+        });
+        c.services = vec![service("a", "w2"), service("x", &ws), service("b", "w2")];
+        c.selected_workspace_id = Some("w2".into());
+
+        let mut moved = c.clone();
+        assert!(moved.delete_workspace("w2", Some(&ws)).unwrap().is_empty());
+        let ids: Vec<_> = moved
+            .services
+            .iter()
+            .map(|s| (s.id.as_str(), s.workspace_id.as_str()))
+            .collect();
+        assert_eq!(
+            ids,
+            [("x", ws.as_str()), ("a", ws.as_str()), ("b", ws.as_str())]
+        );
+        assert_eq!(moved.selected_workspace_id.as_deref(), Some(ws.as_str()));
+        assert_eq!(moved.workspaces.len(), 1);
+
+        let mut removed = c.clone();
+        assert_eq!(removed.delete_workspace("w2", None).unwrap(), ["a", "b"]);
+        assert_eq!(removed.services.len(), 1);
+
+        assert!(c.clone().delete_workspace("w2", Some("w2")).is_err());
+        assert!(c.clone().delete_workspace("w2", Some("nope")).is_err());
+        let mut single = AppConfig::default();
+        let only = single.workspaces[0].id.clone();
+        assert!(matches!(
+            single.delete_workspace(&only, None),
+            Err(AppError::LastWorkspace)
+        ));
+    }
+
+    #[test]
+    fn loads_services_without_catalog_id() {
+        let raw = r#"{"version":1,"workspaces":[{"id":"w","name":"P"}],
+            "services":[{"id":"s","name":"S","url":"https://a.b/","workspaceId":"w"}]}"#;
+        let config = parse_config(raw).unwrap();
+        assert_eq!(config.services[0].catalog_id, None);
     }
 
     #[test]

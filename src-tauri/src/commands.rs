@@ -32,6 +32,20 @@ pub struct ServiceInput {
     name: String,
     url: String,
     workspace_id: String,
+    /// Built-in catalog entry the service comes from (only read on creation).
+    #[serde(default)]
+    catalog_id: Option<String>,
+}
+
+/// Keeps a catalog id only if it looks like one (`slack`, `google-calendar`).
+fn sanitize_catalog_id(id: Option<String>) -> Option<String> {
+    id.filter(|id| {
+        !id.is_empty()
+            && id.len() <= 40
+            && id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    })
 }
 
 #[derive(Serialize)]
@@ -105,26 +119,27 @@ pub fn rename_workspace<R: Runtime>(
     Ok(config)
 }
 
-/// Deletes an empty workspace. Services must be moved or deleted first, so a
-/// workspace deletion never destroys sessions.
+/// Deletes a workspace. Its services are moved to `move_services_to`
+/// (sessions kept) or, when it is `None`, deleted with their profiles.
 #[tauri::command]
-pub fn delete_workspace<R: Runtime>(
+pub async fn delete_workspace<R: Runtime>(
+    app: AppHandle<R>,
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
     id: String,
+    move_services_to: Option<String>,
 ) -> AppResult<AppConfig> {
     ensure_main(&webview)?;
-    let (_, config) = store.update(|c| {
-        c.workspace(&id)?;
-        if c.workspaces.len() == 1 {
-            return Err(AppError::LastWorkspace);
-        }
-        if c.services.iter().any(|s| s.workspace_id == id) {
-            return Err(AppError::WorkspaceNotEmpty(id.clone()));
-        }
-        c.workspaces.retain(|w| w.id != id);
-        Ok(())
-    })?;
+    let (removed, mut config) =
+        store.update(|c| c.delete_workspace(&id, move_services_to.as_deref()))?;
+    for service_id in &removed {
+        views.unload(&app, service_id)?;
+        store.delete_profile(service_id)?;
+    }
+    if !removed.is_empty() {
+        config = store.snapshot();
+    }
     Ok(config)
 }
 
@@ -154,9 +169,11 @@ pub fn add_service<R: Runtime>(
         name,
         url,
         workspace_id,
+        catalog_id,
     } = input;
     let name = normalize_name(&name)?;
     let url = normalize_service_url(&url)?;
+    let catalog_id = sanitize_catalog_id(catalog_id);
     let (service, _) = store.update(|c| {
         c.workspace(&workspace_id)?;
         let service = Service {
@@ -164,6 +181,7 @@ pub fn add_service<R: Runtime>(
             name,
             url: url.to_string(),
             workspace_id,
+            catalog_id,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -183,10 +201,12 @@ pub fn update_service<R: Runtime>(
     input: ServiceInput,
 ) -> AppResult<AppConfig> {
     ensure_main(&webview)?;
+    // The catalog id is fixed at creation; editing keeps the stored one.
     let ServiceInput {
         name,
         url,
         workspace_id,
+        ..
     } = input;
     let name = normalize_name(&name)?;
     let url = normalize_service_url(&url)?;

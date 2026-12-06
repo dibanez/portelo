@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { store } from "../lib/store";
 import AppIcon from "./AppIcon.vue";
 
-defineProps<{ title: string; wide?: boolean }>();
+defineProps<{ title: string; size?: "md" | "lg" | "xl" }>();
 const emit = defineEmits<{ close: [] }>();
 const panel = ref<HTMLElement | null>(null);
 
@@ -32,7 +32,7 @@ onBeforeUnmount(() => {
       aria-modal="true"
       :aria-label="title"
       class="w-full rounded-2xl bg-sand-50 shadow-2xl ring-1 ring-pine-900/10"
-      :class="wide ? 'max-w-lg' : 'max-w-md'"
+      :class="{ md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-2xl' }[size ?? 'md']"
     >
       <header class="flex items-center justify-between px-6 pt-5">
         <h2 class="text-base font-semibold text-pine-900">{{ title }}</h2>

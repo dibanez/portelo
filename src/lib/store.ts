@@ -145,8 +145,9 @@ export const store = {
     state.config = await api.renameWorkspace(id, name);
   },
 
-  async deleteWorkspace(id: string) {
-    state.config = await api.deleteWorkspace(id);
+  /** Deletes a workspace, moving its services to `moveTo` or deleting them. */
+  async deleteWorkspace(id: string, moveTo: string | null) {
+    state.config = await api.deleteWorkspace(id, moveTo);
     await showService(activeServiceId.value);
   },
 

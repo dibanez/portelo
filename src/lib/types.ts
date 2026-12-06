@@ -8,6 +8,7 @@ export interface Service {
   name: string;
   url: string;
   workspaceId: string;
+  catalogId?: string;
 }
 
 export interface AppConfig {
@@ -40,6 +41,7 @@ export interface ServiceInput {
   name: string;
   url: string;
   workspaceId: string;
+  catalogId?: string | null;
 }
 
 /** Error shape returned by every Rust command. */

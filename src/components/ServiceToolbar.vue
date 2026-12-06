@@ -12,7 +12,7 @@ const pageTitle = computed(() => (service.value ? store.state.titles[service.val
 <template>
   <header class="flex h-14 shrink-0 items-center gap-3 border-b border-sand-200 bg-sand-50 px-4">
     <template v-if="service">
-      <ServiceAvatar :id="service.id" :name="service.name" size="sm" />
+      <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="sm" />
       <div class="min-w-0 flex-1">
         <div class="truncate text-sm font-semibold text-pine-900">{{ service.name }}</div>
         <div class="truncate text-xs text-sand-400">

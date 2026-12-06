@@ -86,7 +86,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else-if="!status && store.state.opening !== service.id" class="max-w-sm text-center">
-      <ServiceAvatar :id="service.id" :name="service.name" size="lg" class="mx-auto" />
+      <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="mx-auto" />
       <h2 class="mt-4 font-semibold text-pine-900">{{ service.name }}</h2>
       <p class="mt-1 text-sm text-pine-700">La vista está descargada. La sesión se conserva.</p>
       <button class="mt-4 rounded-xl bg-pine-900 px-4 py-2 text-sm font-medium text-sand-50 hover:bg-pine-800" @click="store.selectService(service.id)">
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="flex flex-col items-center gap-3 text-sm text-pine-700">
-      <ServiceAvatar :id="service.id" :name="service.name" size="lg" class="animate-pulse" />
+      <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="animate-pulse" />
       <span>{{ status?.state === "loaded" ? service.name : `Cargando ${service.name}…` }}</span>
     </div>
   </section>

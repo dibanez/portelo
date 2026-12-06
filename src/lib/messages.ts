@@ -12,7 +12,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   name_empty: "Ponle un nombre.",
   name_too_long: "El nombre es demasiado largo (máximo 60 caracteres).",
   workspace_not_found: "Ese espacio de trabajo ya no existe.",
-  workspace_not_empty: "Mueve o elimina antes los servicios de este espacio.",
   last_workspace: "Debe quedar al menos un espacio de trabajo.",
   service_not_found: "Ese servicio ya no existe.",
   invalid_order: "No se pudo guardar el nuevo orden.",

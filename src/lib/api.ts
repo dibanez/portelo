@@ -12,7 +12,8 @@ export const api = {
 
   createWorkspace: (name: string) => invoke<AppConfig>("create_workspace", { name }),
   renameWorkspace: (id: string, name: string) => invoke<AppConfig>("rename_workspace", { id, name }),
-  deleteWorkspace: (id: string) => invoke<AppConfig>("delete_workspace", { id }),
+  deleteWorkspace: (id: string, moveServicesTo: string | null) =>
+    invoke<AppConfig>("delete_workspace", { id, moveServicesTo }),
   selectWorkspace: (id: string) => invoke<AppConfig>("select_workspace", { id }),
 
   addService: (input: ServiceInput) => invoke<Service>("add_service", { input }),

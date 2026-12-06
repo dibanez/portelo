@@ -6,8 +6,9 @@ Está hecho con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript +
 
 ## Qué incluye el MVP
 
-- **Espacios de trabajo**: crear, renombrar, seleccionar y eliminar (si están vacíos).
-- **Servicios por URL** (`http://` y `https://`): añadir, editar, mover de espacio, reordenar (arrastrando o con *Subir/Bajar*) y eliminar con confirmación.
+- **Espacios de trabajo**: crear, seleccionar, editar y eliminar. Para editar o eliminar, haz clic derecho sobre el espacio en la barra izquierda (o clic en su nombre). Si el espacio tiene servicios, al eliminarlo puedes moverlos a otro espacio (conservan la sesión) o eliminarlos también (se borran sus perfiles). Siempre queda al menos un espacio.
+- **Catálogo de servicios**: al añadir un servicio se elige de una lista con buscador (Telegram, WhatsApp, Slack, Teams, Gmail, Notion, GitHub, ChatGPT…), sin escribir la URL. Jira y Confluence solo piden el nombre del sitio de Atlassian, y los autoalojados (Grafana, Dokploy, Portainer, Nextcloud…) piden la dirección de tu instalación. Lo que no está en la lista se añade con *Otro servicio* y su URL. El catálogo es una lista local (`src/lib/catalog.ts`); no se descarga nada. Si el espacio ya tiene un «Slack», el nombre sugerido es «Slack 2», para la segunda cuenta.
+- **Servicios** (`http://` y `https://`): editar, mover de espacio, reordenar (arrastrando o con *Subir/Bajar*) y eliminar con confirmación.
 - **Varias cuentas**: cada servicio tiene un identificador estable (UUID) y su propio perfil persistente de navegación (cookies, localStorage, IndexedDB, caché). La misma URL puede añadirse varias veces. Renombrar, mover o reiniciar no cambian el perfil.
 - **Carga bajo demanda**: al arrancar solo se crea la vista del servicio seleccionado. Las demás se crean la primera vez que se abren y se conservan ocultas al cambiar de servicio. *Descargar vista* destruye la webview para liberar memoria y conserva la sesión en disco.
 - **Barra de herramientas**: recargar, abrir en el navegador y descargar vista. Si la carga falla, se muestra un aviso con *Reintentar* y *Abrir en el navegador*.
@@ -80,6 +81,7 @@ src/                     Interfaz Vue (barra de espacios, lista de servicios, ba
   lib/api.ts             Llamadas tipadas a los comandos de Rust y eventos
   lib/store.ts           Estado reactivo y acciones
   lib/messages.ts        Textos de error en español a partir de códigos estables
+  lib/catalog.ts         Catálogo local de servicios conocidos
 src-tauri/src/
   lib.rs                 Ventana principal multiwebview y registro de comandos
   commands.rs            Comandos invocables desde la interfaz
@@ -186,6 +188,8 @@ Comprobado en Ubuntu 26.04 (WebKitGTK 2.52), con la app ejecutándose en un serv
 - El arranque crea solo la vista seleccionada: tras arrancar solo existe la carpeta de perfil de ese servicio.
 - Errores: conexión rechazada y DNS inexistente muestran la tarjeta de error. *Reintentar* carga el servicio cuando vuelve a estar disponible. La URL `ftp://…` se rechaza con mensaje en el formulario.
 - *Descargar vista* (cierra también el popup y conserva el perfil) y *Eliminar* (borra el perfil), reordenar y crear, renombrar y mover servicios entre espacios.
+- Alta desde el catálogo (Slack dos veces → «Slack» y «Slack 2»; Jira con solo el nombre del sitio) y eliminación de un espacio en sus dos variantes: mover sus servicios conservando los perfiles, o borrarlos junto con sus perfiles.
+- WhatsApp Web (login por QR), Microsoft Teams (login de Microsoft) y Discord (login) cargan sin aviso de navegador no compatible. No se ha iniciado sesión en ninguno.
 - Telegram Web (pantalla de login por QR), Slack («Sign in to your workspace», sin aviso de navegador no compatible) y Grafana Play (`https://play.grafana.org`, dashboards navegables) cargan y se muestran correctamente dentro de Portelo.
 
 Pendiente, porque necesita cuentas reales y el escritorio del usuario:

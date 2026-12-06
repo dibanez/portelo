@@ -6,13 +6,12 @@ import type { Workspace } from "../lib/types";
 import ModalDialog from "./ModalDialog.vue";
 
 const props = defineProps<{ workspace?: Workspace | null }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; remove: [workspace: Workspace] }>();
 
 const name = ref(props.workspace?.name ?? "");
 const error = ref<string | null>(null);
 const busy = ref(false);
 const editing = computed(() => !!props.workspace);
-const hasServices = computed(() => (props.workspace ? store.servicesOf(props.workspace.id).length > 0 : false));
 const isLast = computed(() => store.workspaces.value.length <= 1);
 
 async function submit() {
@@ -28,23 +27,10 @@ async function submit() {
     busy.value = false;
   }
 }
-
-async function remove() {
-  if (!props.workspace) return;
-  busy.value = true;
-  try {
-    await store.deleteWorkspace(props.workspace.id);
-    emit("close");
-  } catch (e) {
-    error.value = errorMessage(e);
-  } finally {
-    busy.value = false;
-  }
-}
 </script>
 
 <template>
-  <ModalDialog :title="editing ? 'Renombrar espacio' : 'Nuevo espacio de trabajo'" @close="emit('close')">
+  <ModalDialog :title="editing ? 'Editar espacio' : 'Nuevo espacio de trabajo'" @close="emit('close')">
     <form class="space-y-4" @submit.prevent="submit">
       <label class="block">
         <span class="mb-1.5 block text-sm font-medium text-pine-800">Nombre</span>
@@ -58,14 +44,14 @@ async function remove() {
       <p v-if="error" class="text-sm text-clay" role="alert">{{ error }}</p>
       <div class="flex items-center justify-between gap-3 pt-1">
         <button
-          v-if="editing"
+          v-if="workspace"
           type="button"
           class="text-sm text-clay disabled:cursor-not-allowed disabled:text-sand-400"
-          :disabled="busy || hasServices || isLast"
-          :title="hasServices ? 'Mueve o elimina antes sus servicios' : isLast ? 'Debe quedar al menos un espacio' : ''"
-          @click="remove"
+          :disabled="isLast"
+          :title="isLast ? 'Debe quedar al menos un espacio' : ''"
+          @click="emit('remove', workspace)"
         >
-          Eliminar espacio
+          Eliminar espacio…
         </button>
         <span v-else />
         <div class="flex gap-2">
@@ -75,9 +61,6 @@ async function remove() {
           </button>
         </div>
       </div>
-      <p v-if="editing && hasServices" class="text-xs text-sand-400">
-        Para eliminar este espacio, mueve antes sus servicios a otro espacio o elimínalos.
-      </p>
     </form>
   </ModalDialog>
 </template>

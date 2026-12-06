@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import AppIcon from "./components/AppIcon.vue";
 import ContentStage from "./components/ContentStage.vue";
 import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
+import DeleteWorkspaceDialog from "./components/DeleteWorkspaceDialog.vue";
 import ServiceDialog from "./components/ServiceDialog.vue";
 import ServiceSidebar from "./components/ServiceSidebar.vue";
 import ServiceToolbar from "./components/ServiceToolbar.vue";
@@ -13,6 +14,7 @@ import type { Service, Workspace } from "./lib/types";
 
 type Dialog =
   | { kind: "workspace"; workspace: Workspace | null }
+  | { kind: "deleteWorkspace"; workspace: Workspace }
   | { kind: "service"; service: Service | null }
   | { kind: "delete"; service: Service };
 
@@ -23,7 +25,11 @@ onMounted(() => store.init());
 
 <template>
   <div v-if="store.state.ready" class="flex h-full">
-    <WorkspaceRail @create="dialog = { kind: 'workspace', workspace: null }" />
+    <WorkspaceRail
+      @create="dialog = { kind: 'workspace', workspace: null }"
+      @edit="(workspace) => (dialog = { kind: 'workspace', workspace })"
+      @remove="(workspace) => (dialog = { kind: 'deleteWorkspace', workspace })"
+    />
     <ServiceSidebar
       @add="dialog = { kind: 'service', service: null }"
       @edit="(service) => (dialog = { kind: 'service', service })"
@@ -47,7 +53,13 @@ onMounted(() => store.init());
       <ContentStage @add="dialog = { kind: 'service', service: null }" />
     </main>
 
-    <WorkspaceDialog v-if="dialog?.kind === 'workspace'" :workspace="dialog.workspace" @close="dialog = null" />
+    <WorkspaceDialog
+      v-if="dialog?.kind === 'workspace'"
+      :workspace="dialog.workspace"
+      @close="dialog = null"
+      @remove="(workspace) => (dialog = { kind: 'deleteWorkspace', workspace })"
+    />
+    <DeleteWorkspaceDialog v-if="dialog?.kind === 'deleteWorkspace'" :workspace="dialog.workspace" @close="dialog = null" />
     <ServiceDialog v-if="dialog?.kind === 'service'" :service="dialog.service" @close="dialog = null" />
     <DeleteServiceDialog v-if="dialog?.kind === 'delete'" :service="dialog.service" @close="dialog = null" />
   </div>
