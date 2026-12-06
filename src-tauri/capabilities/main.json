@@ -26,6 +26,13 @@
     "allow-open-service-in-browser",
     "allow-fetch-service-icon",
     "allow-set-workspace-logo",
-    "allow-remove-workspace-logo"
+    "allow-remove-workspace-logo",
+    "allow-zoom-service",
+    "allow-find-in-service",
+    "allow-stop-find",
+    "allow-set-unread-count",
+    "allow-open-download",
+    "allow-show-download-in-folder",
+    "allow-clear-downloads"
   ]
 }

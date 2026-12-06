@@ -11,10 +11,12 @@ use tauri::{
     App, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::{commands, config::ConfigStore, views::ViewManager};
+use crate::{
+    commands, config::ConfigStore, downloads::DownloadManager, tray::TrayState, views::ViewManager,
+};
 
 struct Harness {
-    _app: App<tauri::test::MockRuntime>,
+    app: App<tauri::test::MockRuntime>,
     main: WebviewWindow<tauri::test::MockRuntime>,
     dir: PathBuf,
 }
@@ -30,6 +32,8 @@ fn harness() -> Harness {
     let app = mock_builder()
         .manage(ConfigStore::load(dir.clone()).unwrap())
         .manage(ViewManager::default())
+        .manage(DownloadManager::default())
+        .manage(TrayState::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::validate_service_url,
@@ -44,17 +48,19 @@ fn harness() -> Harness {
             commands::set_overlay_open,
             commands::set_workspace_logo,
             commands::remove_workspace_logo,
+            commands::zoom_service,
+            commands::find_in_service,
+            commands::set_unread_count,
+            commands::open_download,
+            commands::show_download_in_folder,
+            commands::clear_downloads,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build mock app");
     let main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
         .build()
         .unwrap();
-    Harness {
-        _app: app,
-        main,
-        dir,
-    }
+    Harness { app, main, dir }
 }
 
 fn request(cmd: &str, args: Value, url: &str) -> InvokeRequest {
@@ -367,4 +373,95 @@ fn the_main_webview_is_denied_on_remote_pages() {
     )
     .expect_err("remote URL must be denied");
     assert!(denied.to_string().contains("not allowed"), "{denied}");
+}
+
+#[test]
+fn zooms_services_and_persists_the_level() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let service = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Docs", "url": "docs.example.com", "workspaceId": ws } }),
+    );
+    let id = service["id"].as_str().unwrap().to_string();
+    assert_eq!(service.get("zoom"), None);
+
+    let zoom = |step: &str| {
+        h.ok("zoom_service", json!({ "id": id, "step": step }))["services"][0]["zoom"].clone()
+    };
+    assert_eq!(zoom("in"), json!(1.1));
+    assert_eq!(zoom("in"), json!(1.25));
+    assert_eq!(zoom("out"), json!(1.1));
+    // Back at 100 % the level is not stored at all.
+    assert_eq!(zoom("reset"), Value::Null);
+    assert_eq!(zoom("out"), json!(0.9));
+
+    assert_eq!(
+        h.error_code("zoom_service", json!({ "id": "nope", "step": "in" })),
+        "service_not_found"
+    );
+    assert!(h
+        .call("zoom_service", json!({ "id": id, "step": "sideways" }))
+        .is_err());
+}
+
+#[test]
+fn find_needs_a_loaded_service() {
+    let h = harness();
+    assert_eq!(
+        h.error_code(
+            "find_in_service",
+            json!({ "id": "nope", "query": "x", "backwards": false, "again": false })
+        ),
+        "webview_error"
+    );
+}
+
+#[test]
+fn stores_the_unread_count() {
+    let h = harness();
+    h.ok("set_unread_count", json!({ "count": 4 }));
+    assert_eq!(h.app.state::<TrayState>().unread(), 4);
+    h.ok("set_unread_count", json!({ "count": 0 }));
+    assert_eq!(h.app.state::<TrayState>().unread(), 0);
+    assert!(h.call("set_unread_count", json!({ "count": -1 })).is_err());
+}
+
+#[test]
+fn opens_only_recorded_downloads() {
+    let h = harness();
+    let downloads = h.app.state::<DownloadManager>();
+    std::fs::create_dir_all(&h.dir).unwrap();
+    let file = h.dir.join("setup.exe");
+    std::fs::write(&file, "MZ").unwrap();
+    let d = downloads
+        .start("s1", "https://a.example/setup.exe", &file)
+        .unwrap();
+
+    let state = h.ok("get_state", json!({}));
+    assert_eq!(state["downloads"][0]["fileName"], "setup.exe");
+    assert_eq!(state["downloads"][0]["state"], "inProgress");
+    assert_eq!(state["downloads"][0]["risky"], true);
+    assert_eq!(state["downloads"][0].get("path"), None);
+
+    // Unfinished, unknown or programs: never opened.
+    assert_eq!(
+        h.error_code("open_download", json!({ "id": d.id })),
+        "download_missing"
+    );
+    assert_eq!(
+        h.error_code("open_download", json!({ "id": 999 })),
+        "download_not_found"
+    );
+    assert_eq!(
+        h.error_code("show_download_in_folder", json!({ "id": 999 })),
+        "download_not_found"
+    );
+    downloads.finish("https://a.example/setup.exe", Some(&file), true);
+    assert_eq!(
+        h.error_code("open_download", json!({ "id": d.id })),
+        "download_unsafe"
+    );
+
+    assert_eq!(h.ok("clear_downloads", json!({})), json!([]));
 }

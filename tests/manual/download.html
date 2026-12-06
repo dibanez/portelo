@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Download test</title>
+<p>Starting a download…</p>
+<script>
+  // Starts the download named in ?file= (served as an attachment by serve.py).
+  const name = new URLSearchParams(location.search).get("file") ?? "portelo-test.bin";
+  setTimeout(() => (location.href = `/files/${encodeURIComponent(name)}`), 300);
+</script>

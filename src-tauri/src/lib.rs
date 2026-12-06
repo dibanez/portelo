@@ -2,20 +2,26 @@
 mod command_tests;
 mod commands;
 mod config;
+mod downloads;
 mod error;
 mod icons;
 #[cfg(target_os = "linux")]
 mod linux_layout;
 mod navigation;
+mod shortcuts;
+mod tray;
 mod validation;
 mod views;
+mod zoom;
 
 use std::path::PathBuf;
 
-use tauri::{LogicalPosition, Manager, WebviewBuilder, WebviewUrl};
+use tauri::{LogicalPosition, Manager, WebviewBuilder, WebviewUrl, WindowEvent};
 
 use crate::{
     config::ConfigStore,
+    downloads::DownloadManager,
+    tray::TrayState,
     views::{ViewManager, MAIN_WEBVIEW, MAIN_WINDOW},
 };
 
@@ -25,7 +31,16 @@ const DATA_DIR_ENV: &str = "PORTELO_DATA_DIR";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Launching Portelo again brings back the running window (it may be
+    // hidden in the tray) instead of opening a second copy. An instance with
+    // its own data directory (tests) is independent of the real one.
+    if std::env::var_os(DATA_DIR_ENV).is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app);
+        }));
+    }
+    builder
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -39,6 +54,8 @@ pub fn run() {
             };
             app.manage(ConfigStore::load(data_dir.clone())?);
             app.manage(ViewManager::default());
+            app.manage(DownloadManager::default());
+            app.manage(TrayState::default());
 
             // The main window hosts several webviews: the local Portelo UI,
             // which fills the window, and one child webview per loaded service.
@@ -62,7 +79,21 @@ pub fn run() {
             linux_layout::install(&main_webview)?;
             #[cfg(not(target_os = "linux"))]
             let _ = main_webview;
+
+            if let Err(e) = tray::install(app.handle()) {
+                log::warn!("no tray icon, closing the window will quit: {e}");
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // With a visible tray icon, closing the main window keeps Portelo running.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == MAIN_WINDOW && tray::hides_window_on_close(window.app_handle())
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
@@ -85,6 +116,13 @@ pub fn run() {
             commands::fetch_service_icon,
             commands::set_workspace_logo,
             commands::remove_workspace_logo,
+            commands::zoom_service,
+            commands::find_in_service,
+            commands::stop_find,
+            commands::set_unread_count,
+            commands::open_download,
+            commands::show_download_in_folder,
+            commands::clear_downloads,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Portelo");

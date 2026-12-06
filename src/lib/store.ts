@@ -1,8 +1,19 @@
-import { computed, reactive } from "vue";
-import { api, onServiceIcon, onServiceStatus, onServiceTitle } from "./api";
+import { computed, reactive, watch } from "vue";
+import {
+  api,
+  onDownload,
+  onFindResult,
+  onServiceIcon,
+  onServiceStatus,
+  onServiceTitle,
+  onShortcut,
+  onTraySelectWorkspace,
+} from "./api";
 import { catalogEntry } from "./catalog";
 import { configWarningMessage, errorMessage } from "./messages";
-import type { AppConfig, Bounds, Service, ServiceInput, ViewStatus } from "./types";
+import type { ShortcutAction } from "./shortcuts";
+import type { AppConfig, Bounds, Download, Service, ServiceInput, ViewStatus, ZoomStep } from "./types";
+import { unreadFromTitle } from "./unread";
 
 interface Notice {
   kind: "error" | "info";
@@ -24,6 +35,19 @@ const state = reactive({
   overlays: 0,
   /** Service whose webview is being created right now. */
   opening: null as string | null,
+  /** Downloads of this session, oldest first. */
+  downloads: [] as Download[],
+  /** Downloads hidden from the downloads bar. */
+  dismissedDownloads: [] as number[],
+  /** Find in page of the active service. */
+  find: {
+    open: false,
+    query: "",
+    /** Matches of the current query; null while nothing was searched. */
+    matches: null as number | null,
+    /** Incremented to ask the find field to take the focus. */
+    focusRequest: 0,
+  },
 });
 
 const workspaces = computed(() => state.config?.workspaces ?? []);
@@ -42,6 +66,20 @@ const activeServiceId = computed(() => {
 });
 const activeService = computed<Service | null>(
   () => workspaceServices.value.find((s) => s.id === activeServiceId.value) ?? null,
+);
+
+const unreadByService = computed(() => {
+  const counts: Record<string, number> = {};
+  for (const service of state.config?.services ?? []) {
+    const count = unreadFromTitle(state.titles[service.id]);
+    if (count > 0) counts[service.id] = count;
+  }
+  return counts;
+});
+const totalUnread = computed(() => Object.values(unreadByService.value).reduce((a, b) => a + b, 0));
+/** Downloads shown in the downloads bar, newest first. */
+const visibleDownloads = computed(() =>
+  state.downloads.filter((d) => !state.dismissedDownloads.includes(d.id)).reverse(),
 );
 
 function fileToBase64(file: File): Promise<string> {
@@ -92,6 +130,18 @@ async function fetchIcon(service: Service) {
   }
 }
 
+function upsertDownload(download: Download) {
+  const index = state.downloads.findIndex((d) => d.id === download.id);
+  if (index >= 0) state.downloads[index] = download;
+  else state.downloads.push(download);
+}
+
+function resetFind() {
+  state.find.open = false;
+  state.find.query = "";
+  state.find.matches = null;
+}
+
 async function showService(id: string | null) {
   if (id && !state.views[id]) state.opening = id;
   try {
@@ -112,8 +162,24 @@ export const store = {
   activeServiceId,
   activeService,
   servicesOf,
+  totalUnread,
+  visibleDownloads,
+
+  unreadOf(serviceId: string): number {
+    return unreadByService.value[serviceId] ?? 0;
+  },
+
+  unreadOfWorkspace(workspaceId: string): number {
+    return servicesOf(workspaceId).reduce((sum, s) => sum + (unreadByService.value[s.id] ?? 0), 0);
+  },
 
   async init() {
+    await onShortcut((action) => void store.runShortcut(action as ShortcutAction));
+    await onDownload(upsertDownload);
+    await onFindResult(({ serviceId, matches }) => {
+      if (state.find.open && serviceId === activeServiceId.value) state.find.matches = matches;
+    });
+    await onTraySelectWorkspace((id) => void store.selectWorkspace(id));
     await onServiceStatus(({ serviceId, status }) => {
       if (status) state.views[serviceId] = status;
       else delete state.views[serviceId];
@@ -130,6 +196,7 @@ export const store = {
       state.views = initial.views;
       state.icons = initial.icons;
       state.workspaceLogos = initial.workspaceLogos;
+      state.downloads = initial.downloads ?? [];
       if (initial.loadWarning) {
         state.notice = { kind: "info", text: configWarningMessage(initial.loadWarning) };
       }
@@ -137,6 +204,13 @@ export const store = {
       fail(error);
     }
     state.ready = true;
+    watch(totalUnread, (count) => void api.setUnreadCount(count).catch(() => undefined), {
+      immediate: true,
+    });
+    // The find bar belongs to one service: switching closes it.
+    watch(activeServiceId, () => {
+      if (state.find.open) resetFind();
+    });
     // Fill in missing icons one by one, without blocking startup.
     void (async () => {
       for (const service of state.config?.services ?? []) {
@@ -265,5 +339,96 @@ export const store = {
 
   async openInBrowser(id: string) {
     await attempt(() => api.openServiceInBrowser(id));
+  },
+
+  /** Runs a keyboard shortcut, from the UI or forwarded from a service. */
+  async runShortcut(action: ShortcutAction): Promise<void> {
+    // Dialogs keep the keyboard to themselves.
+    if (state.overlays > 0) return;
+    const workspace = /^workspace:(\d)$/.exec(action);
+    if (workspace) {
+      const target = workspaces.value[Number(workspace[1]) - 1];
+      if (target && target.id !== selectedWorkspaceId.value) await store.selectWorkspace(target.id);
+      return;
+    }
+    switch (action) {
+      case "next-service":
+        return store.cycleService(1);
+      case "previous-service":
+        return store.cycleService(-1);
+    }
+    const service = activeService.value;
+    if (!service) return;
+    switch (action) {
+      case "reload":
+        if (state.views[service.id]) await store.reload(service.id);
+        return;
+      case "find":
+        store.openFind();
+        return;
+      case "zoom-in":
+        return store.zoom(service.id, "in");
+      case "zoom-out":
+        return store.zoom(service.id, "out");
+      case "zoom-reset":
+        return store.zoom(service.id, "reset");
+    }
+  },
+
+  /** Selects the next (1) or previous (-1) service of the workspace, wrapping around. */
+  async cycleService(offset: number): Promise<void> {
+    const services = workspaceServices.value;
+    if (services.length === 0) return;
+    const current = services.findIndex((s) => s.id === activeServiceId.value);
+    const next = services[(Math.max(current, 0) + offset + services.length) % services.length];
+    if (next && (current < 0 || next.id !== activeServiceId.value)) await showService(next.id);
+  },
+
+  async zoom(id: string, step: ZoomStep): Promise<void> {
+    const config = await attempt(() => api.zoomService(id, step));
+    if (config) state.config = config;
+  },
+
+  openFind() {
+    const service = activeService.value;
+    if (!service || state.views[service.id]?.state !== "loaded") return;
+    state.find.open = true;
+    state.find.focusRequest += 1;
+  },
+
+  /** Searches `query`; `again` moves to the next (or previous) match. */
+  async find(query: string, backwards = false, again = false) {
+    const id = activeServiceId.value;
+    if (!id) return;
+    state.find.query = query;
+    if (!query) state.find.matches = null;
+    await attempt(() => api.findInService(id, query, backwards, again));
+  },
+
+  async closeFind() {
+    const id = activeServiceId.value;
+    resetFind();
+    if (id && state.views[id]) await attempt(() => api.stopFind(id));
+  },
+
+  async openDownload(id: number) {
+    await attempt(() => api.openDownload(id));
+  },
+
+  async showDownloadInFolder(id: number) {
+    await attempt(() => api.showDownloadInFolder(id));
+  },
+
+  dismissDownload(id: number) {
+    state.dismissedDownloads.push(id);
+  },
+
+  /** Hides every finished download from the bar. */
+  async clearDownloads() {
+    const downloads = await attempt(() => api.clearDownloads());
+    if (downloads) {
+      state.downloads = downloads;
+      state.dismissedDownloads = [];
+    }
   },
 };

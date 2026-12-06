@@ -71,6 +71,26 @@ export class Session {
     );
   }
 
+  /** Presses `key` while holding Control (Ctrl+key). */
+  async ctrl(key) {
+    const control = "\uE009";
+    await this.cmd("POST", "/actions", {
+      actions: [
+        {
+          type: "key",
+          id: "kbd",
+          actions: [
+            { type: "keyDown", value: control },
+            { type: "keyDown", value: key },
+            { type: "keyUp", value: key },
+            { type: "keyUp", value: control },
+          ],
+        },
+      ],
+    });
+    await this.cmd("DELETE", "/actions");
+  }
+
   async key(key) {
     await this.cmd("POST", "/actions", {
       actions: [{ type: "key", id: "kbd", actions: [{ type: "keyDown", value: key }, { type: "keyUp", value: key }] }],

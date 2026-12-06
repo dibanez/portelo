@@ -4,13 +4,14 @@
  * not its validation rules (those are tested in Rust).
  */
 import { vi } from "vitest";
-import type { AppConfig, Service, ViewStatus } from "../../src/lib/types";
+import type { AppConfig, Download, Service, ViewStatus } from "../../src/lib/types";
 
 export interface FakeBackend {
   config: AppConfig;
   views: Record<string, ViewStatus>;
   icons: Record<string, string>;
   workspaceLogos: Record<string, string>;
+  downloads: Download[];
   loadWarning: string | null;
   /** Commands that must fail, with the error they reject with. */
   failures: Record<string, { code: string; message: string }>;
@@ -45,6 +46,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     views: {},
     icons: {},
     workspaceLogos: {},
+    downloads: [],
     loadWarning: null,
     failures: {},
     calls: [],
@@ -68,6 +70,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       views: { ...backend.views },
       icons: { ...backend.icons },
       workspaceLogos: { ...backend.workspaceLogos },
+      downloads: structuredClone(backend.downloads),
       loadWarning: backend.loadWarning,
     }),
     validate_service_url: ({ url }) => (/^https?:\/\//.test(url) ? url : `https://${url}`),
@@ -143,6 +146,24 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     },
     open_service_in_browser: () => undefined,
     fetch_service_icon: ({ id }) => backend.icons[id] ?? null,
+    zoom_service: ({ id, step }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) {
+        const level = step === "reset" ? 1 : Math.round(((s.zoom ?? 1) + (step === "in" ? 0.1 : -0.1)) * 100) / 100;
+        if (level === 1) delete s.zoom;
+        else s.zoom = level;
+      }
+      return snapshot();
+    },
+    find_in_service: () => undefined,
+    stop_find: () => undefined,
+    set_unread_count: () => undefined,
+    open_download: () => undefined,
+    show_download_in_folder: () => undefined,
+    clear_downloads: () => {
+      backend.downloads = backend.downloads.filter((d) => d.state === "inProgress");
+      return structuredClone(backend.downloads);
+    },
   };
 
   backend.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {

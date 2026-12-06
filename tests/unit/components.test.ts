@@ -460,6 +460,13 @@ describe("WorkspaceRail", () => {
     expect(store.state.overlays).toBe(0);
   });
 
+  it("shows the unread messages of each workspace", async () => {
+    store.state.titles.c = "(120) Inbox";
+    const rail = await open();
+    expect(rail.find('[aria-label="Home"] [title="120 sin leer"]').text()).toBe("99+");
+    expect(rail.find('[aria-label="Work"] [title$="sin leer"]').exists()).toBe(false);
+  });
+
   it("disables deleting the last workspace", async () => {
     await start((b) => (b.config.workspaces = [{ id: "w1", name: "Work" }]));
     const rail = await open();
@@ -474,11 +481,11 @@ describe("ServiceToolbar", () => {
     store.state.titles.a = "Inbox";
     const toolbar = track(mount(ServiceToolbar));
     expect(toolbar.text()).toContain("Vista no cargada");
-    expect(toolbar.find('[title="Recargar"]').attributes("disabled")).toBeDefined();
+    expect(toolbar.find('[aria-label="Recargar"]').attributes("disabled")).toBeDefined();
     store.state.views.a = { state: "loaded" };
     await flushPromises();
     expect(toolbar.text()).toContain("Inbox");
-    await toolbar.find('[title="Recargar"]').trigger("click");
+    await toolbar.find('[aria-label="Recargar"]').trigger("click");
     await toolbar.find('[title="Abrir en el navegador"]').trigger("click");
     await toolbar.find('[title^="Descargar vista"]').trigger("click");
     await flush();
@@ -487,10 +494,150 @@ describe("ServiceToolbar", () => {
     expect(backend.callsTo("unload_service")).toEqual([{ id: "a" }]);
   });
 
+  it("shows the zoom level and resets it", async () => {
+    await start((b) => (b.config.services[0]!.zoom = 1.25));
+    const ServiceToolbar = await component("ServiceToolbar");
+    const toolbar = track(mount(ServiceToolbar));
+    const zoom = toolbar.find('[aria-label="Zoom 125 %, restablecer"]');
+    expect(zoom.text()).toBe("125 %");
+    await zoom.trigger("click");
+    await flush();
+    expect(backend.callsTo("zoom_service")).toEqual([{ id: "a", step: "reset" }]);
+    expect(toolbar.find('[aria-label^="Zoom"]').exists()).toBe(false);
+  });
+
+  it("opens the find bar for a loaded service", async () => {
+    const ServiceToolbar = await component("ServiceToolbar");
+    const toolbar = track(mount(ServiceToolbar, { attachTo: document.body }));
+    expect(toolbar.find('[aria-label="Buscar en la página"]').attributes("disabled")).toBeDefined();
+    store.state.views.a = { state: "loaded" };
+    await flushPromises();
+    await toolbar.find('button[aria-label="Buscar en la página"]').trigger("click");
+    await flushPromises();
+    expect(toolbar.find('[role="search"]').exists()).toBe(true);
+  });
+
   it("shows the app name without an active service", async () => {
     await start((b) => (b.config.selectedServiceByWorkspace = {}));
     const ServiceToolbar = await component("ServiceToolbar");
     expect(track(mount(ServiceToolbar)).text()).toBe("Portelo");
+  });
+});
+
+describe("FindBar", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    store.state.views.a = { state: "loaded" };
+    store.openFind();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function open() {
+    const FindBar = await component("FindBar");
+    const bar = track(mount(FindBar, { attachTo: document.body }));
+    await flushPromises();
+    return bar;
+  }
+
+  it("takes the focus and searches as you type", async () => {
+    const bar = await open();
+    const input = bar.find("input");
+    expect(document.activeElement).toBe(input.element);
+    await input.setValue("hola");
+    vi.advanceTimersByTime(200);
+    await flushPromises();
+    expect(backend.callsTo("find_in_service")).toEqual([{ id: "a", query: "hola", backwards: false, again: false }]);
+    backend.emit("find-result", { serviceId: "a", matches: 3 });
+    await flushPromises();
+    expect(bar.text()).toContain("3 coincidencias");
+  });
+
+  it("moves between matches with Enter and the arrows", async () => {
+    const bar = await open();
+    const input = bar.find("input");
+    await input.setValue("hola");
+    await input.trigger("keydown", { key: "Enter" });
+    backend.emit("find-result", { serviceId: "a", matches: 1 });
+    await flushPromises();
+    expect(bar.text()).toContain("1 coincidencia");
+    await input.trigger("keydown", { key: "Enter", shiftKey: true });
+    await bar.find('[aria-label="Coincidencia siguiente"]').trigger("click");
+    await flushPromises();
+    expect(backend.callsTo("find_in_service").map((a) => [a?.backwards, a?.again])).toEqual([
+      [false, false],
+      [true, true],
+      [false, true],
+    ]);
+  });
+
+  it("reports no matches and closes with Escape", async () => {
+    const bar = await open();
+    const input = bar.find("input");
+    await input.setValue("zzz");
+    vi.advanceTimersByTime(200);
+    backend.emit("find-result", { serviceId: "a", matches: 0 });
+    await flushPromises();
+    expect(bar.text()).toContain("Sin resultados");
+    await input.trigger("keydown", { key: "Escape" });
+    await flushPromises();
+    expect(store.state.find.open).toBe(false);
+    expect(backend.callsTo("stop_find")).toEqual([{ id: "a" }]);
+  });
+});
+
+describe("DownloadsBar", () => {
+  async function open() {
+    const DownloadsBar = await component("DownloadsBar");
+    return track(mount(DownloadsBar));
+  }
+  const base = { serviceId: "a", fileName: "informe.pdf", risky: false } as const;
+
+  it("stays hidden without downloads", async () => {
+    expect((await open()).find("section").exists()).toBe(false);
+  });
+
+  it("shows progress, then offers to open the file or its folder", async () => {
+    const bar = await open();
+    backend.emit("download", { ...base, id: 1, state: "inProgress" });
+    await flushPromises();
+    expect(bar.text()).toContain("informe.pdf");
+    expect(bar.text()).toContain("Descargando…");
+    expect(bar.text()).toContain("desde A");
+    expect(bar.find('[aria-label^="Quitar"]').exists()).toBe(false);
+
+    backend.emit("download", { ...base, id: 1, state: "completed" });
+    await flushPromises();
+    await bar.findAll("button").find((b) => b.text() === "Abrir")?.trigger("click");
+    await bar.findAll("button").find((b) => b.text().includes("Mostrar en la carpeta"))?.trigger("click");
+    await flush();
+    expect(backend.callsTo("open_download")).toEqual([{ id: 1 }]);
+    expect(backend.callsTo("show_download_in_folder")).toEqual([{ id: 1 }]);
+
+    await bar.find('[aria-label="Quitar informe.pdf de la lista"]').trigger("click");
+    expect(bar.find("section").exists()).toBe(false);
+  });
+
+  it("only offers the folder for files that run programs, and reports failures", async () => {
+    const bar = await open();
+    backend.emit("download", { ...base, id: 2, fileName: "setup.exe", risky: true, state: "completed" });
+    backend.emit("download", { ...base, id: 3, fileName: "roto.zip", state: "failed" });
+    await flushPromises();
+    const risky = bar.find('[data-download="2"]');
+    expect(risky.text()).toContain("puede ejecutar programas");
+    expect(risky.findAll("button").some((b) => b.text() === "Abrir")).toBe(false);
+    expect(bar.find('[data-download="3"]').text()).toContain("La descarga ha fallado");
+  });
+
+  it("collapses long lists and clears finished downloads", async () => {
+    const bar = await open();
+    for (let id = 1; id <= 5; id++) backend.emit("download", { ...base, id, state: "completed" });
+    backend.downloads = [];
+    await flushPromises();
+    expect(bar.findAll("li")).toHaveLength(3);
+    expect(bar.text()).toContain("Y 2 más");
+    await bar.findAll("button").find((b) => b.text() === "Limpiar terminadas")?.trigger("click");
+    await flush();
+    expect(bar.find("section").exists()).toBe(false);
   });
 });
 
@@ -567,6 +714,24 @@ describe("App", () => {
     await app.find('[aria-label="Nuevo espacio de trabajo"]').trigger("click");
     await flushPromises();
     expect(app.text()).toContain("Nuevo espacio de trabajo");
+    vi.unstubAllGlobals();
+  });
+
+  it("runs keyboard shortcuts pressed in the interface", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const App = (await import("../../src/App.vue")).default;
+    track(mount(App, { attachTo: document.body }));
+    await flush();
+    const event = new KeyboardEvent("keydown", { key: "2", code: "Digit2", ctrlKey: true, cancelable: true });
+    window.dispatchEvent(event);
+    await flush();
+    expect(event.defaultPrevented).toBe(true);
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+    const plain = new KeyboardEvent("keydown", { key: "a", cancelable: true });
+    window.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
     vi.unstubAllGlobals();
   });
 

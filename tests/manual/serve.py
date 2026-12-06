@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Serves isolation.html on 127.0.0.1 and prints what each instance reports.
+"""Serves the test pages on 127.0.0.1 and prints what each instance reports.
+
+/files/<name> answers with a small attachment, to test downloads.
 
 Usage: python3 tests/manual/serve.py [port]   (default 8765)
 """
@@ -23,6 +25,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             print(f"REPORT instance={query.get('instance')} {details}", flush=True)
             self.send_response(204)
             self.end_headers()
+            return
+        if parsed.path.startswith("/files/"):
+            name = Path(urllib.parse.unquote(parsed.path[len("/files/"):])).name or "file.bin"
+            body = f"Portelo download test: {name}\n".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         super().do_GET()
 

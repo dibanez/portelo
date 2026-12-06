@@ -23,9 +23,21 @@ Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript +
 - **Varias cuentas.** Cada servicio tiene un identificador estable y su propio perfil persistente (cookies, localStorage, IndexedDB, caché). La misma URL puede añadirse varias veces, y renombrar, mover o reiniciar nunca cambia el perfil.
 - **Iconos reales.** La mayoría de los servicios del catálogo muestran un logotipo incluido, de [Simple Icons](https://simpleicons.org) (CC0). El resto, y los servicios añadidos por URL, usan el icono que declara su propia web, que descarga y valida el backend en Rust. En Linux, si la web no deja descargarlo, se captura el favicon que carga WebKit.
 - **Carga bajo demanda.** Al arrancar solo se carga el servicio seleccionado; los demás se crean la primera vez que se abren y se mantienen en segundo plano. *Descargar vista* destruye la webview para liberar memoria y conserva la sesión en disco.
-- **Barra de herramientas.** Recargar, abrir en el navegador del sistema y descargar vista. Si la carga falla, aparece una tarjeta de error con *Reintentar* y *Abrir en el navegador*.
+- **Barra de herramientas.** Recargar, buscar en la página, abrir en el navegador del sistema y descargar vista. Si la carga falla, aparece una tarjeta de error con *Reintentar* y *Abrir en el navegador*. Si el zoom de un servicio no es del 100 %, se muestra ahí.
 - **Lista de servicios plegable**, que muestra solo los avatares, su estado y los no leídos. La preferencia se recuerda.
-- **Contador de no leídos** a partir de los títulos de página que empiezan por `(n)`, como hacen Slack, Telegram y otros.
+- **Contador de no leídos** a partir de los títulos de página del tipo `(3) WhatsApp` o `Recibidos (3) - …`, por servicio, por espacio, en la bandeja y en el título de la ventana.
+- **Bandeja del sistema.** El icono de la bandeja muestra los espacios de trabajo (con sus atajos `Ctrl+1…9`), *Mostrar Portelo* y *Salir*, y el total de no leídos. Si el escritorio muestra iconos en la bandeja, cerrar la ventana deja Portelo funcionando en segundo plano; volver a abrir Portelo también recupera la ventana. En GNOME la bandeja necesita la extensión *AppIndicator* (activada por defecto en Ubuntu); sin ella, cerrar la ventana sale de Portelo como siempre.
+- **Atajos de teclado**, también con el foco dentro de un servicio:
+
+  | Atajo | Acción |
+  | --- | --- |
+  | `Ctrl+1` … `Ctrl+9` | Ir al espacio 1…9 |
+  | `Ctrl+Tab` / `Ctrl+Mayús+Tab` (o `Ctrl+AvPág` / `Ctrl+RePág`) | Servicio siguiente / anterior |
+  | `Ctrl+R` o `F5` | Recargar el servicio |
+  | `Ctrl+F` | Buscar en la página (`Intro` / `Mayús+Intro` recorren las coincidencias, `Esc` cierra) |
+  | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Acercar / alejar / restablecer el zoom; se guarda por servicio |
+
+- **Descargas.** Los archivos se guardan en tu carpeta de descargas (sin sobrescribir nunca uno existente) y se avisan en una barra sobre el contenido, con *Abrir* y *Mostrar en la carpeta*. Los archivos que pueden ejecutar programas (`.exe`, `.sh`, `.AppImage`, `.deb`…) solo se ofrecen en su carpeta.
 
 Fuera de alcance por ahora: sincronización entre dispositivos, catálogo público de integraciones y notificaciones unificadas.
 
@@ -109,6 +121,10 @@ src-tauri/src/
   views.rs               Ciclo de vida de las webviews de servicio
   navigation.rs          Políticas de navegación y de ventanas nuevas
   icons.rs               Descubrimiento, validación y caché de iconos; logos de espacios
+  downloads.rs           Descargas de los servicios y cuáles se pueden abrir
+  shortcuts.rs           Atajos de teclado capturados dentro de las webviews de servicio
+  tray.rs                Icono de la bandeja, su menú y el contador de no leídos
+  zoom.rs                Niveles de zoom por servicio
   linux_layout.rs        Colocación de las webviews hijas en GTK (ver más abajo)
 src-tauri/capabilities/  Permisos de Tauri (solo la interfaz local)
 tests/unit/              Tests unitarios del frontend (Vitest)
@@ -142,6 +158,7 @@ Cada servicio usa `WebviewBuilder::data_directory(profiles/<uuid>)`. En Linux, w
 - **Ventanas nuevas** (`target=_blank`, `window.open`):
   - Los popups de inicio de sesión (`about:blank`, habitual en OAuth, y proveedores de identidad conocidos como `accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com` o `github.com`) se abren en una ventana de Portelo relacionada con la que los abre: comparten perfil y conservan `window.opener`. Estas ventanas no tienen acceso IPC, solo navegan a `http(s)` y se cierran al descargar o eliminar el servicio. Su título muestra siempre el dominio actual, para que una página no pueda hacerse pasar por un diálogo de Portelo o del proveedor. No se limitan a una lista fija de dominios porque los SSO corporativos (Okta, Keycloak, ADFS…) usan dominios propios y redirecciones encadenadas.
   - Cualquier otro enlace `http(s)` se abre en el navegador del sistema. Los demás esquemas se deniegan.
+- **Descargas:** solo se aceptan como archivos normales directamente dentro de la carpeta de descargas. La interfaz se refiere a ellas por un identificador, nunca por su ruta, y *Abrir* rechaza los tipos de archivo que ejecutan código.
 - **Permisos web:** las notificaciones se conceden (WebKitGTK las muestra como notificaciones de escritorio). Cámara, micrófono, ubicación y compartir pantalla se deniegan, que es lo que hace WebKitGTK por defecto.
 
 ### Detección de fallos de carga
@@ -159,6 +176,7 @@ Linux es la plataforma soportada. Las versiones para Windows y macOS aún no se 
 | Colocación de vistas | `set_bounds` nativo. | `set_bounds` nativo. |
 | Fallos de carga | Aún no se detectan (`NavigationCompleted` con `IsSuccess == false`). | Aún no se detectan (`didFailProvisionalNavigation`). |
 | Popups de inicio de sesión | `window_features` debe compartir el entorno WebView2 de la vista que lo abre. | Debe compartir la misma `WKWebViewConfiguration`. |
+| Atajos dentro de un servicio, buscar en la página | Sin implementar todavía: los atajos solo funcionan con el foco en la interfaz de Portelo, y la búsqueda avisa de que no está disponible. | Igual que en Windows. |
 | Arrastrar para reordenar | La webview principal desactiva el manejador de arrastre de Tauri (`disable_drag_drop_handler`) para que funcione el arrastre HTML5. | Sin cambios. |
 
 ## Contribuir

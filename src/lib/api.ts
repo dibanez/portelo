@@ -1,6 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AppConfig, AppState, Bounds, CommandError, Service, ServiceInput, ViewStatus } from "./types";
+import type {
+  AppConfig,
+  AppState,
+  Bounds,
+  CommandError,
+  Download,
+  Service,
+  ServiceInput,
+  ViewStatus,
+  ZoomStep,
+} from "./types";
 
 export function isCommandError(value: unknown): value is CommandError {
   return typeof value === "object" && value !== null && "code" in value && "message" in value;
@@ -33,6 +43,16 @@ export const api = {
   unloadService: (id: string) => invoke<void>("unload_service", { id }),
   openServiceInBrowser: (id: string) => invoke<void>("open_service_in_browser", { id }),
   fetchServiceIcon: (id: string, page: string | null) => invoke<string | null>("fetch_service_icon", { id, page }),
+  zoomService: (id: string, step: ZoomStep) => invoke<AppConfig>("zoom_service", { id, step }),
+  /** `again` moves to the next (or previous) match of the current search. */
+  findInService: (id: string, query: string, backwards: boolean, again: boolean) =>
+    invoke<void>("find_in_service", { id, query, backwards, again }),
+  stopFind: (id: string) => invoke<void>("stop_find", { id }),
+
+  setUnreadCount: (count: number) => invoke<void>("set_unread_count", { count }),
+  openDownload: (id: number) => invoke<void>("open_download", { id }),
+  showDownloadInFolder: (id: number) => invoke<void>("show_download_in_folder", { id }),
+  clearDownloads: () => invoke<Download[]>("clear_downloads"),
 };
 
 export interface StatusEvent {
@@ -60,4 +80,25 @@ export function onServiceIcon(handler: (event: IconEvent) => void): Promise<Unli
 
 export function onServiceTitle(handler: (event: TitleEvent) => void): Promise<UnlistenFn> {
   return listen<TitleEvent>("service-title", (e) => handler(e.payload));
+}
+
+export function onShortcut(handler: (action: string) => void): Promise<UnlistenFn> {
+  return listen<{ action: string }>("shortcut", (e) => handler(e.payload.action));
+}
+
+export function onDownload(handler: (download: Download) => void): Promise<UnlistenFn> {
+  return listen<Download>("download", (e) => handler(e.payload));
+}
+
+export interface FindResultEvent {
+  serviceId: string;
+  matches: number;
+}
+
+export function onFindResult(handler: (event: FindResultEvent) => void): Promise<UnlistenFn> {
+  return listen<FindResultEvent>("find-result", (e) => handler(e.payload));
+}
+
+export function onTraySelectWorkspace(handler: (id: string) => void): Promise<UnlistenFn> {
+  return listen<{ id: string }>("tray-select-workspace", (e) => handler(e.payload.id));
 }

@@ -38,6 +38,9 @@ pub struct Service {
     /// written before it existed still load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
+    /// Zoom level of the service pages; `None` is 100 %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -382,6 +385,7 @@ mod tests {
             url: "https://example.com/".into(),
             workspace_id: ws.into(),
             catalog_id: None,
+            zoom: None,
         }
     }
 

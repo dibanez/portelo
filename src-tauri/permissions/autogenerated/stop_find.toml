@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-find"
+description = "Enables the stop_find command without any pre-configured scope."
+commands.allow = ["stop_find"]
+
+[[permission]]
+identifier = "deny-stop-find"
+description = "Denies the stop_find command without any pre-configured scope."
+commands.deny = ["stop_find"]

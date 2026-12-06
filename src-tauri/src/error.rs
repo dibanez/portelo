@@ -42,6 +42,15 @@ pub enum AppError {
     LogoUnsupported,
     #[error("the logo data is not valid base64")]
     LogoEncoding,
+    #[error("download not found: {0}")]
+    DownloadNotFound(u64),
+    #[error("the downloaded file is no longer available: {0}")]
+    DownloadMissing(String),
+    #[error("this file type can run programs; open it from its folder")]
+    DownloadUnsafe,
+    #[error("find in page is not available on this platform")]
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    Unsupported,
     #[error("configuration storage error: {0}")]
     Storage(String),
 }
@@ -68,6 +77,10 @@ impl AppError {
             AppError::LogoTooLarge(_) => "logo_too_large",
             AppError::LogoUnsupported => "logo_unsupported",
             AppError::LogoEncoding => "logo_encoding",
+            AppError::DownloadNotFound(_) => "download_not_found",
+            AppError::DownloadMissing(_) => "download_missing",
+            AppError::DownloadUnsafe => "download_unsafe",
+            AppError::Unsupported => "unsupported",
             AppError::Storage(_) => "storage_error",
         }
     }
@@ -115,6 +128,10 @@ mod tests {
             AppError::LogoTooLarge(512),
             AppError::LogoUnsupported,
             AppError::LogoEncoding,
+            AppError::DownloadNotFound(1),
+            AppError::DownloadMissing(String::new()),
+            AppError::DownloadUnsafe,
+            AppError::Unsupported,
             AppError::Storage(String::new()),
         ]
     }

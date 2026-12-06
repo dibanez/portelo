@@ -20,6 +20,10 @@ const PATHS = {
   info: "M12 11v6M12 7.5h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
   collapse: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
   expand: "M13 17l5-5-5-5M6 17l5-5-5-5",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  folder: "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+  file: "M6 3h8l4 4v14H6zM14 3v4h4",
 } as const;
 export { PATHS };
 </script>

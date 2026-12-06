@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import AppIcon from "./components/AppIcon.vue";
 import ContentStage from "./components/ContentStage.vue";
 import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
 import DeleteWorkspaceDialog from "./components/DeleteWorkspaceDialog.vue";
+import DownloadsBar from "./components/DownloadsBar.vue";
 import ServiceDialog from "./components/ServiceDialog.vue";
 import ServiceSidebar from "./components/ServiceSidebar.vue";
 import ServiceToolbar from "./components/ServiceToolbar.vue";
 import WorkspaceDialog from "./components/WorkspaceDialog.vue";
 import WorkspaceRail from "./components/WorkspaceRail.vue";
+import { shortcutFor } from "./lib/shortcuts";
 import { store } from "./lib/store";
 import type { Service, Workspace } from "./lib/types";
 
@@ -20,7 +22,20 @@ type Dialog =
 
 const dialog = ref<Dialog | null>(null);
 
-onMounted(() => store.init());
+/** Shortcuts pressed while the Portelo UI has the focus (services forward theirs from Rust). */
+function onKeydown(event: KeyboardEvent) {
+  const action = shortcutFor(event);
+  if (!action) return;
+  // Also stops the UI webview from reloading or zooming itself.
+  event.preventDefault();
+  void store.runShortcut(action);
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  void store.init();
+});
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
@@ -50,6 +65,7 @@ onMounted(() => store.init());
           <AppIcon name="close" :size="16" />
         </button>
       </div>
+      <DownloadsBar />
       <ContentStage @add="dialog = { kind: 'service', service: null }" />
     </main>
 

@@ -37,6 +37,10 @@ const POPUP_LABEL_PREFIX: &str = "popup-";
 pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
 pub const ICON_EVENT: &str = "service-icon";
+pub const FIND_EVENT: &str = "find-result";
+/// Matches counted by find in page; the UI shows "1000+" beyond it.
+#[cfg(target_os = "linux")]
+const MAX_FIND_MATCHES: u32 = 1000;
 
 /// Content area rectangle in logical pixels, relative to the window.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -129,7 +133,7 @@ impl ViewManager {
         };
         if needs_webview {
             let url = Url::parse(&service.url).map_err(|e| AppError::UrlInvalid(e.to_string()))?;
-            if let Err(err) = self.create_webview(app, service_id, url, bounds) {
+            if let Err(err) = self.create_webview(app, service_id, url, service.zoom, bounds) {
                 self.lock().views.remove(service_id);
                 emit_status(app, service_id, None);
                 return Err(err);
@@ -208,6 +212,42 @@ impl ViewManager {
         Ok(())
     }
 
+    /// Applies a zoom level to a loaded service; others get it when created.
+    pub fn set_zoom<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        level: f64,
+    ) -> AppResult<()> {
+        if let Some(webview) = app.get_webview(&service_label(service_id)) {
+            webview.set_zoom(level)?;
+        }
+        Ok(())
+    }
+
+    /// Finds `query` in the page of a loaded service. `again` moves to the
+    /// next (or previous) match of the current search. The match count
+    /// arrives as a `find-result` event; an empty query ends the search.
+    pub fn find<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        query: String,
+        backwards: bool,
+        again: bool,
+    ) -> AppResult<()> {
+        let webview = loaded_webview(app, service_id)?;
+        find_in_page(&webview, query, backwards, again)
+    }
+
+    /// Ends find in page and gives the keyboard focus back to the service.
+    pub fn stop_find<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
+        let webview = loaded_webview(app, service_id)?;
+        find_in_page(&webview, String::new(), false, false)?;
+        webview.set_focus()?;
+        Ok(())
+    }
+
     /// Destroys the webview to free resources. The profile stays on disk.
     pub fn unload<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
         self.lock().views.remove(service_id);
@@ -274,6 +314,7 @@ impl ViewManager {
         app: &AppHandle<R>,
         service_id: &str,
         url: Url,
+        zoom: Option<f64>,
         bounds: Bounds,
     ) -> AppResult<()> {
         let window = app
@@ -289,6 +330,7 @@ impl ViewManager {
             .data_directory(profile_dir)
             .on_navigation(navigation_handler(app.clone()))
             .on_new_window(new_window_handler(app.clone(), service_id.to_string()))
+            .on_download(crate::downloads::handler(service_id.to_string()))
             .on_page_load(|webview, payload| {
                 let Some(id) = service_id_from_label(webview.label()) else {
                     return;
@@ -334,8 +376,95 @@ impl ViewManager {
         #[cfg(target_os = "linux")]
         crate::linux_layout::adopt(&webview)?;
         attach_platform_handlers(&webview);
+        if let Some(level) = zoom {
+            webview.set_zoom(crate::zoom::sanitize(level))?;
+        }
         webview.navigate(url)?;
         Ok(())
+    }
+}
+
+fn loaded_webview<R: Runtime>(app: &AppHandle<R>, service_id: &str) -> AppResult<Webview<R>> {
+    app.get_webview(&service_label(service_id))
+        .ok_or_else(|| AppError::Webview("service is not loaded".to_string()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FindPayload {
+    service_id: String,
+    matches: u32,
+}
+
+#[cfg(target_os = "linux")]
+fn find_in_page<R: Runtime>(
+    webview: &Webview<R>,
+    query: String,
+    backwards: bool,
+    again: bool,
+) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        use webkit2gtk::{FindControllerExt, FindOptions, WebViewExt};
+        let Some(controller) = platform.inner().find_controller() else {
+            return;
+        };
+        if query.is_empty() {
+            controller.search_finish();
+            return;
+        }
+        if again {
+            if backwards {
+                controller.search_previous();
+            } else {
+                controller.search_next();
+            }
+            return;
+        }
+        let mut options = FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND;
+        if backwards {
+            options |= FindOptions::BACKWARDS;
+        }
+        controller.count_matches(&query, options.bits(), MAX_FIND_MATCHES);
+        controller.search(&query, options.bits(), MAX_FIND_MATCHES);
+    })?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn find_in_page<R: Runtime>(
+    _webview: &Webview<R>,
+    _query: String,
+    _backwards: bool,
+    _again: bool,
+) -> AppResult<()> {
+    // TODO(windows, macos): WebView2 Find API / WKWebView findString.
+    Err(AppError::Unsupported)
+}
+
+fn emit_find_result<R: Runtime>(app: &AppHandle<R>, service_id: &str, matches: u32) {
+    let payload = FindPayload {
+        service_id: service_id.to_string(),
+        matches,
+    };
+    if let Err(e) = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), FIND_EVENT, payload) {
+        log::warn!("cannot emit find result: {e}");
+    }
+}
+
+/// Forwards a shortcut pressed inside a service to the UI.
+fn forward_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut: crate::shortcuts::Shortcut) {
+    use crate::shortcuts::{Shortcut, ShortcutPayload, SHORTCUT_EVENT};
+    // The find bar lives in the UI webview, which needs the keyboard focus.
+    if shortcut == Shortcut::Find {
+        if let Some(main) = app.get_webview(MAIN_WEBVIEW) {
+            let _ = main.set_focus();
+        }
+    }
+    let payload = ShortcutPayload {
+        action: shortcut.action(),
+    };
+    if let Err(e) = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), SHORTCUT_EVENT, payload) {
+        log::warn!("cannot emit shortcut: {e}");
     }
 }
 
@@ -481,6 +610,7 @@ fn close_popups<R: Runtime>(app: &AppHandle<R>, service_id: &str) {
 /// Hooks platform-specific signals that Tauri does not expose.
 #[cfg(target_os = "linux")]
 fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
+    use gtk::prelude::WidgetExt;
     use webkit2gtk::glib::object::ObjectExt;
     use webkit2gtk::{
         NetworkError, NotificationPermissionRequest, PermissionRequestExt, PolicyError, WebViewExt,
@@ -531,6 +661,40 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
         });
 
         capture_favicon(&view, &app, &service_id);
+
+        // Portelo shortcuts take precedence over the page's own.
+        let app_keys = app.clone();
+        view.connect_key_press_event(move |_view, event| {
+            use gtk::gdk::ModifierType;
+            let state = event.state();
+            let Some(name) = event.keyval().name() else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            match crate::shortcuts::shortcut_for(
+                &name,
+                state.contains(ModifierType::CONTROL_MASK),
+                state.contains(ModifierType::SHIFT_MASK),
+                state.contains(ModifierType::MOD1_MASK),
+            ) {
+                Some(shortcut) => {
+                    forward_shortcut(&app_keys, shortcut);
+                    gtk::glib::Propagation::Stop
+                }
+                None => gtk::glib::Propagation::Proceed,
+            }
+        });
+
+        if let Some(controller) = view.find_controller() {
+            use webkit2gtk::FindControllerExt;
+            let (app_count, id_count) = (app.clone(), service_id.clone());
+            controller.connect_counted_matches(move |_, matches| {
+                emit_find_result(&app_count, &id_count, matches);
+            });
+            let (app_none, id_none) = (app.clone(), service_id.clone());
+            controller.connect_failed_to_find_text(move |_| {
+                emit_find_result(&app_none, &id_none, 0);
+            });
+        }
 
         // Let services show their own desktop notifications. Other permission
         // requests (camera, microphone, location) keep WebKit's default: deny.

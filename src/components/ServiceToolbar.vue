@@ -2,11 +2,13 @@
 import { computed } from "vue";
 import { store } from "../lib/store";
 import AppIcon from "./AppIcon.vue";
+import FindBar from "./FindBar.vue";
 import ServiceAvatar from "./ServiceAvatar.vue";
 
 const service = store.activeService;
 const status = computed(() => (service.value ? (store.state.views[service.value.id] ?? null) : null));
 const pageTitle = computed(() => (service.value ? store.state.titles[service.value.id] : undefined));
+const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100));
 </script>
 
 <template>
@@ -22,11 +24,31 @@ const pageTitle = computed(() => (service.value ? store.state.titles[service.val
           <template v-else>{{ pageTitle || service.url }}</template>
         </div>
       </div>
+      <FindBar v-if="store.state.find.open" />
       <div class="flex items-center gap-1">
+        <button
+          v-if="zoomPercent !== 100"
+          class="rounded-lg px-2 py-1 text-xs font-semibold text-navy-700 hover:bg-mist-100"
+          :title="`Zoom ${zoomPercent} %: clic para volver al 100 % (Ctrl+0)`"
+          :aria-label="`Zoom ${zoomPercent} %, restablecer`"
+          @click="store.zoom(service.id, 'reset')"
+        >
+          {{ zoomPercent }} %
+        </button>
+        <button
+          v-if="!store.state.find.open"
+          class="toolbar-btn"
+          :disabled="status?.state !== 'loaded'"
+          title="Buscar en la página (Ctrl+F)"
+          aria-label="Buscar en la página"
+          @click="store.openFind()"
+        >
+          <AppIcon name="search" />
+        </button>
         <button
           class="toolbar-btn"
           :disabled="!status"
-          title="Recargar"
+          title="Recargar (Ctrl+R)"
           aria-label="Recargar"
           @click="store.reload(service.id)"
         >

@@ -19,6 +19,13 @@ const APP_COMMANDS: &[&str] = &[
     "fetch_service_icon",
     "set_workspace_logo",
     "remove_workspace_logo",
+    "zoom_service",
+    "find_in_service",
+    "stop_find",
+    "set_unread_count",
+    "open_download",
+    "show_download_in_folder",
+    "clear_downloads",
 ];
 
 fn main() {

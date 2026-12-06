@@ -9,6 +9,8 @@ export interface Service {
   url: string;
   workspaceId: string;
   catalogId?: string;
+  /** Page zoom level; absent means 100 %. */
+  zoom?: number;
 }
 
 export interface AppConfig {
@@ -29,6 +31,7 @@ export interface AppState {
   views: Record<string, ViewStatus>;
   icons: Record<string, string>;
   workspaceLogos: Record<string, string>;
+  downloads: Download[];
   loadWarning: string | null;
 }
 
@@ -51,3 +54,14 @@ export interface CommandError {
   code: string;
   message: string;
 }
+
+export interface Download {
+  id: number;
+  serviceId: string;
+  fileName: string;
+  state: "inProgress" | "completed" | "failed";
+  /** The file runs code when opened: only its folder is offered. */
+  risky: boolean;
+}
+
+export type ZoomStep = "in" | "out" | "reset";

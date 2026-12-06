@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { errorMessage } from "../../src/lib/messages";
+import { SHORTCUT_ACTIONS } from "../../src/lib/shortcuts";
 
 const root = resolve(__dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
@@ -58,6 +59,26 @@ describe("backend/frontend contract", () => {
     for (const code of errorCodes) {
       expect(errorMessage({ code, message: "x" }), code).not.toMatch(/^Error inesperado/);
     }
+  });
+
+  it("names the same shortcut actions on both sides", () => {
+    const rust = read("src-tauri/src/shortcuts.rs");
+    const rustActions = matches(rust, /=> "([a-z-]+)"\.into\(\)/g);
+    expect(rust).toContain('format!("workspace:{n}")');
+    const ui = SHORTCUT_ACTIONS.filter((a) => !a.startsWith("workspace:"));
+    expect([...ui].sort()).toEqual([...rustActions].sort());
+    expect(SHORTCUT_ACTIONS.filter((a) => a.startsWith("workspace:"))).toHaveLength(9);
+  });
+
+  it("listens to every event the backend emits", () => {
+    const rustEvents = [
+      ...matches(read("src-tauri/src/views.rs"), /_EVENT: &str = "([a-z-]+)"/g),
+      ...matches(read("src-tauri/src/shortcuts.rs"), /_EVENT: &str = "([a-z-]+)"/g),
+      ...matches(read("src-tauri/src/downloads.rs"), /_EVENT: &str = "([a-z-]+)"/g),
+      ...matches(read("src-tauri/src/tray.rs"), /_EVENT: &str = "([a-z-]+)"/g),
+    ].sort();
+    const uiEvents = matches(read("src/lib/api.ts"), /listen<[^>]*>\("([a-z-]+)"/g).sort();
+    expect(uiEvents).toEqual(rustEvents);
   });
 
   it("keeps the CSP free of remote sources", () => {

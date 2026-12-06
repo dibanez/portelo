@@ -13,10 +13,12 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     config::{new_id, AppConfig, ConfigStore, Service, Workspace},
+    downloads::{Download, DownloadManager},
     error::{AppError, AppResult},
-    icons,
+    icons, tray,
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
+    zoom::{self, ZoomStep},
 };
 
 fn ensure_main<R: Runtime>(webview: &Webview<R>) -> AppResult<()> {
@@ -59,6 +61,8 @@ pub struct AppState {
     icons: HashMap<String, String>,
     /// Logos chosen by the user as data URLs, by workspace id.
     workspace_logos: HashMap<String, String>,
+    /// Downloads of this session, oldest first.
+    downloads: Vec<Download>,
     /// `reason|backup_path` when the stored config could not be used.
     load_warning: Option<String>,
 }
@@ -68,6 +72,7 @@ pub fn get_state<R: Runtime>(
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
     views: State<'_, ViewManager>,
+    downloads: State<'_, DownloadManager>,
 ) -> AppResult<AppState> {
     ensure_main(&webview)?;
     let config = store.snapshot();
@@ -84,6 +89,7 @@ pub fn get_state<R: Runtime>(
         views: views.statuses(),
         icons,
         workspace_logos,
+        downloads: downloads.list(),
         load_warning: store.take_load_warning(),
     })
 }
@@ -97,6 +103,7 @@ pub fn validate_service_url<R: Runtime>(webview: Webview<R>, url: String) -> App
 
 #[tauri::command]
 pub fn create_workspace<R: Runtime>(
+    app: AppHandle<R>,
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
     name: String,
@@ -112,11 +119,13 @@ pub fn create_workspace<R: Runtime>(
         c.selected_workspace_id = Some(id);
         Ok(())
     })?;
+    tray::refresh(&app);
     Ok(config)
 }
 
 #[tauri::command]
 pub fn rename_workspace<R: Runtime>(
+    app: AppHandle<R>,
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
     id: String,
@@ -133,6 +142,7 @@ pub fn rename_workspace<R: Runtime>(
         ws.name = name;
         Ok(())
     })?;
+    tray::refresh(&app);
     Ok(config)
 }
 
@@ -159,6 +169,7 @@ pub async fn delete_workspace<R: Runtime>(
     if !removed.is_empty() {
         config = store.snapshot();
     }
+    tray::refresh(&app);
     Ok(config)
 }
 
@@ -200,6 +211,7 @@ pub fn remove_workspace_logo<R: Runtime>(
 
 #[tauri::command]
 pub fn select_workspace<R: Runtime>(
+    app: AppHandle<R>,
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
     id: String,
@@ -210,6 +222,7 @@ pub fn select_workspace<R: Runtime>(
         c.selected_workspace_id = Some(id);
         Ok(())
     })?;
+    tray::refresh(&app);
     Ok(config)
 }
 
@@ -237,6 +250,7 @@ pub fn add_service<R: Runtime>(
             url: url.to_string(),
             workspace_id,
             catalog_id,
+            zoom: None,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -346,13 +360,17 @@ pub async fn show_service<R: Runtime>(
         views.clear_active(&app);
         return Ok(store.snapshot());
     };
-    let (_, config) = store.update(|c| {
+    let (workspace_changed, config) = store.update(|c| {
         let workspace_id = c.service(&id)?.workspace_id.clone();
+        let changed = c.selected_workspace_id.as_deref() != Some(workspace_id.as_str());
         c.selected_workspace_id = Some(workspace_id.clone());
         c.selected_service_by_workspace
             .insert(workspace_id, id.clone());
-        Ok(())
+        Ok(changed)
     })?;
+    if workspace_changed {
+        tray::refresh(&app);
+    }
     views.show(&app, &id, bounds)?;
     Ok(config)
 }
@@ -431,6 +449,110 @@ pub fn open_service_in_browser<R: Runtime>(
     app.opener()
         .open_url(url.as_str(), None::<&str>)
         .map_err(|e| AppError::OpenExternal(e.to_string()))
+}
+
+/// Zooms the pages of a service in or out, or back to 100 %. The level is
+/// stored, so it survives restarts and unloads.
+#[tauri::command]
+pub fn zoom_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    step: ZoomStep,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (level, config) = store.update(|c| {
+        let service = c.service_mut(&id)?;
+        let level = zoom::step(service.zoom.unwrap_or(1.0), step);
+        service.zoom = zoom::stored(level);
+        Ok(level)
+    })?;
+    views.set_zoom(&app, &id, level)?;
+    Ok(config)
+}
+
+/// Finds text in the page of a loaded service (see `ViewManager::find`).
+#[tauri::command]
+pub async fn find_in_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    id: String,
+    query: String,
+    backwards: bool,
+    again: bool,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.find(&app, &id, query, backwards, again)
+}
+
+#[tauri::command]
+pub async fn stop_find<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.stop_find(&app, &id)
+}
+
+/// Total unread messages of every service, shown in the tray and the title.
+#[tauri::command]
+pub fn set_unread_count<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    count: u32,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    tray::set_unread(&app, count);
+    Ok(())
+}
+
+/// Opens a completed download with the default application. Files that run
+/// code are refused: the UI offers their folder instead.
+#[tauri::command]
+pub fn open_download<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    downloads: State<'_, DownloadManager>,
+    id: u64,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    let path = downloads.completed_path(id)?;
+    if crate::downloads::is_risky(&path) {
+        return Err(AppError::DownloadUnsafe);
+    }
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| AppError::OpenExternal(e.to_string()))
+}
+
+#[tauri::command]
+pub fn show_download_in_folder<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    downloads: State<'_, DownloadManager>,
+    id: u64,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    let path = downloads.completed_path(id)?;
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| AppError::OpenExternal(e.to_string()))
+}
+
+/// Forgets finished downloads (the files stay on disk).
+#[tauri::command]
+pub fn clear_downloads<R: Runtime>(
+    webview: Webview<R>,
+    downloads: State<'_, DownloadManager>,
+) -> AppResult<Vec<Download>> {
+    ensure_main(&webview)?;
+    downloads.clear();
+    Ok(downloads.list())
 }
 
 /// Downloads and caches the icon a service's web page declares. `page`

@@ -6,7 +6,7 @@
 // on headless machines). See docs/testing.md.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,6 +17,9 @@ import { Session, sleep, waitUntil } from "./webdriver.mjs";
 const root = resolve(import.meta.dirname, "../..");
 const application = process.env.PORTELO_APP ?? join(root, "src-tauri/target/debug/portelo");
 const dataDir = mkdtempSync(join(tmpdir(), "portelo-e2e-"));
+// Downloads go to a temporary folder, declared through XDG user dirs.
+const homeDir = mkdtempSync(join(tmpdir(), "portelo-e2e-home-"));
+const downloadsDir = join(homeDir, "Descargas");
 const children = [];
 const reports = [];
 let session;
@@ -92,8 +95,12 @@ before(async () => {
   const port = await freePort();
   const nativePort = await freePort();
   driverUrl = `http://127.0.0.1:${port}`;
+  mkdirSync(downloadsDir, { recursive: true });
+  mkdirSync(join(homeDir, "config"), { recursive: true });
+  writeFileSync(join(homeDir, "config", "user-dirs.dirs"), `XDG_DOWNLOAD_DIR="${downloadsDir}"\n`);
   start("tauri-driver", ["--port", String(port), "--native-port", String(nativePort)], {
     PORTELO_DATA_DIR: dataDir,
+    XDG_CONFIG_HOME: join(homeDir, "config"),
     WEBKIT_DISABLE_DMABUF_RENDERER: "1",
   });
   await launch();
@@ -103,6 +110,7 @@ after(async () => {
   await quit();
   for (const child of children) child.kill();
   rmSync(dataDir, { recursive: true, force: true });
+  rmSync(homeDir, { recursive: true, force: true });
 });
 
 test("starts with a default workspace", async () => {
@@ -244,4 +252,45 @@ test("unloads a view and deletes a service with its profile", async () => {
   await (await session.waitFor("button.primary")).click();
   await waitUntil(() => !config().services.some((s) => s.id === id), "service removed from config");
   await waitUntil(() => !existsSync(join(dataDir, "profiles", id)), "profile removed");
+});
+
+const NUMPAD_ADD = "\uE025";
+
+test("switches workspaces and zooms with the keyboard", async () => {
+  const current = (name) => session.waitFor(`[aria-label="${name}"][aria-current="true"]`);
+  await session.ctrl("2");
+  await current("Pruebas E2E");
+  await session.ctrl("1");
+  await current("Personal");
+  await session.ctrl("2");
+  await current("Pruebas E2E");
+
+  await (await session.button("Cuenta A")).click();
+  // Numpad "+": the main-row key depends on the keyboard layout.
+  await session.ctrl(NUMPAD_ADD);
+  await session.ctrl(NUMPAD_ADD);
+  const reset = await session.waitFor('[aria-label="Zoom 125 %, restablecer"]');
+  const zoomOf = () => config().services.find((s) => s.name === "Cuenta A")?.zoom;
+  await waitUntil(() => zoomOf() === 1.25, "zoom stored");
+  await reset.click();
+  await waitUntil(() => zoomOf() === undefined, "zoom reset");
+});
+
+test("saves downloads to the downloads folder", async () => {
+  await addService("Descarga", `${pageBase}/download.html?file=e2e-report.txt`);
+  await session.waitForText("e2e-report.txt", 20000);
+  await session.waitForText("Descargado en Descargas", 20000);
+  const saved = join(downloadsDir, "e2e-report.txt");
+  await waitUntil(() => existsSync(saved), "file in the downloads folder");
+  assert.equal(readFileSync(saved, "utf8"), "Portelo download test: e2e-report.txt\n");
+  await (await session.waitFor('[aria-label="Quitar e2e-report.txt de la lista"]')).click();
+  await waitUntil(async () => !(await session.text()).includes("e2e-report.txt"), "download dismissed");
+});
+
+test("offers only the folder of files that can run programs", async () => {
+  await addService("Programa", `${pageBase}/download.html?file=e2e-tool.sh`);
+  await session.waitForText("Descargado · puede ejecutar programas", 20000);
+  assert.ok(existsSync(join(downloadsDir, "e2e-tool.sh")));
+  const row = await session.waitFor("//li[@data-download][contains(., 'e2e-tool.sh')]", { using: "xpath" });
+  assert.ok(!(await row.text()).includes("Abrir"));
 });

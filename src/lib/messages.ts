@@ -21,6 +21,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   logo_too_large: "La imagen es demasiado grande (máximo 512 KB).",
   logo_unsupported: "El logo debe ser una imagen PNG, JPEG, GIF, WebP, SVG o ICO.",
   logo_encoding: "No se pudo leer la imagen.",
+  download_not_found: "Esa descarga ya no está en la lista.",
+  download_missing: "El archivo descargado ya no está en la carpeta de descargas.",
+  download_unsafe: "Este tipo de archivo puede ejecutar programas. Ábrelo desde su carpeta si confías en él.",
+  unsupported: "Esta función no está disponible en este sistema.",
   storage_error: "No se pudo guardar la configuración en disco.",
 };
 

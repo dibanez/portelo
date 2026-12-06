@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
+import { badgeText } from "../lib/unread";
 import type { Service } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
 import ServiceAvatar from "./ServiceAvatar.vue";
@@ -31,8 +32,8 @@ function host(url: string) {
 }
 
 function unreadCount(id: string): string | null {
-  const match = store.state.titles[id]?.match(/^\((\d+\+?)\)/);
-  return match?.[1] ?? null;
+  const count = store.unreadOf(id);
+  return count > 0 ? badgeText(count) : null;
 }
 
 function statusOf(id: string) {

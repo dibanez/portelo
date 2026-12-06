@@ -228,3 +228,145 @@ describe("services", () => {
     expect(store.state.notice).toBeNull();
   });
 });
+
+describe("unread counts", () => {
+  it("adds up the counts in page titles and reports the total", async () => {
+    backend.emit("service-title", { serviceId: "a", title: "(3) Chat" });
+    backend.emit("service-title", { serviceId: "c", title: "Inbox (2) - me" });
+    backend.emit("service-title", { serviceId: "b", title: "Dashboard" });
+    await flush();
+    expect(store.unreadOf("a")).toBe(3);
+    expect(store.unreadOf("b")).toBe(0);
+    expect(store.unreadOfWorkspace("w1")).toBe(3);
+    expect(store.unreadOfWorkspace("w2")).toBe(2);
+    expect(store.totalUnread.value).toBe(5);
+    expect(backend.callsTo("set_unread_count").at(-1)).toEqual({ count: 5 });
+  });
+});
+
+describe("shortcuts", () => {
+  it("selects workspaces by position", async () => {
+    await store.runShortcut("workspace:2");
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+    // No ninth workspace: nothing happens.
+    await store.runShortcut("workspace:9");
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+  });
+
+  it("cycles the services of the workspace, wrapping around", async () => {
+    await store.runShortcut("next-service");
+    expect(store.activeServiceId.value).toBe("b");
+    await store.runShortcut("next-service");
+    expect(store.activeServiceId.value).toBe("a");
+    await store.runShortcut("previous-service");
+    expect(store.activeServiceId.value).toBe("b");
+  });
+
+  it("reloads and zooms the active service", async () => {
+    backend.views.a = { state: "loaded" };
+    store.state.views.a = { state: "loaded" };
+    await store.runShortcut("reload");
+    expect(backend.callsTo("reload_service")).toEqual([{ id: "a" }]);
+    await store.runShortcut("zoom-in");
+    expect(backend.callsTo("zoom_service")).toEqual([{ id: "a", step: "in" }]);
+    expect(store.activeService.value?.zoom).toBe(1.1);
+    await store.runShortcut("zoom-reset");
+    expect(store.activeService.value?.zoom).toBeUndefined();
+  });
+
+  it("does nothing while a dialog is open", async () => {
+    await store.pushOverlay();
+    await store.runShortcut("workspace:2");
+    await store.runShortcut("next-service");
+    expect(store.selectedWorkspaceId.value).toBe("w1");
+    expect(store.activeServiceId.value).toBe("a");
+  });
+
+  it("runs shortcuts forwarded from service webviews", async () => {
+    backend.emit("shortcut", { action: "workspace:2" });
+    await flush();
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+  });
+
+  it("selects the workspace chosen in the tray menu", async () => {
+    backend.emit("tray-select-workspace", { id: "w2" });
+    await flush();
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+  });
+});
+
+describe("find in page", () => {
+  beforeEach(() => {
+    store.state.views.a = { state: "loaded" };
+  });
+
+  it("only opens for a loaded service", async () => {
+    store.state.views.a = { state: "loading" };
+    await store.runShortcut("find");
+    expect(store.state.find.open).toBe(false);
+    store.state.views.a = { state: "loaded" };
+    await store.runShortcut("find");
+    expect(store.state.find.open).toBe(true);
+    expect(store.state.find.focusRequest).toBe(1);
+  });
+
+  it("searches, shows the match count and closes", async () => {
+    store.openFind();
+    await store.find("hola");
+    await store.find("hola", true, true);
+    expect(backend.callsTo("find_in_service")).toEqual([
+      { id: "a", query: "hola", backwards: false, again: false },
+      { id: "a", query: "hola", backwards: true, again: true },
+    ]);
+    backend.emit("find-result", { serviceId: "a", matches: 4 });
+    expect(store.state.find.matches).toBe(4);
+    // Results of another service are ignored.
+    backend.emit("find-result", { serviceId: "b", matches: 9 });
+    expect(store.state.find.matches).toBe(4);
+    await store.closeFind();
+    expect(store.state.find).toMatchObject({ open: false, query: "", matches: null });
+    expect(backend.callsTo("stop_find")).toEqual([{ id: "a" }]);
+  });
+
+  it("closes when another service is selected", async () => {
+    store.openFind();
+    await store.selectService("b");
+    await flush();
+    expect(store.state.find.open).toBe(false);
+  });
+});
+
+describe("downloads", () => {
+  const pdf = { id: 1, serviceId: "a", fileName: "a.pdf", state: "inProgress", risky: false } as const;
+
+  it("loads, updates and dismisses downloads", async () => {
+    await start((b) => (b.downloads = [{ ...pdf, id: 7, state: "completed" }]));
+    expect(store.visibleDownloads.value.map((d) => d.id)).toEqual([7]);
+    backend.emit("download", pdf);
+    backend.emit("download", { ...pdf, id: 8, fileName: "b.zip" });
+    expect(store.visibleDownloads.value.map((d) => d.id)).toEqual([8, 1, 7]);
+    backend.emit("download", { ...pdf, state: "completed" });
+    expect(store.state.downloads.find((d) => d.id === 1)?.state).toBe("completed");
+    store.dismissDownload(8);
+    expect(store.visibleDownloads.value.map((d) => d.id)).toEqual([1, 7]);
+  });
+
+  it("opens files and folders through the backend", async () => {
+    await store.openDownload(3);
+    await store.showDownloadInFolder(3);
+    expect(backend.callsTo("open_download")).toEqual([{ id: 3 }]);
+    expect(backend.callsTo("show_download_in_folder")).toEqual([{ id: 3 }]);
+    backend.failures.open_download = { code: "download_unsafe", message: "" };
+    await store.openDownload(3);
+    expect(store.state.notice?.text).toContain("ejecutar programas");
+  });
+
+  it("clears finished downloads", async () => {
+    backend.downloads = [{ ...pdf }, { ...pdf, id: 2, state: "failed" }];
+    store.state.downloads = structuredClone(backend.downloads);
+    store.dismissDownload(1);
+    await store.clearDownloads();
+    expect(store.state.downloads.map((d) => d.id)).toEqual([1]);
+    expect(store.state.dismissedDownloads).toEqual([]);
+  });
+});

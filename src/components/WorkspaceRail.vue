@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
+import { badgeText } from "../lib/unread";
 import type { Workspace } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
 import BrandMark from "./BrandMark.vue";
@@ -75,6 +76,13 @@ onBeforeUnmount(() => {
             : 'bg-navy-700 text-white group-hover:bg-navy-600'
         "
       />
+      <span
+        v-if="store.unreadOfWorkspace(ws.id) > 0"
+        class="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-clay px-1 text-center text-[10px] font-bold leading-[18px] text-white ring-2 ring-navy-900"
+        :title="`${store.unreadOfWorkspace(ws.id)} sin leer`"
+      >
+        {{ badgeText(store.unreadOfWorkspace(ws.id)) }}
+      </span>
     </button>
     <button
       class="flex size-11 items-center justify-center rounded-xl text-navy-300 ring-[1.5px] ring-navy-600 ring-inset hover:text-sea hover:ring-sea"
