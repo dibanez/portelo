@@ -16,6 +16,7 @@ const APP_COMMANDS: &[&str] = &[
     "retry_service",
     "unload_service",
     "open_service_in_browser",
+    "fetch_service_icon",
 ];
 
 fn main() {

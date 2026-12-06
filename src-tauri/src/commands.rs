@@ -13,6 +13,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::{
     config::{new_id, AppConfig, ConfigStore, Service, Workspace},
     error::{AppError, AppResult},
+    icons,
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
 };
@@ -53,6 +54,8 @@ fn sanitize_catalog_id(id: Option<String>) -> Option<String> {
 pub struct AppState {
     config: AppConfig,
     views: HashMap<String, ViewStatus>,
+    /// Cached service icons as data URLs, by service id.
+    icons: HashMap<String, String>,
     /// `reason|backup_path` when the stored config could not be used.
     load_warning: Option<String>,
 }
@@ -64,9 +67,15 @@ pub fn get_state<R: Runtime>(
     views: State<'_, ViewManager>,
 ) -> AppResult<AppState> {
     ensure_main(&webview)?;
+    let config = store.snapshot();
+    let icons = icons::load_all(
+        store.data_dir(),
+        config.services.iter().map(|s| s.id.as_str()),
+    );
     Ok(AppState {
-        config: store.snapshot(),
+        config,
         views: views.statuses(),
+        icons,
         load_warning: store.take_load_warning(),
     })
 }
@@ -136,6 +145,7 @@ pub async fn delete_workspace<R: Runtime>(
     for service_id in &removed {
         views.unload(&app, service_id)?;
         store.delete_profile(service_id)?;
+        icons::remove(store.data_dir(), service_id);
     }
     if !removed.is_empty() {
         config = store.snapshot();
@@ -269,6 +279,7 @@ pub async fn delete_service<R: Runtime>(
         Ok(())
     })?;
     store.delete_profile(&id)?;
+    icons::remove(store.data_dir(), &id);
     Ok(config)
 }
 
@@ -375,4 +386,29 @@ pub fn open_service_in_browser<R: Runtime>(
     app.opener()
         .open_url(url.as_str(), None::<&str>)
         .map_err(|e| AppError::OpenExternal(e.to_string()))
+}
+
+/// Downloads and caches the icon a service's web page declares. `page`
+/// overrides the page to inspect (catalog entries whose app URL hides the
+/// icon behind a login). Returns the icon as a data URL, or `None`.
+#[tauri::command]
+pub async fn fetch_service_icon<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    page: Option<String>,
+) -> AppResult<Option<String>> {
+    ensure_main(&webview)?;
+    let service_url = store.snapshot().service(&id)?.url.clone();
+    let page = normalize_service_url(page.as_deref().unwrap_or(&service_url))?;
+    let Some((bytes, format)) = icons::discover(&page).await else {
+        return Ok(None);
+    };
+    // The service may have been deleted while downloading.
+    if store.snapshot().service(&id).is_err() {
+        return Ok(None);
+    }
+    icons::save(store.data_dir(), &id, &bytes, format)
+        .map(Some)
+        .map_err(|e| AppError::Storage(format!("cannot store icon: {e}")))
 }

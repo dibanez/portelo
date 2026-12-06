@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-service-icon"
+description = "Enables the fetch_service_icon command without any pre-configured scope."
+commands.allow = ["fetch_service_icon"]
+
+[[permission]]
+identifier = "deny-fetch-service-icon"
+description = "Denies the fetch_service_icon command without any pre-configured scope."
+commands.deny = ["fetch_service_icon"]

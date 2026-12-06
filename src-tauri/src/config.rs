@@ -263,6 +263,10 @@ impl ConfigStore {
             .take()
     }
 
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     pub fn profile_dir(&self, service_id: &str) -> PathBuf {
         self.data_dir.join(PROFILES_DIR).join(service_id)
     }

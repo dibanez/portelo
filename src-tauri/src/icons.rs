@@ -1,0 +1,435 @@
+//! Service icons: discovery from the service's own web page, validation and
+//! an on-disk cache (`<data dir>/icons/<service id>.<ext>`).
+//!
+//! Catalog services ship their logo with the UI; this module covers the rest
+//! (self-hosted panels, "other" services, catalog brands without a bundled
+//! logo). Icons are handed to the UI as `data:` URLs, so the UI never loads
+//! remote resources itself.
+
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use url::Url;
+
+const ICONS_DIR: &str = "icons";
+const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
+const MAX_ICON_BYTES: usize = 512 * 1024;
+const MAX_CANDIDATES: usize = 5;
+/// Some sites only serve their real page (and icons) to browsers.
+const USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
+/// Image formats accepted as icons, detected from the bytes (never trusting
+/// the server's content type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconFormat {
+    Png,
+    Ico,
+    Svg,
+    Jpeg,
+    Gif,
+    Webp,
+}
+
+impl IconFormat {
+    pub fn sniff(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Some(Self::Png)
+        } else if bytes.starts_with(&[0, 0, 1, 0]) {
+            Some(Self::Ico)
+        } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            Some(Self::Jpeg)
+        } else if bytes.starts_with(b"GIF8") {
+            Some(Self::Gif)
+        } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            Some(Self::Webp)
+        } else {
+            let head =
+                String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_ascii_lowercase();
+            head.contains("<svg").then_some(Self::Svg)
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Ico => "ico",
+            Self::Svg => "svg",
+            Self::Jpeg => "jpg",
+            Self::Gif => "gif",
+            Self::Webp => "webp",
+        }
+    }
+
+    fn mime(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Ico => "image/x-icon",
+            Self::Svg => "image/svg+xml",
+            Self::Jpeg => "image/jpeg",
+            Self::Gif => "image/gif",
+            Self::Webp => "image/webp",
+        }
+    }
+
+    fn from_extension(ext: &str) -> Option<Self> {
+        [
+            Self::Png,
+            Self::Ico,
+            Self::Svg,
+            Self::Jpeg,
+            Self::Gif,
+            Self::Webp,
+        ]
+        .into_iter()
+        .find(|f| f.extension() == ext)
+    }
+}
+
+/// An icon declared by a page, with a score (roughly its pixel size).
+#[derive(Debug, PartialEq)]
+pub struct IconCandidate {
+    pub url: Url,
+    pub score: u32,
+}
+
+/// Extracts icon links from an HTML document, best first. `mask-icon`
+/// (monochrome Safari pinned-tab icons) is ignored.
+pub fn icon_candidates(html: &str, base: &Url) -> Vec<IconCandidate> {
+    let lower = html.to_ascii_lowercase();
+    let mut candidates = Vec::new();
+    let mut from = 0;
+    while let Some(start) = lower[from..].find("<link").map(|i| i + from) {
+        let end = lower[start..].find('>').map_or(lower.len(), |i| i + start);
+        from = end;
+        // Attribute values keep their original case (URLs are case sensitive).
+        let attrs = parse_attributes(&html[start + 5..end]);
+        let rel = attrs
+            .get("rel")
+            .map(|r| r.to_ascii_lowercase())
+            .unwrap_or_default();
+        let rels: Vec<&str> = rel.split_ascii_whitespace().collect();
+        let is_touch = rels.iter().any(|r| r.starts_with("apple-touch-icon"));
+        if !(is_touch || rels.contains(&"icon")) {
+            continue;
+        }
+        let Some(url) = attrs.get("href").and_then(|h| base.join(h.trim()).ok()) else {
+            continue;
+        };
+        if !matches!(url.scheme(), "http" | "https") {
+            continue;
+        }
+        let is_svg = attrs.get("type").is_some_and(|t| t.contains("svg"))
+            || url.path().to_ascii_lowercase().ends_with(".svg");
+        let declared = attrs.get("sizes").map(|s| largest_size(s)).unwrap_or(0);
+        let score = if is_svg {
+            512
+        } else if declared > 0 {
+            declared
+        } else if is_touch {
+            180
+        } else {
+            16
+        };
+        candidates.push(IconCandidate { url, score });
+    }
+    // Stable sort: ties keep document order.
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.score));
+    candidates.dedup_by(|a, b| a.url == b.url);
+    candidates
+}
+
+/// Largest dimension in a `sizes` attribute ("16x16 32x32", "any").
+fn largest_size(sizes: &str) -> u32 {
+    sizes
+        .split_ascii_whitespace()
+        .filter_map(|s| {
+            if s.eq_ignore_ascii_case("any") {
+                return Some(512);
+            }
+            let lower = s.to_ascii_lowercase();
+            let (width, _) = lower.split_once('x')?;
+            width.parse().ok()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Minimal HTML attribute parser for the inside of a start tag.
+fn parse_attributes(tag: &str) -> HashMap<String, String> {
+    let mut attrs = HashMap::new();
+    let chars: Vec<char> = tag.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        while i < chars.len() && (chars[i].is_whitespace() || chars[i] == '/') {
+            i += 1;
+        }
+        let name_start = i;
+        while i < chars.len() && !chars[i].is_whitespace() && !matches!(chars[i], '=' | '/') {
+            i += 1;
+        }
+        let name: String = chars[name_start..i]
+            .iter()
+            .collect::<String>()
+            .to_ascii_lowercase();
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        let mut value = String::new();
+        if i < chars.len() && chars[i] == '=' {
+            i += 1;
+            while i < chars.len() && chars[i].is_whitespace() {
+                i += 1;
+            }
+            if i < chars.len() && matches!(chars[i], '"' | '\'') {
+                let quote = chars[i];
+                i += 1;
+                let start = i;
+                while i < chars.len() && chars[i] != quote {
+                    i += 1;
+                }
+                value = chars[start..i].iter().collect();
+                i += 1;
+            } else {
+                let start = i;
+                while i < chars.len() && !chars[i].is_whitespace() {
+                    i += 1;
+                }
+                value = chars[start..i].iter().collect();
+            }
+        }
+        if !name.is_empty() {
+            attrs.entry(name).or_insert(value);
+        }
+    }
+    attrs
+}
+
+/// Downloads the best icon of a web page: declared icons first, then
+/// `/favicon.ico`. Returns `None` when nothing usable is found.
+pub async fn discover(page: &Url) -> Option<(Vec<u8>, IconFormat)> {
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .build()
+        .ok()?;
+
+    let mut candidates = Vec::new();
+    let mut final_url = page.clone();
+    match client
+        .get(page.clone())
+        .header("Accept", "text/html,*/*")
+        .send()
+        .await
+    {
+        Ok(response) => {
+            final_url = response.url().clone();
+            if let Some(body) = read_limited(response, MAX_HTML_BYTES).await {
+                candidates = icon_candidates(&String::from_utf8_lossy(&body), &final_url);
+            }
+        }
+        Err(e) => log::info!("icon discovery: cannot load page: {e}"),
+    }
+    let mut urls: Vec<Url> = candidates
+        .into_iter()
+        .map(|c| c.url)
+        .take(MAX_CANDIDATES)
+        .collect();
+    for base in [&final_url, page] {
+        if let Ok(fallback) = base.join("/favicon.ico") {
+            if !urls.contains(&fallback) {
+                urls.push(fallback);
+            }
+        }
+    }
+
+    for url in urls {
+        let Ok(response) = client
+            .get(url.clone())
+            .header("Accept", "image/*,*/*")
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !response.status().is_success() {
+            continue;
+        }
+        if let Some(bytes) = read_limited(response, MAX_ICON_BYTES).await {
+            if let Some(format) = IconFormat::sniff(&bytes) {
+                return Some((bytes, format));
+            }
+        }
+    }
+    None
+}
+
+/// Reads a response body, giving up if it is larger than `limit`.
+async fn read_limited(mut response: reqwest::Response, limit: usize) -> Option<Vec<u8>> {
+    if response
+        .content_length()
+        .is_some_and(|len| len as usize > limit)
+    {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        body.extend_from_slice(&chunk);
+        if body.len() > limit {
+            return None;
+        }
+    }
+    Some(body)
+}
+
+fn icons_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join(ICONS_DIR)
+}
+
+/// Stores a service icon, replacing any previous one, and returns its data URL.
+pub fn save(
+    data_dir: &Path,
+    service_id: &str,
+    bytes: &[u8],
+    format: IconFormat,
+) -> std::io::Result<String> {
+    let dir = icons_dir(data_dir);
+    fs::create_dir_all(&dir)?;
+    remove(data_dir, service_id);
+    fs::write(
+        dir.join(format!("{service_id}.{}", format.extension())),
+        bytes,
+    )?;
+    Ok(data_url(bytes, format))
+}
+
+pub fn remove(data_dir: &Path, service_id: &str) {
+    let Ok(entries) = fs::read_dir(icons_dir(data_dir)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.file_stem().is_some_and(|stem| stem == service_id) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+pub fn exists(data_dir: &Path, service_id: &str) -> bool {
+    load(data_dir, service_id).is_some()
+}
+
+fn load(data_dir: &Path, service_id: &str) -> Option<String> {
+    let entries = fs::read_dir(icons_dir(data_dir)).ok()?;
+    entries.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path.file_stem()? != service_id {
+            return None;
+        }
+        let format = IconFormat::from_extension(path.extension()?.to_str()?)?;
+        let bytes = fs::read(&path).ok()?;
+        (IconFormat::sniff(&bytes) == Some(format)).then(|| data_url(&bytes, format))
+    })
+}
+
+/// Data URLs of the stored icons of the given services.
+pub fn load_all<'a>(
+    data_dir: &Path,
+    service_ids: impl Iterator<Item = &'a str>,
+) -> HashMap<String, String> {
+    service_ids
+        .filter_map(|id| load(data_dir, id).map(|icon| (id.to_string(), icon)))
+        .collect()
+}
+
+fn data_url(bytes: &[u8], format: IconFormat) -> String {
+    format!("data:{};base64,{}", format.mime(), STANDARD.encode(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base() -> Url {
+        Url::parse("https://grafana.example.com/login").unwrap()
+    }
+
+    #[test]
+    fn finds_and_ranks_icons() {
+        let html = r##"
+            <html><head>
+            <LINK rel="icon" type="image/png" href="/public/fav32.png">
+            <link rel='apple-touch-icon' sizes="180x180" href="https://cdn.example.com/Touch.png" />
+            <link rel="mask-icon" href="/mask.svg" color="#F05A28">
+            <link rel="shortcut icon" sizes="16x16 48x48" href="img/favicon-48.png">
+            <link rel="stylesheet" href="/app.css">
+            <link
+              rel="icon"
+              href="data:image/png;base64,AAAA">
+            </head></html>"##;
+        let urls: Vec<(String, u32)> = icon_candidates(html, &base())
+            .into_iter()
+            .map(|c| (c.url.to_string(), c.score))
+            .collect();
+        assert_eq!(
+            urls,
+            [
+                ("https://cdn.example.com/Touch.png".to_string(), 180),
+                (
+                    "https://grafana.example.com/img/favicon-48.png".to_string(),
+                    48
+                ),
+                (
+                    "https://grafana.example.com/public/fav32.png".to_string(),
+                    16
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn prefers_svg_and_handles_unquoted_attributes() {
+        let html =
+            r#"<link rel=icon href=/icon.svg><link rel="apple-touch-icon" href="/apple.png">"#;
+        let first = icon_candidates(html, &base()).remove(0);
+        assert_eq!(first.url.as_str(), "https://grafana.example.com/icon.svg");
+    }
+
+    #[test]
+    fn sniffs_formats() {
+        assert_eq!(
+            IconFormat::sniff(b"\x89PNG\r\n\x1a\nrest"),
+            Some(IconFormat::Png)
+        );
+        assert_eq!(IconFormat::sniff(&[0, 0, 1, 0, 1]), Some(IconFormat::Ico));
+        assert_eq!(
+            IconFormat::sniff(br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>"#),
+            Some(IconFormat::Svg)
+        );
+        assert_eq!(IconFormat::sniff(b"<!doctype html><html>"), None);
+    }
+
+    #[test]
+    fn stores_and_replaces_icons() {
+        let dir = std::env::temp_dir().join(format!("portelo-icons-{}", uuid::Uuid::new_v4()));
+        let png = b"\x89PNG\r\n\x1a\nfake";
+        save(&dir, "svc", png, IconFormat::Png).unwrap();
+        assert!(exists(&dir, "svc"));
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#;
+        let url = save(&dir, "svc", svg, IconFormat::Svg).unwrap();
+        assert!(url.starts_with("data:image/svg+xml;base64,"));
+        let all = load_all(&dir, ["svc", "missing"].into_iter());
+        assert_eq!(all.len(), 1);
+        assert_eq!(all["svc"], url);
+        assert_eq!(fs::read_dir(icons_dir(&dir)).unwrap().count(), 1);
+        remove(&dir, "svc");
+        assert!(!exists(&dir, "svc"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -23,6 +23,7 @@
     "allow-reload-service",
     "allow-retry-service",
     "allow-unload-service",
-    "allow-open-service-in-browser"
+    "allow-open-service-in-browser",
+    "allow-fetch-service-icon"
   ]
 }

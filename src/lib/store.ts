@@ -1,5 +1,6 @@
 import { computed, reactive } from "vue";
-import { api, onServiceStatus, onServiceTitle } from "./api";
+import { api, onServiceIcon, onServiceStatus, onServiceTitle } from "./api";
+import { catalogEntry } from "./catalog";
 import { configWarningMessage, errorMessage } from "./messages";
 import type { AppConfig, Bounds, Service, ServiceInput, ViewStatus } from "./types";
 
@@ -13,6 +14,8 @@ const state = reactive({
   config: null as AppConfig | null,
   views: {} as Record<string, ViewStatus>,
   titles: {} as Record<string, string>,
+  /** Downloaded icons (data URLs) of services without a bundled logo. */
+  icons: {} as Record<string, string>,
   notice: null as Notice | null,
   /** Content area in logical pixels; null until it has been measured. */
   bounds: null as Bounds | null,
@@ -61,6 +64,23 @@ async function attempt<T>(action: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
+/** Services whose icon must come from their site (no bundled logo). */
+function needsDownloadedIcon(service: Service): boolean {
+  return !catalogEntry(service.catalogId)?.icon;
+}
+
+/** Downloads a service icon in the background; failures keep the initials. */
+async function fetchIcon(service: Service) {
+  if (!needsDownloadedIcon(service)) return;
+  try {
+    const page = catalogEntry(service.catalogId)?.iconPage ?? null;
+    const icon = await api.fetchServiceIcon(service.id, page);
+    if (icon) state.icons[service.id] = icon;
+  } catch {
+    // Unreachable site or no icon: the avatar falls back to initials.
+  }
+}
+
 async function showService(id: string | null) {
   if (id && !state.views[id]) state.opening = id;
   try {
@@ -90,10 +110,14 @@ export const store = {
     await onServiceTitle(({ serviceId, title }) => {
       state.titles[serviceId] = title;
     });
+    await onServiceIcon(({ serviceId, icon }) => {
+      state.icons[serviceId] = icon;
+    });
     try {
       const initial = await api.getState();
       state.config = initial.config;
       state.views = initial.views;
+      state.icons = initial.icons;
       if (initial.loadWarning) {
         state.notice = { kind: "info", text: configWarningMessage(initial.loadWarning) };
       }
@@ -101,6 +125,12 @@ export const store = {
       fail(error);
     }
     state.ready = true;
+    // Fill in missing icons one by one, without blocking startup.
+    void (async () => {
+      for (const service of state.config?.services ?? []) {
+        if (!state.icons[service.id]) await fetchIcon(service);
+      }
+    })();
   },
 
   /** Called once the content area has been measured: opens only the selected service. */
@@ -156,10 +186,14 @@ export const store = {
   async addService(input: ServiceInput) {
     const service = await api.addService(input);
     await showService(service.id);
+    void fetchIcon(service);
   },
 
   async updateService(id: string, input: ServiceInput) {
+    const previousUrl = state.config?.services.find((s) => s.id === id)?.url;
     state.config = await api.updateService(id, input);
+    const updated = state.config.services.find((s) => s.id === id);
+    if (updated && updated.url !== previousUrl) void fetchIcon(updated);
     // A service moved away from the visible workspace must not stay on screen.
     if (!workspaceServices.value.some((s) => s.id === id) || activeServiceId.value === null) {
       await showService(activeServiceId.value);
@@ -186,6 +220,7 @@ export const store = {
     const wasActive = activeServiceId.value === id;
     state.config = await api.deleteService(id);
     delete state.titles[id];
+    delete state.icons[id];
     if (wasActive) await showService(null);
   },
 

@@ -29,6 +29,7 @@ export const api = {
   retryService: (id: string, bounds: Bounds) => invoke<void>("retry_service", { id, bounds }),
   unloadService: (id: string) => invoke<void>("unload_service", { id }),
   openServiceInBrowser: (id: string) => invoke<void>("open_service_in_browser", { id }),
+  fetchServiceIcon: (id: string, page: string | null) => invoke<string | null>("fetch_service_icon", { id, page }),
 };
 
 export interface StatusEvent {
@@ -43,6 +44,15 @@ export interface TitleEvent {
 
 export function onServiceStatus(handler: (event: StatusEvent) => void): Promise<UnlistenFn> {
   return listen<StatusEvent>("service-status", (e) => handler(e.payload));
+}
+
+export interface IconEvent {
+  serviceId: string;
+  icon: string;
+}
+
+export function onServiceIcon(handler: (event: IconEvent) => void): Promise<UnlistenFn> {
+  return listen<IconEvent>("service-icon", (e) => handler(e.payload));
 }
 
 export function onServiceTitle(handler: (event: TitleEvent) => void): Promise<UnlistenFn> {

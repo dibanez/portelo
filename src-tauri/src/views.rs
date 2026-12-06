@@ -36,6 +36,7 @@ const SERVICE_LABEL_PREFIX: &str = "service-";
 const POPUP_LABEL_PREFIX: &str = "popup-";
 pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
+pub const ICON_EVENT: &str = "service-icon";
 
 /// Content area rectangle in logical pixels, relative to the window.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -529,6 +530,8 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
             true
         });
 
+        capture_favicon(&view, &app, &service_id);
+
         // Let services show their own desktop notifications. Other permission
         // requests (camera, microphone, location) keep WebKit's default: deny.
         view.connect_permission_request(|_view, request| {
@@ -542,6 +545,48 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
     if let Err(e) = result {
         log::warn!("cannot attach webview handlers: {e}");
     }
+}
+
+/// Saves the favicon WebKit loads for a service, when no icon is cached yet.
+/// It covers sites that only serve their page to real browsers.
+#[cfg(target_os = "linux")]
+fn capture_favicon<R: Runtime>(view: &webkit2gtk::WebView, app: &AppHandle<R>, service_id: &str) {
+    use webkit2gtk::{WebContextExt, WebViewExt};
+
+    let store = app.state::<ConfigStore>();
+    if let Some(context) = view.context() {
+        if context.favicon_database_directory().is_none() {
+            let dir = store.profile_dir(service_id).join("favicons");
+            context.set_favicon_database_directory(dir.to_str());
+        }
+    }
+    let (app, service_id) = (app.clone(), service_id.to_string());
+    view.connect_favicon_notify(move |view| {
+        let store = app.state::<ConfigStore>();
+        if crate::icons::exists(store.data_dir(), &service_id) {
+            return;
+        }
+        let Some(png) = view.favicon().and_then(|surface| {
+            let image = cairo::ImageSurface::try_from(surface).ok()?;
+            let mut png = Vec::new();
+            image.write_to_png(&mut png).ok()?;
+            Some(png)
+        }) else {
+            return;
+        };
+        match crate::icons::save(
+            store.data_dir(),
+            &service_id,
+            &png,
+            crate::icons::IconFormat::Png,
+        ) {
+            Ok(icon) => {
+                let payload = serde_json::json!({ "serviceId": service_id, "icon": icon });
+                let _ = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), ICON_EVENT, payload);
+            }
+            Err(e) => log::warn!("cannot store favicon: {e}"),
+        }
+    });
 }
 
 #[cfg(not(target_os = "linux"))]

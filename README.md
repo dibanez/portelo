@@ -8,6 +8,7 @@ Está hecho con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript +
 
 - **Espacios de trabajo**: crear, seleccionar, editar y eliminar. Para editar o eliminar, haz clic derecho sobre el espacio en la barra izquierda (o clic en su nombre). Si el espacio tiene servicios, al eliminarlo puedes moverlos a otro espacio (conservan la sesión) o eliminarlos también (se borran sus perfiles). Siempre queda al menos un espacio.
 - **Catálogo de servicios**: al añadir un servicio se elige de una lista con buscador (Telegram, WhatsApp, Slack, Teams, Gmail, Notion, GitHub, ChatGPT…), sin escribir la URL. Jira y Confluence solo piden el nombre del sitio de Atlassian, y los autoalojados (Grafana, Dokploy, Portainer, Nextcloud…) piden la dirección de tu instalación. Lo que no está en la lista se añade con *Otro servicio* y su URL. El catálogo es una lista local (`src/lib/catalog.ts`); no se descarga nada. Si el espacio ya tiene un «Slack», el nombre sugerido es «Slack 2», para la segunda cuenta.
+- **Iconos reales**: los servicios del catálogo muestran su logotipo, incluido con la app (de [Simple Icons](https://simpleicons.org), licencia CC0; las marcas pertenecen a sus dueños). Slack, Teams, Outlook, ChatGPT, LinkedIn y Dokploy, que no están en Simple Icons, y los servicios añadidos con su URL usan el icono que declara su propia web. Rust lo descarga al añadir el servicio (`apple-touch-icon`, `<link rel=icon>` o `/favicon.ico`; como máximo 512 KB, con el formato comprobado por contenido) y lo guarda en `icons/`. En Linux, si la web no deja descargarlo, se captura el favicon que carga WebKit al abrir el servicio. Sin icono se muestran las iniciales. La interfaz recibe los iconos como `data:` URL y nunca carga recursos remotos.
 - **Servicios** (`http://` y `https://`): editar, mover de espacio, reordenar (arrastrando o con *Subir/Bajar*) y eliminar con confirmación.
 - **Varias cuentas**: cada servicio tiene un identificador estable (UUID) y su propio perfil persistente de navegación (cookies, localStorage, IndexedDB, caché). La misma URL puede añadirse varias veces. Renombrar, mover o reiniciar no cambian el perfil.
 - **Carga bajo demanda**: al arrancar solo se crea la vista del servicio seleccionado. Las demás se crean la primera vez que se abren y se conservan ocultas al cambiar de servicio. *Descargar vista* destruye la webview para liberar memoria y conserva la sesión en disco.
@@ -66,6 +67,7 @@ cd src-tauri && cargo clippy --all-targets        # sin avisos
 | --- | --- |
 | `~/.local/share/app.portelo.desktop/config.json` | Configuración versionada (`"version": 1`): espacios, servicios, orden y selección |
 | `~/.local/share/app.portelo.desktop/profiles/<id>/` | Perfil de navegación de cada servicio |
+| `~/.local/share/app.portelo.desktop/icons/` | Iconos descargados de los servicios sin logotipo incluido |
 | `~/.local/share/app.portelo.desktop/ui/` | Almacenamiento web de la propia interfaz |
 | `~/.local/share/app.portelo.desktop/logs/` | Registro de la aplicación |
 
@@ -89,6 +91,7 @@ src-tauri/src/
   validation.rs          Normalización y validación de URLs y nombres
   views.rs               Ciclo de vida de las webviews de servicio
   navigation.rs          Políticas de navegación y de ventanas nuevas
+  icons.rs               Descubrimiento, validación y caché de iconos
   linux_layout.rs        Colocación de las webviews en GTK (ver más abajo)
 src-tauri/capabilities/  Permisos de Tauri (solo la interfaz local)
 tests/manual/            Página y servidor para la prueba de aislamiento

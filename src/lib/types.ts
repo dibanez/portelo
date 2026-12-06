@@ -27,6 +27,7 @@ export type ViewStatus =
 export interface AppState {
   config: AppConfig;
   views: Record<string, ViewStatus>;
+  icons: Record<string, string>;
   loadWarning: string | null;
 }
 

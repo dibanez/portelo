@@ -1,6 +1,7 @@
 mod commands;
 mod config;
 mod error;
+mod icons;
 #[cfg(target_os = "linux")]
 mod linux_layout;
 mod navigation;
@@ -79,6 +80,7 @@ pub fn run() {
             commands::retry_service,
             commands::unload_service,
             commands::open_service_in_browser,
+            commands::fetch_service_icon,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Portelo");
