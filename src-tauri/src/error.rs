@@ -46,7 +46,7 @@ pub enum AppError {
     DownloadNotFound(u64),
     #[error("the downloaded file is no longer available: {0}")]
     DownloadMissing(String),
-    #[error("this file type can run programs; open it from its folder")]
+    #[error("this file type is not opened directly; open it from its folder")]
     DownloadUnsafe,
     #[error("find in page is not available on this platform")]
     #[cfg_attr(target_os = "linux", allow(dead_code))]

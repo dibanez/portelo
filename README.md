@@ -37,7 +37,7 @@ It is built with **Rust + Tauri 2** (window and webviews) and **Vue 3 + TypeScri
   | `Ctrl+F` | Find in page (`Enter` / `Shift+Enter` move between matches, `Esc` closes) |
   | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset; the level is saved per service |
 
-- **Downloads.** Files are saved to your downloads folder (never overwriting an existing file) and announced in a bar above the content, with *Open* and *Show in folder*. Files that can run programs (`.exe`, `.sh`, `.AppImage`, `.deb`…) are only offered in their folder.
+- **Downloads.** Files are saved to your downloads folder (never overwriting an existing file) and announced in a bar above the content, with *Open* and *Show in folder*. *Open* is only offered for documents, images, audio, video and archives; any other file (programs, scripts, macro-enabled documents, HTML…) is only shown in its folder.
 
 Not in scope yet: sync between devices, a public integrations catalog and unified notifications.
 
@@ -158,7 +158,7 @@ Each service uses `WebviewBuilder::data_directory(profiles/<uuid>)`. On Linux, w
 - **New windows** (`target=_blank`, `window.open`):
   - Sign-in popups (`about:blank`, commonly used for OAuth, and known identity providers such as `accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com` or `github.com`) open in a Portelo window related to its opener: they share the profile and keep `window.opener`. These windows have no IPC access, only navigate to `http(s)`, and are closed when the service is unloaded or deleted. Their title always shows the current domain, so a page cannot pose as a Portelo or identity-provider dialog. Popups are not restricted to a fixed domain list because corporate SSO (Okta, Keycloak, ADFS…) uses custom domains and chained redirects.
   - Any other `http(s)` link opens in the system browser. Other schemes are denied.
-- **Downloads** are accepted only as plain files directly inside the downloads folder. The interface refers to them by an ID, never by path, and *Open* refuses file types that run code.
+- **Downloads** are accepted only as plain files directly inside the downloads folder. The interface refers to them by an ID, never by path, and *Open* only accepts an allowlist of inert file types (`src-tauri/src/downloads.rs`).
 - **Web permissions:** notifications are granted (WebKitGTK shows them as desktop notifications). Camera, microphone, geolocation and screen sharing are denied, which is the WebKitGTK default.
 
 ### Load failure detection

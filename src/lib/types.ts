@@ -60,7 +60,7 @@ export interface Download {
   serviceId: string;
   fileName: string;
   state: "inProgress" | "completed" | "failed";
-  /** The file runs code when opened: only its folder is offered. */
+  /** Not a known inert file type: only its folder is offered. */
   risky: boolean;
 }
 

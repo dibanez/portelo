@@ -287,9 +287,9 @@ test("saves downloads to the downloads folder", async () => {
   await waitUntil(async () => !(await session.text()).includes("e2e-report.txt"), "download dismissed");
 });
 
-test("offers only the folder of files that can run programs", async () => {
+test("offers only the folder of files that are not known to be inert", async () => {
   await addService("Programa", `${pageBase}/download.html?file=e2e-tool.sh`);
-  await session.waitForText("Descargado · puede ejecutar programas", 20000);
+  await session.waitForText("Descargado · ábrelo desde su carpeta", 20000);
   assert.ok(existsSync(join(downloadsDir, "e2e-tool.sh")));
   const row = await session.waitFor("//li[@data-download][contains(., 'e2e-tool.sh')]", { using: "xpath" });
   assert.ok(!(await row.text()).includes("Abrir"));

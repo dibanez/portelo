@@ -37,7 +37,7 @@ Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript +
   | `Ctrl+F` | Buscar en la página (`Intro` / `Mayús+Intro` recorren las coincidencias, `Esc` cierra) |
   | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Acercar / alejar / restablecer el zoom; se guarda por servicio |
 
-- **Descargas.** Los archivos se guardan en tu carpeta de descargas (sin sobrescribir nunca uno existente) y se avisan en una barra sobre el contenido, con *Abrir* y *Mostrar en la carpeta*. Los archivos que pueden ejecutar programas (`.exe`, `.sh`, `.AppImage`, `.deb`…) solo se ofrecen en su carpeta.
+- **Descargas.** Los archivos se guardan en tu carpeta de descargas (sin sobrescribir nunca uno existente) y se avisan en una barra sobre el contenido, con *Abrir* y *Mostrar en la carpeta*. *Abrir* solo se ofrece para documentos, imágenes, audio, vídeo y archivos comprimidos; cualquier otro archivo (programas, scripts, documentos con macros, HTML…) solo se muestra en su carpeta.
 
 Fuera de alcance por ahora: sincronización entre dispositivos, catálogo público de integraciones y notificaciones unificadas.
 
@@ -158,7 +158,7 @@ Cada servicio usa `WebviewBuilder::data_directory(profiles/<uuid>)`. En Linux, w
 - **Ventanas nuevas** (`target=_blank`, `window.open`):
   - Los popups de inicio de sesión (`about:blank`, habitual en OAuth, y proveedores de identidad conocidos como `accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com` o `github.com`) se abren en una ventana de Portelo relacionada con la que los abre: comparten perfil y conservan `window.opener`. Estas ventanas no tienen acceso IPC, solo navegan a `http(s)` y se cierran al descargar o eliminar el servicio. Su título muestra siempre el dominio actual, para que una página no pueda hacerse pasar por un diálogo de Portelo o del proveedor. No se limitan a una lista fija de dominios porque los SSO corporativos (Okta, Keycloak, ADFS…) usan dominios propios y redirecciones encadenadas.
   - Cualquier otro enlace `http(s)` se abre en el navegador del sistema. Los demás esquemas se deniegan.
-- **Descargas:** solo se aceptan como archivos normales directamente dentro de la carpeta de descargas. La interfaz se refiere a ellas por un identificador, nunca por su ruta, y *Abrir* rechaza los tipos de archivo que ejecutan código.
+- **Descargas:** solo se aceptan como archivos normales directamente dentro de la carpeta de descargas. La interfaz se refiere a ellas por un identificador, nunca por su ruta, y *Abrir* solo acepta una lista cerrada de tipos de archivo inofensivos (`src-tauri/src/downloads.rs`).
 - **Permisos web:** las notificaciones se conceden (WebKitGTK las muestra como notificaciones de escritorio). Cámara, micrófono, ubicación y compartir pantalla se deniegan, que es lo que hace WebKitGTK por defecto.
 
 ### Detección de fallos de carga

@@ -22,12 +22,20 @@ pub const DOWNLOAD_EVENT: &str = "download";
 /// Recent downloads kept in memory; older ones are forgotten.
 const MAX_DOWNLOADS: usize = 50;
 
-/// File types that would run code when opened. They can still be shown in
-/// their folder, so the user decides deliberately.
-const RISKY_EXTENSIONS: &[&str] = &[
-    "app", "appimage", "apk", "bat", "bin", "cmd", "com", "command", "cpl", "deb", "desktop",
-    "dmg", "exe", "hta", "jar", "js", "jse", "lnk", "msc", "msi", "msix", "pif", "pkg", "ps1",
-    "reg", "rpm", "run", "scr", "sh", "url", "vb", "vbe", "vbs", "ws", "wsf", "wsh",
+/// File types Portelo opens directly: documents, images, audio, video and
+/// archives that the default applications only display. Anything else
+/// (programs, scripts, macro-enabled documents, disk images, HTML, SVG,
+/// unknown types) is only shown in its folder, so the user decides
+/// deliberately. An allowlist, because no list of dangerous types is complete.
+const SAFE_EXTENSIONS: &[&str] = &[
+    // Documents
+    "pdf", "txt", "md", "csv", "tsv", "rtf", "odt", "ods", "odp", "docx", "xlsx", "pptx", "epub",
+    "ics", "vcf", // Images
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "tif", "tiff",
+    // Audio and video
+    "mp3", "wav", "ogg", "oga", "opus", "m4a", "flac", "mp4", "m4v", "webm", "mkv", "mov", "avi",
+    // Archives (opened in the archive manager, not extracted or run)
+    "zip", "gz", "tgz", "bz2", "xz", "7z", "tar",
 ];
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -49,7 +57,7 @@ pub struct Download {
     #[serde(skip)]
     pub path: PathBuf,
     pub state: DownloadState,
-    /// The file type runs code when opened; the UI only offers its folder.
+    /// Not a known inert file type: the UI only offers its folder.
     pub risky: bool,
 }
 
@@ -145,11 +153,19 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Whether a file must not be opened directly (see `SAFE_EXTENSIONS`).
 pub fn is_risky(path: &Path) -> bool {
-    path.extension()
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return true;
+    };
+    // Windows ignores trailing dots and spaces ("setup.exe." runs setup.exe).
+    if name.ends_with(['.', ' ']) {
+        return true;
+    }
+    !path
+        .extension()
         .and_then(|e| e.to_str())
-        .map(|e| RISKY_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(true)
+        .is_some_and(|e| SAFE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// A destination is accepted only as a plain, visible file directly inside
@@ -275,11 +291,27 @@ mod tests {
     }
 
     #[test]
-    fn flags_files_that_run_code() {
-        for risky in ["setup.exe", "run.SH", "x.desktop", "a.AppImage", "noext"] {
+    fn opens_only_known_inert_file_types() {
+        for risky in [
+            "setup.exe",
+            "run.SH",
+            "x.desktop",
+            "a.AppImage",
+            "noext",
+            "tool.py",
+            "help.chm",
+            "disk.iso",
+            "macro.docm",
+            "old.doc",
+            "page.html",
+            "image.svg",
+            "setup.exe.",
+            "a.pdf ",
+            ".pdf",
+        ] {
             assert!(is_risky(Path::new(risky)), "{risky}");
         }
-        for safe in ["a.pdf", "b.tar.gz", "c.png", "d.docx"] {
+        for safe in ["a.pdf", "b.tar.gz", "c.PNG", "d.docx", "e.mp4", "f.zip"] {
             assert!(!is_risky(Path::new(safe)), "{safe}");
         }
     }

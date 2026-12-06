@@ -617,13 +617,13 @@ describe("DownloadsBar", () => {
     expect(bar.find("section").exists()).toBe(false);
   });
 
-  it("only offers the folder for files that run programs, and reports failures", async () => {
+  it("only offers the folder for files that are not known to be inert, and reports failures", async () => {
     const bar = await open();
     backend.emit("download", { ...base, id: 2, fileName: "setup.exe", risky: true, state: "completed" });
     backend.emit("download", { ...base, id: 3, fileName: "roto.zip", state: "failed" });
     await flushPromises();
     const risky = bar.find('[data-download="2"]');
-    expect(risky.text()).toContain("puede ejecutar programas");
+    expect(risky.text()).toContain("ábrelo desde su carpeta");
     expect(risky.findAll("button").some((b) => b.text() === "Abrir")).toBe(false);
     expect(bar.find('[data-download="3"]').text()).toContain("La descarga ha fallado");
   });

@@ -358,7 +358,7 @@ describe("downloads", () => {
     expect(backend.callsTo("show_download_in_folder")).toEqual([{ id: 3 }]);
     backend.failures.open_download = { code: "download_unsafe", message: "" };
     await store.openDownload(3);
-    expect(store.state.notice?.text).toContain("ejecutar programas");
+    expect(store.state.notice?.text).toContain("desde su carpeta");
   });
 
   it("clears finished downloads", async () => {

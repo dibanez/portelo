@@ -18,7 +18,7 @@ function stateText(download: Download) {
     case "inProgress":
       return "Descargando…";
     case "completed":
-      return download.risky ? "Descargado · puede ejecutar programas" : "Descargado en Descargas";
+      return download.risky ? "Descargado · ábrelo desde su carpeta" : "Descargado en Descargas";
     case "failed":
       return "La descarga ha fallado";
   }
