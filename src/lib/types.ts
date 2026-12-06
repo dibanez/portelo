@@ -15,6 +15,8 @@ export interface Service {
   muted?: boolean;
   /** Stored answer to microphone and camera requests; absent means "ask". */
   mediaPermission?: MediaPermission;
+  /** Origin the stored answer applies to; absent means the service URL's own. */
+  mediaOrigin?: string;
 }
 
 export type MediaPermission = "ask" | "allow" | "deny";
@@ -80,7 +82,7 @@ export interface PermissionPrompt {
   id: number;
   serviceId: string;
   kind: "microphone" | "camera" | "microphoneAndCamera";
-  /** Host of the page that asks. */
+  /** Origin (https://host[:port]) of the page that asks. */
   origin: string;
 }
 

@@ -514,9 +514,9 @@ fn answers_microphone_and_camera_requests() {
     let meet = add(&h, "Meet");
     let other = add(&h, "Other");
     let requests = h.app.state::<MediaRequests>();
-    let first = requests.open(&meet, MediaKind::Camera, "meet.example.com");
-    let second = requests.open(&meet, MediaKind::Microphone, "meet.example.com");
-    let elsewhere = requests.open(&other, MediaKind::Microphone, "meet.example.com");
+    let first = requests.open(&meet, MediaKind::Camera, "https://meet.example.com");
+    let second = requests.open(&meet, MediaKind::Microphone, "https://meet.example.com");
+    let elsewhere = requests.open(&other, MediaKind::Microphone, "https://meet.example.com");
     let prompts = h.ok("get_state", json!({}))["permissionPrompts"].clone();
     assert_eq!(prompts.as_array().unwrap().len(), 3);
 
@@ -535,16 +535,28 @@ fn answers_microphone_and_camera_requests() {
         "permission_request_not_found"
     );
 
-    // A remembered answer is stored and closes the service's other requests.
-    let third = requests.open(&meet, MediaKind::Camera, "meet.example.com");
+    // A remembered answer is stored and closes the service's other requests
+    // from the same origin; another site in the same view is still asked.
+    let third = requests.open(&meet, MediaKind::Camera, "https://meet.example.com");
+    let foreign = requests.open(&meet, MediaKind::Camera, "https://evil.example");
     let config = h.ok(
         "answer_permission_request",
         json!({ "id": second.id, "allow": false, "remember": true }),
     );
     assert_eq!(config["services"][0]["mediaPermission"], "deny");
+    // The service's own site needs no stored origin.
+    assert_eq!(config["services"][0].get("mediaOrigin"), None);
     let open: Vec<u64> = requests.list().iter().map(|p| p.id).collect();
-    assert_eq!(open, vec![elsewhere.id]);
+    assert_eq!(open, vec![elsewhere.id, foreign.id]);
     assert!(!open.contains(&third.id));
+
+    // Remembering for another site stores that origin.
+    let config = h.ok(
+        "answer_permission_request",
+        json!({ "id": foreign.id, "allow": true, "remember": true }),
+    );
+    assert_eq!(config["services"][0]["mediaPermission"], "allow");
+    assert_eq!(config["services"][0]["mediaOrigin"], "https://evil.example");
 
     // Changing the permission in the service settings answers waiting requests.
     let config = h.ok(
@@ -553,6 +565,12 @@ fn answers_microphone_and_camera_requests() {
     );
     assert_eq!(config["services"][1]["mediaPermission"], "allow");
     assert!(requests.list().is_empty());
+    // Settings apply to the service's own site again.
+    let config = h.ok(
+        "set_media_permission",
+        json!({ "id": meet, "permission": "deny" }),
+    );
+    assert_eq!(config["services"][0].get("mediaOrigin"), None);
     let config = h.ok(
         "set_media_permission",
         json!({ "id": other, "permission": "ask" }),

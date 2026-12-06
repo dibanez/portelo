@@ -4,7 +4,10 @@
 <p id="result">Asking for the microphone and camera…</p>
 <script>
   // Asks for the microphone and camera on load and reports the outcome.
-  const instance = new URLSearchParams(location.search).get("instance") ?? "media";
+  // With ?then=<url>, goes on to that page after a success (another origin
+  // inside the same service).
+  const params = new URLSearchParams(location.search);
+  const instance = params.get("instance") ?? "media";
   const report = (media) => {
     document.getElementById("result").textContent = media;
     fetch(`/report?instance=${encodeURIComponent(instance)}&media=${encodeURIComponent(media)}`);
@@ -14,6 +17,8 @@
     .then((stream) => {
       report(`ok-${stream.getTracks().length}`);
       stream.getTracks().forEach((track) => track.stop());
+      const then = params.get("then");
+      if (then) setTimeout(() => (location.href = then), 500);
     })
     .catch((error) => report(error.name));
 </script>

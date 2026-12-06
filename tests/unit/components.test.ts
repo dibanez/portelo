@@ -300,6 +300,12 @@ describe("ServiceDialog", () => {
     expect(dialog.emitted("close")).toHaveLength(1);
   });
 
+  it("tells which site a remembered answer applies to", async () => {
+    await start((b) => Object.assign(b.config.services[0]!, { mediaPermission: "allow", mediaOrigin: "https://calls.example.org" }));
+    const dialog = await open(store.servicesOf("w1")[0]);
+    expect(dialog.text()).toContain("se aplica a https://calls.example.org");
+  });
+
   it("does not offer the microphone setting when adding", async () => {
     const dialog = await open();
     await dialog.findAll("button").find((b) => b.text().includes("Otro servicio"))?.trigger("click");
@@ -644,10 +650,10 @@ describe("PermissionBar", () => {
   it("asks for the microphone and camera, naming the service and the page", async () => {
     const bar = await open();
     expect(bar.find("section").exists()).toBe(false);
-    backend.permissionPrompts = [{ id: 1, serviceId: "a", kind: "microphoneAndCamera", origin: "meet.example.com" }];
+    backend.permissionPrompts = [{ id: 1, serviceId: "a", kind: "microphoneAndCamera", origin: "https://meet.example.com" }];
     backend.emit("permission-request", backend.permissionPrompts[0]);
     await flushPromises();
-    expect(bar.text()).toContain("A (meet.example.com) quiere usar el micrófono y la cámara.");
+    expect(bar.text()).toContain("A (https://meet.example.com) quiere usar el micrófono y la cámara.");
     await bar.findAll("button").find((b) => b.text() === "Permitir")?.trigger("click");
     await flush();
     expect(backend.callsTo("answer_permission_request")).toEqual([{ id: 1, allow: true, remember: true }]);

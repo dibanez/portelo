@@ -259,6 +259,7 @@ pub fn add_service<R: Runtime>(
             zoom: None,
             muted: false,
             media_permission: MediaPermission::Ask,
+            media_origin: None,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -537,8 +538,9 @@ pub fn set_do_not_disturb<R: Runtime>(
     Ok(config)
 }
 
-/// Stores how a service's microphone and camera requests are answered.
-/// Requests waiting for the user follow a new allow or deny at once.
+/// Stores how microphone and camera requests of the service's own site
+/// (the origin of its URL) are answered. Its requests waiting for the user
+/// follow a new allow or deny at once.
 #[tauri::command]
 pub fn set_media_permission<R: Runtime>(
     app: AppHandle<R>,
@@ -549,19 +551,22 @@ pub fn set_media_permission<R: Runtime>(
     permission: MediaPermission,
 ) -> AppResult<AppConfig> {
     ensure_main(&webview)?;
-    let (_, config) = store.update(|c| {
-        c.service_mut(&id)?.media_permission = permission;
-        Ok(())
+    let (own_origin, config) = store.update(|c| {
+        let service = c.service_mut(&id)?;
+        service.media_permission = permission;
+        service.media_origin = None;
+        Ok(crate::config::web_origin(&service.url))
     })?;
-    if permission != MediaPermission::Ask {
-        let open = media_requests.take_for_service(&id);
+    if let (Some(origin), true) = (own_origin, permission != MediaPermission::Ask) {
+        let open = media_requests.take_for_origin(&id, &origin);
         media::resolve(&app, open, permission == MediaPermission::Allow);
     }
     Ok(config)
 }
 
 /// Answers a microphone or camera request. With `remember`, the answer is
-/// stored for the service and applied to its other waiting requests.
+/// stored for the service and the requesting origin, and applied to the
+/// service's other waiting requests from that origin.
 #[tauri::command]
 pub fn answer_permission_request<R: Runtime>(
     app: AppHandle<R>,
@@ -575,19 +580,25 @@ pub fn answer_permission_request<R: Runtime>(
     ensure_main(&webview)?;
     let prompt = media_requests.take(id)?;
     let service_id = prompt.service_id.clone();
+    let origin = prompt.origin.clone();
     let mut prompts = vec![prompt];
     let config = if remember {
         let stored = store.update(|c| {
-            c.service_mut(&service_id)?.media_permission = if allow {
+            let service = c.service_mut(&service_id)?;
+            service.media_permission = if allow {
                 MediaPermission::Allow
             } else {
                 MediaPermission::Deny
             };
+            // `None` stands for the service's own origin.
+            service.media_origin = (crate::config::web_origin(&service.url).as_deref()
+                != Some(origin.as_str()))
+            .then(|| origin.clone());
             Ok(())
         });
         match stored {
             Ok((_, config)) => {
-                prompts.extend(media_requests.take_for_service(&service_id));
+                prompts.extend(media_requests.take_for_origin(&service_id, &origin));
                 config
             }
             Err(e) => {

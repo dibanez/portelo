@@ -787,31 +787,32 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
                 request.allow();
                 return true;
             }
-            let permission = app_perm
-                .state::<ConfigStore>()
-                .snapshot()
-                .service(&id_perm)
-                .map(|s| s.media_permission)
-                .unwrap_or_default();
+            // The stored answer applies to one origin: the page shown now
+            // (the main frame, which also decides what its frames may use).
+            let origin = view.uri().and_then(|uri| crate::config::web_origin(&uri));
+            let permission = match &origin {
+                Some(origin) => app_perm
+                    .state::<ConfigStore>()
+                    .snapshot()
+                    .service(&id_perm)
+                    .map(|s| s.media_permission_for(origin))
+                    .unwrap_or_default(),
+                None => crate::config::MediaPermission::Deny,
+            };
             if let Some(user_media) = request.downcast_ref::<UserMediaPermissionRequest>() {
                 let kind = media::media_kind(
                     user_media.is_for_audio_device(),
                     user_media.is_for_video_device(),
                 );
-                match (media::decide(permission, kind), kind) {
-                    (Decision::Ask, Some(kind)) => {
-                        let origin = view
-                            .uri()
-                            .and_then(|uri| Url::parse(&uri).ok())
-                            .and_then(|url| url.host_str().map(str::to_string))
-                            .unwrap_or_default();
+                match (media::decide(permission, kind), kind, origin) {
+                    (Decision::Ask, Some(kind), Some(origin)) => {
                         let prompt = app_perm
                             .state::<MediaRequests>()
                             .open(&id_perm, kind, &origin);
                         media::pending::hold(prompt.id, request.clone());
                         media::emit_prompt(&app_perm, &prompt);
                     }
-                    (Decision::Allow, _) => request.allow(),
+                    (Decision::Allow, _, _) => request.allow(),
                     _ => request.deny(),
                 }
                 return true;

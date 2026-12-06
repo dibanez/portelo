@@ -63,7 +63,8 @@ pub struct PermissionPrompt {
     pub id: u64,
     pub service_id: String,
     pub kind: MediaKind,
-    /// Host of the page that asks, shown next to the service name.
+    /// Origin (`https://host[:port]`) of the page that asks, shown next to
+    /// the service name; a remembered answer applies to this origin only.
     pub origin: String,
 }
 
@@ -108,8 +109,17 @@ impl MediaRequests {
 
     /// Removes and returns every open prompt of a service.
     pub fn take_for_service(&self, service_id: &str) -> Vec<PermissionPrompt> {
+        self.take_where(|p| p.service_id == service_id)
+    }
+
+    /// Removes and returns the open prompts of a service for one origin.
+    pub fn take_for_origin(&self, service_id: &str, origin: &str) -> Vec<PermissionPrompt> {
+        self.take_where(|p| p.service_id == service_id && p.origin == origin)
+    }
+
+    fn take_where(&self, matches: impl Fn(&PermissionPrompt) -> bool) -> Vec<PermissionPrompt> {
         let mut prompts = self.lock();
-        let (taken, kept) = prompts.drain(..).partition(|p| p.service_id == service_id);
+        let (taken, kept) = prompts.drain(..).partition(|p| matches(p));
         *prompts = kept;
         taken
     }
@@ -227,7 +237,9 @@ mod tests {
             requests.take(b.id),
             Err(AppError::PermissionRequestNotFound(2))
         ));
-        assert_eq!(requests.take_for_service("s1"), vec![a, c]);
+        let d = requests.open("s1", MediaKind::Camera, "other.example");
+        assert_eq!(requests.take_for_origin("s1", "meet.example"), vec![a, c]);
+        assert_eq!(requests.take_for_service("s1"), vec![d]);
         assert!(requests.list().is_empty());
     }
 

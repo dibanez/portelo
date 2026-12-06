@@ -47,6 +47,30 @@ pub struct Service {
     /// Answer to the service's requests for the microphone and camera.
     #[serde(default, skip_serializing_if = "MediaPermission::is_ask")]
     pub media_permission: MediaPermission,
+    /// Web origin the stored answer applies to; `None` is the origin of the
+    /// service URL. Pages of any other origin (the service may navigate
+    /// elsewhere) are always asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_origin: Option<String>,
+}
+
+impl Service {
+    /// Stored microphone and camera answer for a page of `origin`.
+    pub fn media_permission_for(&self, origin: &str) -> MediaPermission {
+        let applies_to = self.media_origin.clone().or_else(|| web_origin(&self.url));
+        if applies_to.as_deref() == Some(origin) {
+            self.media_permission
+        } else {
+            MediaPermission::Ask
+        }
+    }
+}
+
+/// `scheme://host[:port]` of a URL; `None` for opaque origins (`data:`,
+/// `about:`...), which never get the microphone or camera.
+pub fn web_origin(url: &str) -> Option<String> {
+    let origin = url::Url::parse(url).ok()?.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
 }
 
 /// Stored answer to microphone and camera requests of a service.
@@ -424,6 +448,7 @@ mod tests {
             zoom: None,
             muted: false,
             media_permission: MediaPermission::Ask,
+            media_origin: None,
         }
     }
 
@@ -567,6 +592,44 @@ mod tests {
         assert_eq!(value["services"][0]["muted"], true);
         assert_eq!(value["services"][1]["mediaPermission"], "allow");
         assert_eq!(parse_config(&value.to_string()).unwrap(), c);
+    }
+
+    #[test]
+    fn applies_media_answers_to_one_origin_only() {
+        let mut s = service("a", "w");
+        s.url = "https://meet.example.com/room".into();
+        s.media_permission = MediaPermission::Allow;
+        assert_eq!(
+            s.media_permission_for("https://meet.example.com"),
+            MediaPermission::Allow
+        );
+        // Another site loaded in the same view, or another port or scheme, is asked.
+        for other in [
+            "https://evil.example",
+            "https://meet.example.com:8443",
+            "http://meet.example.com",
+        ] {
+            assert_eq!(
+                s.media_permission_for(other),
+                MediaPermission::Ask,
+                "{other}"
+            );
+        }
+        s.media_origin = Some("https://calls.example.org".into());
+        assert_eq!(
+            s.media_permission_for("https://calls.example.org"),
+            MediaPermission::Allow
+        );
+        assert_eq!(
+            s.media_permission_for("https://meet.example.com"),
+            MediaPermission::Ask
+        );
+        assert_eq!(
+            web_origin("https://A.example.com:443/x?y"),
+            Some("https://a.example.com".into())
+        );
+        assert_eq!(web_origin("data:text/html,hi"), None);
+        assert_eq!(web_origin("about:blank"), None);
     }
 
     #[test]

@@ -346,3 +346,18 @@ test("mutes a service and turns do not disturb on", async () => {
   await session.waitFor('[aria-label="No molestar"][aria-pressed="true"]');
   assert.equal(config().doNotDisturb, true);
 });
+
+test("asks again when a service moves on to another site", async () => {
+  const other = pageBase.replace("127.0.0.1", "localhost");
+  const next = encodeURIComponent(`${other}/media.html?instance=S2`);
+  await addService("Salto", `${pageBase}/media.html?instance=S1&then=${next}`);
+  await session.waitForText(`(${pageBase}) quiere usar`, 20000);
+  await (await session.button("Permitir")).click();
+  assert.equal(await waitForReport("S1", "media"), "ok-2");
+  // The remembered answer was for 127.0.0.1 only: localhost is asked.
+  await session.waitForText(`(${other}) quiere usar`, 20000);
+  await (await session.button("Denegar")).click();
+  assert.equal(await waitForReport("S2", "media"), "NotAllowedError");
+  const salto = config().services.find((s) => s.name === "Salto");
+  assert.equal(salto?.mediaOrigin, other);
+});

@@ -278,7 +278,13 @@ async function submit() {
           <option value="allow">Permitir siempre</option>
           <option value="deny">Denegar siempre</option>
         </select>
-        <span class="mt-1 block text-xs text-mist-400">Para llamadas y videollamadas. Compartir la pantalla no está disponible.</span>
+        <span v-if="service?.mediaOrigin && mediaPermission === (service.mediaPermission ?? 'ask')" class="mt-1 block text-xs text-mist-400">
+          La respuesta guardada se aplica a {{ service.mediaOrigin }}. Si la cambias, se aplicará a la dirección del servicio.
+        </span>
+        <span class="mt-1 block text-xs text-mist-400">
+          Solo para la propia web del servicio: cualquier otra web que se abra en él vuelve a preguntar. Compartir la pantalla no está
+          disponible.
+        </span>
       </label>
 
       <p v-if="moving" class="rounded-xl bg-mist-100 px-3 py-2 text-xs leading-relaxed text-navy-700">
