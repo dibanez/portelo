@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed } from "vue";
 import { store } from "../lib/store";
 import AppIcon from "./AppIcon.vue";
@@ -19,14 +20,14 @@ const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100))
   <header class="flex h-14 shrink-0 items-center gap-3 border-b border-mist-200 bg-surface px-4">
     <template v-if="service">
       <div class="-ml-1 flex items-center">
-        <button class="toolbar-btn" :disabled="!canGoBack" title="Atrás (Alt+←)" aria-label="Atrás" @click="store.goBack(service.id)">
+        <button class="toolbar-btn" :disabled="!canGoBack" :title="t('Atrás (Alt+←)')" :aria-label="t('Atrás')" @click="store.goBack(service.id)">
           <AppIcon name="back" />
         </button>
         <button
           class="toolbar-btn"
           :disabled="!canGoForward"
-          title="Adelante (Alt+→)"
-          aria-label="Adelante"
+          :title="t('Adelante (Alt+→)')"
+          :aria-label="t('Adelante')"
           @click="store.goForward(service.id)"
         >
           <AppIcon name="forward" />
@@ -36,9 +37,9 @@ const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100))
       <div class="min-w-0 flex-1">
         <div class="truncate text-sm font-semibold text-navy-900">{{ service.name }}</div>
         <div class="truncate text-xs text-mist-400">
-          <template v-if="status?.state === 'loading'">Cargando…</template>
-          <template v-else-if="status?.state === 'failed'">Error de carga</template>
-          <template v-else-if="!status">Vista no cargada</template>
+          <template v-if="status?.state === 'loading'">{{ t("Cargando…") }}</template>
+          <template v-else-if="status?.state === 'failed'">{{ t("Error de carga") }}</template>
+          <template v-else-if="!status">{{ t("Vista no cargada") }}</template>
           <template v-else>{{ pageTitle || service.url }}</template>
         </div>
       </div>
@@ -47,8 +48,8 @@ const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100))
         <button
           v-if="zoomPercent !== 100"
           class="rounded-lg px-2 py-1 text-xs font-semibold text-navy-700 hover:bg-mist-100"
-          :title="`Zoom ${zoomPercent} %: clic para volver al 100 % (Ctrl+0)`"
-          :aria-label="`Zoom ${zoomPercent} %, restablecer`"
+          :title="t('Zoom {percent} %: clic para volver al 100 % (Ctrl+0)', { percent: zoomPercent })"
+          :aria-label="t('Zoom {percent} %, restablecer', { percent: zoomPercent })"
           @click="store.zoom(service.id, 'reset')"
         >
           {{ zoomPercent }} %
@@ -57,8 +58,8 @@ const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100))
           v-if="!store.state.find.open"
           class="toolbar-btn"
           :disabled="status?.state !== 'loaded'"
-          title="Buscar en la página (Ctrl+F)"
-          aria-label="Buscar en la página"
+          :title="t('Buscar en la página (Ctrl+F)')"
+          :aria-label="t('Buscar en la página')"
           @click="store.openFind()"
         >
           <AppIcon name="search" />
@@ -66,20 +67,20 @@ const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100))
         <button
           class="toolbar-btn"
           :disabled="!status"
-          title="Recargar (Ctrl+R)"
-          aria-label="Recargar"
+          :title="t('Recargar (Ctrl+R)')"
+          :aria-label="t('Recargar')"
           @click="store.reload(service.id)"
         >
           <AppIcon name="reload" />
         </button>
-        <button class="toolbar-btn" title="Abrir en el navegador" aria-label="Abrir en el navegador" @click="store.openInBrowser(service.id)">
+        <button class="toolbar-btn" :title="t('Abrir en el navegador')" :aria-label="t('Abrir en el navegador')" @click="store.openInBrowser(service.id)">
           <AppIcon name="external" />
         </button>
         <button
           class="toolbar-btn"
           :disabled="!status"
-          title="Descargar vista (libera memoria y conserva la sesión)"
-          aria-label="Descargar vista"
+          :title="t('Descargar vista (libera memoria y conserva la sesión)')"
+          :aria-label="t('Descargar vista')"
           @click="store.unload(service.id)"
         >
           <AppIcon name="power" />

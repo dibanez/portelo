@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "./lib/i18n";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import AppIcon from "./components/AppIcon.vue";
 import ContentStage from "./components/ContentStage.vue";
@@ -66,7 +67,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       >
         <AppIcon :name="store.state.notice.kind === 'error' ? 'alert' : 'info'" :size="16" class="mt-0.5 shrink-0" />
         <span class="flex-1">{{ store.state.notice.text }}</span>
-        <button class="shrink-0 opacity-70 hover:opacity-100" aria-label="Cerrar aviso" @click="store.dismissNotice()">
+        <button class="shrink-0 opacity-70 hover:opacity-100" :aria-label="t('Cerrar aviso')" @click="store.dismissNotice()">
           <AppIcon name="close" :size="16" />
         </button>
       </div>

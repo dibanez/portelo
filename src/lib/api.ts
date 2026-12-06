@@ -12,7 +12,7 @@ import type {
   PermissionPrompt,
   Service,
   ServiceInput,
-  Theme,
+  Settings,
   ViewStatus,
   ZoomStep,
 } from "./types";
@@ -71,8 +71,7 @@ export const api = {
   setServiceIcon: (id: string, data: string) => invoke<string>("set_service_icon", { id, data }),
   removeServiceIcon: (id: string) => invoke<void>("remove_service_icon", { id }),
   setKeepLoaded: (id: string, keep: boolean) => invoke<AppConfig>("set_keep_loaded", { id, keep }),
-  updateSettings: (theme: Theme, unloadAfterMinutes: number | null, routeLinks: boolean) =>
-    invoke<AppConfig>("update_settings", { theme, unloadAfterMinutes, routeLinks }),
+  updateSettings: (settings: Settings) => invoke<AppConfig>("update_settings", { ...settings }),
   unloadIdleNow: () => invoke<number>("unload_idle_now"),
   getMemoryUsage: () => invoke<MemoryUsage | null>("get_memory_usage"),
   setServiceAudioMuted: (id: string, muted: boolean) => invoke<AppConfig>("set_service_audio_muted", { id, muted }),

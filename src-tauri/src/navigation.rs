@@ -1,5 +1,6 @@
 //! Navigation and new-window policy for remote service webviews.
 
+use crate::i18n::{texts, Language};
 use url::Url;
 
 /// What to do with a top-level navigation inside a service webview.
@@ -37,22 +38,32 @@ pub fn popup_navigation_decision(url: &Url) -> NavigationDecision {
 /// For http(s) pages it is "host — page title". Any other URL (the initial
 /// `about:blank`, which the opener can fill with arbitrary markup and title)
 /// ignores the page title and names the service that opened the popup.
-pub fn popup_title(url: Option<&Url>, page_title: Option<&str>, opener_host: &str) -> String {
+pub fn popup_title(
+    url: Option<&Url>,
+    page_title: Option<&str>,
+    opener_host: &str,
+    language: Language,
+) -> String {
+    let text = texts(language);
     match url {
         Some(u) if matches!(u.scheme(), "http" | "https") => {
             let host = u.host_str().unwrap_or_default();
             let insecure = if u.scheme() == "https" {
                 ""
             } else {
-                " (no seguro)"
+                text.not_secure
             };
-            let origin = format!("{host}{insecure}");
+            let origin = if insecure.is_empty() {
+                host.to_string()
+            } else {
+                format!("{host} ({insecure})")
+            };
             match page_title.map(str::trim).filter(|t| !t.is_empty()) {
                 Some(title) => format!("{origin} — {title}"),
                 None => origin,
             }
         }
-        _ => format!("Ventana emergente de {opener_host}"),
+        _ => format!("{} {opener_host}", text.popup_of),
     }
 }
 
@@ -149,12 +160,18 @@ mod tests {
             popup_title(
                 Some(&url("https://evil.example/login")),
                 Some("Portelo · Inicio de sesión"),
-                "app.slack.com"
+                "app.slack.com",
+                Language::Es
             ),
             "evil.example — Portelo · Inicio de sesión"
         );
         assert_eq!(
-            popup_title(Some(&url("http://intranet.lan/")), None, "app.slack.com"),
+            popup_title(
+                Some(&url("http://intranet.lan/")),
+                None,
+                "app.slack.com",
+                Language::Es
+            ),
             "intranet.lan (no seguro)"
         );
         // Content written into about:blank by the opener must not set the title.
@@ -162,7 +179,8 @@ mod tests {
             popup_title(
                 Some(&url("about:blank")),
                 Some("Google · Iniciar sesión"),
-                "app.slack.com"
+                "app.slack.com",
+                Language::Es
             ),
             "Ventana emergente de app.slack.com"
         );
@@ -252,18 +270,24 @@ mod tests {
     #[test]
     fn popup_titles_ignore_blank_page_titles() {
         assert_eq!(
-            popup_title(Some(&url("https://login.example/")), Some("   "), "x"),
+            popup_title(
+                Some(&url("https://login.example/")),
+                Some("   "),
+                "x",
+                Language::Es
+            ),
             "login.example"
         );
         assert_eq!(
-            popup_title(None, Some("Fake"), "app.slack.com"),
+            popup_title(None, Some("Fake"), "app.slack.com", Language::Es),
             "Ventana emergente de app.slack.com"
         );
         assert_eq!(
             popup_title(
                 Some(&url("blob:https://a.b/x")),
                 Some("Fake"),
-                "app.slack.com"
+                "app.slack.com",
+                Language::Es
             ),
             "Ventana emergente de app.slack.com"
         );

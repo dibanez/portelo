@@ -682,14 +682,14 @@ fn new_window_handler<R: Runtime>(
             let label = format!("{POPUP_LABEL_PREFIX}{service_id}-{n}");
             // Host of the service that opened the popup, named in its title
             // while the popup shows no http(s) page of its own.
-            let opener_host = app
-                .state::<ConfigStore>()
-                .snapshot()
+            let config = app.state::<ConfigStore>().snapshot();
+            let language = config.language();
+            let opener_host = config
                 .service(&service_id)
                 .ok()
                 .and_then(|s| Url::parse(&s.url).ok())
                 .and_then(|u| u.host_str().map(str::to_string))
-                .unwrap_or_else(|| "un servicio".to_string());
+                .unwrap_or_else(|| crate::i18n::texts(language).a_service.to_string());
             // `window_features` relates the popup to its opener, so it shares
             // the service profile (cookies, storage) and `window.opener`.
             let built = tauri::WebviewWindowBuilder::new(
@@ -698,7 +698,7 @@ fn new_window_handler<R: Runtime>(
                 WebviewUrl::External("about:blank".parse().expect("valid url")),
             )
             .window_features(features)
-            .title(popup_title(None, None, &opener_host))
+            .title(popup_title(None, None, &opener_host, language))
             .on_navigation(policy_handler(app.clone(), popup_navigation_decision))
             .on_new_window({
                 let app = app.clone();
@@ -713,15 +713,24 @@ fn new_window_handler<R: Runtime>(
             .on_page_load({
                 let opener_host = opener_host.clone();
                 move |window, payload| {
-                    let _ = window.set_title(&popup_title(Some(payload.url()), None, &opener_host));
+                    let _ = window.set_title(&popup_title(
+                        Some(payload.url()),
+                        None,
+                        &opener_host,
+                        language,
+                    ));
                 }
             })
             .on_document_title_changed({
                 let opener_host = opener_host.clone();
                 move |window, title| {
                     let url = window.url().ok();
-                    let _ =
-                        window.set_title(&popup_title(url.as_ref(), Some(&title), &opener_host));
+                    let _ = window.set_title(&popup_title(
+                        url.as_ref(),
+                        Some(&title),
+                        &opener_host,
+                        language,
+                    ));
                 }
             })
             .build();

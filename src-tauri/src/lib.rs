@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod downloads;
 mod error;
+mod i18n;
 mod icons;
 mod idle;
 #[cfg(target_os = "linux")]

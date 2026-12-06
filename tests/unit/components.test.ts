@@ -701,10 +701,25 @@ describe("SettingsDialog", () => {
     await dialog.find('[data-field="unload"]').setValue("30");
     await dialog.find("form").trigger("submit");
     await flush();
-    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true }]);
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null }]);
     expect(dialog.emitted("close")).toHaveLength(1);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    await store.updateSettings("system", null);
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null });
+  });
+
+  it("switches the interface to English and back", async () => {
+    const dialog = await open();
+    await dialog.find('[data-field="language"]').setValue("en");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_settings")[0]).toMatchObject({ language: "en" });
+    const ServiceSidebar = await component("ServiceSidebar");
+    const sidebar = track(mount(ServiceSidebar));
+    expect(sidebar.text()).toContain("Add service");
+    expect(document.documentElement.lang).toBe("en");
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null });
+    await flush();
+    expect(sidebar.text()).toContain("Añadir servicio");
   });
 
   it("can keep links in the system browser", async () => {
@@ -1121,5 +1136,17 @@ describe("App", () => {
     await close();
     expect(app.findComponent(ModalDialog).exists()).toBe(false);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("language", () => {
+  it("follows the system language when none is chosen", async () => {
+    await start((b) => (b.systemLanguage = "en"));
+    const ServiceSidebar = await component("ServiceSidebar");
+    const sidebar = track(mount(ServiceSidebar));
+    expect(sidebar.text()).toContain("Add service");
+    expect(document.documentElement.lang).toBe("en");
+    const { setLanguage } = await import("../../src/lib/i18n");
+    setLanguage("es");
   });
 });

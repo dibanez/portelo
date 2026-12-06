@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed, ref, watch } from "vue";
 import { searchServices } from "../lib/quickSwitch";
 import { store } from "../lib/store";
@@ -28,12 +29,12 @@ async function open(index = selected.value) {
 </script>
 
 <template>
-  <ModalDialog title="Ir a un servicio" @close="emit('close')">
+  <ModalDialog :title="t('Ir a un servicio')" @close="emit('close')">
     <input
       v-model="query"
       type="text"
-      placeholder="Nombre, dirección o espacio…"
-      aria-label="Buscar servicio"
+      :placeholder="t('Nombre, dirección o espacio…')"
+      :aria-label="t('Buscar servicio')"
       role="combobox"
       aria-controls="quick-switch-results"
       aria-expanded="true"
@@ -65,7 +66,7 @@ async function open(index = selected.value) {
         <span class="min-w-0 flex-1">
           <span class="block truncate text-sm font-medium text-navy-900">{{ entry.service.name }}</span>
           <span class="block truncate text-xs text-mist-400">
-            {{ entry.workspace?.name }}{{ entry.service.disabled ? " · desactivado" : "" }}
+            {{ entry.workspace?.name }}{{ entry.service.disabled ? ` · ${t("desactivado")}` : "" }}
           </span>
         </span>
         <span v-if="store.unreadOf(entry.service.id)" class="rounded-full bg-sea px-1.5 py-0.5 text-[10px] font-bold text-navy-950">
@@ -73,6 +74,6 @@ async function open(index = selected.value) {
         </span>
       </li>
     </ul>
-    <p v-if="!results.length" class="py-4 text-center text-sm text-navy-700">Ningún servicio coincide con «{{ query }}».</p>
+    <p v-if="!results.length" class="py-4 text-center text-sm text-navy-700">{{ t("Ningún servicio coincide con «{query}».", { query }) }}</p>
   </ModalDialog>
 </template>

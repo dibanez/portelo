@@ -17,6 +17,7 @@ use crate::{
     },
     downloads::{Download, DownloadManager},
     error::{AppError, AppResult},
+    i18n::Language,
     icons,
     idle::{self, MemoryUsage},
     media::{self, MediaRequests, PermissionPrompt},
@@ -68,6 +69,8 @@ pub struct AppState {
     workspace_logos: HashMap<String, String>,
     /// Icons chosen by the user as data URLs, by service id.
     custom_icons: HashMap<String, String>,
+    /// Desktop language, used while the config chooses none.
+    system_language: Language,
     /// Downloads of this session, oldest first.
     downloads: Vec<Download>,
     /// Microphone and camera requests waiting for an answer.
@@ -104,6 +107,7 @@ pub fn get_state<R: Runtime>(
         icons,
         workspace_logos,
         custom_icons,
+        system_language: Language::system(),
         downloads: downloads.list(),
         permission_prompts: media_requests.list(),
         load_warning: store.take_load_warning(),
@@ -796,7 +800,8 @@ pub fn set_keep_loaded<R: Runtime>(
 
 /// Stores the general settings: the theme, after how many minutes hidden
 /// services are unloaded (`None` keeps them loaded) and whether links to
-/// another service's site open in that service.
+/// another service's site open in that service, and the language (`None`
+/// follows the desktop).
 #[tauri::command]
 pub fn update_settings<R: Runtime>(
     app: AppHandle<R>,
@@ -805,6 +810,7 @@ pub fn update_settings<R: Runtime>(
     theme: Theme,
     unload_after_minutes: Option<u32>,
     route_links: bool,
+    language: Option<Language>,
 ) -> AppResult<AppConfig> {
     ensure_main(&webview)?;
     if let Some(minutes) = unload_after_minutes {
@@ -819,9 +825,11 @@ pub fn update_settings<R: Runtime>(
         c.theme = theme;
         c.unload_after_minutes = unload_after_minutes;
         c.route_links = route_links;
+        c.language = language;
         Ok(())
     })?;
     theme::apply(&app, theme);
+    tray::refresh(&app);
     Ok(config)
 }
 

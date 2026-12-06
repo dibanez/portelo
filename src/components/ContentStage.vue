@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { loadFailureHint, loadFailureTitle } from "../lib/messages";
 import { store } from "../lib/store";
@@ -52,25 +53,25 @@ onBeforeUnmount(() => {
       <div class="mx-auto mb-5 flex justify-center">
         <BrandMark :size="56" />
       </div>
-      <h2 class="text-2xl font-extrabold tracking-tight text-navy-900">Este espacio está vacío</h2>
+      <h2 class="text-2xl font-extrabold tracking-tight text-navy-900">{{ t("Este espacio está vacío") }}</h2>
       <p class="mt-2 text-sm leading-relaxed text-slate">
-        Añade la dirección de un servicio web —Slack, Telegram, Grafana o un panel interno— para tenerlo a mano en esta ventana.
+        {{ t("Añade la dirección de un servicio web —Slack, Telegram, Grafana o un panel interno— para tenerlo a mano en esta ventana.") }}
       </p>
       <button class="mt-5 rounded-[10px] bg-sea-deep px-4 py-2.5 text-sm font-semibold text-white hover:bg-sea-deeper" @click="emit('add')">
-        Añadir servicio
+        {{ t("Añadir servicio") }}
       </button>
     </div>
 
     <div v-else-if="!service" class="text-center text-sm text-slate">
-      Elige un servicio en la barra lateral.
+      {{ t("Elige un servicio en la barra lateral.") }}
     </div>
 
     <div v-else-if="service.disabled" class="max-w-sm text-center">
       <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="mx-auto opacity-60" />
-      <h2 class="mt-4 text-lg font-bold text-navy-900">{{ service.name }} está desactivado</h2>
-      <p class="mt-1 text-sm text-slate">No se carga ni avisa de nada. Su sesión se conserva.</p>
+      <h2 class="mt-4 text-lg font-bold text-navy-900">{{ t("{name} está desactivado", { name: service.name }) }}</h2>
+      <p class="mt-1 text-sm text-slate">{{ t("No se carga ni avisa de nada. Su sesión se conserva.") }}</p>
       <button class="mt-4 rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper" @click="store.setDisabled(service.id, false)">
-        Activar
+        {{ t("Activar") }}
       </button>
     </div>
 
@@ -87,10 +88,10 @@ onBeforeUnmount(() => {
       </div>
       <div class="mt-5 flex justify-end gap-2">
         <button class="rounded-xl px-4 py-2 text-sm text-slate hover:bg-mist-100" @click="store.openInBrowser(service.id)">
-          Abrir en el navegador
+          {{ t("Abrir en el navegador") }}
         </button>
         <button class="rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper" @click="store.retry(service.id)">
-          Reintentar
+          {{ t("Reintentar") }}
         </button>
       </div>
     </div>
@@ -98,15 +99,15 @@ onBeforeUnmount(() => {
     <div v-else-if="!status && store.state.opening !== service.id" class="max-w-sm text-center">
       <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="mx-auto" />
       <h2 class="mt-4 text-lg font-bold text-navy-900">{{ service.name }}</h2>
-      <p class="mt-1 text-sm text-slate">La vista está descargada. La sesión se conserva.</p>
+      <p class="mt-1 text-sm text-slate">{{ t("La vista está descargada. La sesión se conserva.") }}</p>
       <button class="mt-4 rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper" @click="store.selectService(service.id)">
-        Abrir
+        {{ t("Abrir") }}
       </button>
     </div>
 
     <div v-else class="flex flex-col items-center gap-3 text-sm text-slate">
       <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="animate-pulse" />
-      <span>{{ status?.state === "loaded" ? service.name : `Cargando ${service.name}…` }}</span>
+      <span>{{ status?.state === "loaded" ? service.name : t("Cargando {name}…", { name: service.name }) }}</span>
     </div>
   </section>
 </template>

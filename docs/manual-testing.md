@@ -86,6 +86,11 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 1. Drag a workspace in the rail above another: the order changes, survives a restart, and the tray menu and `Ctrl+1…9` follow it. *Subir* / *Bajar* in its right-click menu do the same.
 2. Drag a service from the list onto another workspace in the rail: the tile grows while it is over it, and on release the service moves there, still signed in. Its own workspace does not react.
 
+## 11. Language
+
+1. With the system in Spanish (`LANGUAGE=es`), the interface, the tray menu and the title of a popup that is still loading (*Ventana emergente de …*) are in Spanish; start Portelo with `LANGUAGE=en` and they are in English.
+2. In *Settings*, choose *English*: the interface changes at once, and so does the tray menu (*Show Portelo*, *Do not disturb*, *Quit*, unread count). Choose *Como el sistema* / *System default* again to follow the system.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

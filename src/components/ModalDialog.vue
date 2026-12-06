@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { store } from "../lib/store";
 import AppIcon from "./AppIcon.vue";
@@ -36,7 +37,7 @@ onBeforeUnmount(() => {
     >
       <header class="flex items-center justify-between px-6 pt-5">
         <h2 class="text-lg font-bold tracking-tight text-navy-900">{{ title }}</h2>
-        <button class="rounded-lg p-1 text-mist-400 hover:bg-mist-100 hover:text-navy-900" aria-label="Cerrar" @click="emit('close')">
+        <button class="rounded-lg p-1 text-mist-400 hover:bg-mist-100 hover:text-navy-900" :aria-label="t('Cerrar')" @click="emit('close')">
           <AppIcon name="close" />
         </button>
       </header>

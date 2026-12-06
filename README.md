@@ -14,7 +14,7 @@ Portelo is an open source desktop app that brings web services such as Slack, Te
 
 It is built with **Rust + Tauri 2** (window and webviews) and **Vue 3 + TypeScript + Vite + Tailwind CSS** (interface). Linux (Ubuntu) is the first supported platform.
 
-> **Status:** early MVP (0.1). The interface is currently in Spanish only.
+> **Status:** early MVP (0.1). The interface is available in English and Spanish.
 
 ## Features
 
@@ -44,6 +44,7 @@ It is built with **Rust + Tauri 2** (window and webviews) and **Vue 3 + TypeScri
 - **Microphone and camera** for calls. The first time a service asks, Portelo asks you in a bar above the page, naming the service and the site; the answer can be remembered for that service and that site, and changed later in *Edit service* (ask every time, always allow, always deny). Screen sharing is not available yet.
 - **Links between services.** A link that would open in the browser but points to the site of another of your services (a Jira issue linked from Slack, say) opens in that service, preferring one in the same workspace. It can be turned off in *Settings*.
 - **Downloads.** Files are saved to your downloads folder (never overwriting an existing file) and announced in a bar above the content, with *Open* and *Show in folder*. *Open* is only offered for documents, images, audio, video and archives; any other file (programs, scripts, macro-enabled documents, HTML…) is only shown in its folder.
+- **English and Spanish.** The interface, the tray menu and popup window titles follow the system language (Spanish when it is Spanish, English otherwise), or the one chosen in *Settings*.
 - **Dark mode.** *Settings* offers a light, dark or system theme. It also sets the window's title bar and the colour scheme pages see, so services with their own dark mode follow it.
 
 Not in scope yet: sync between devices, a public integrations catalog and unified notifications.
@@ -197,7 +198,7 @@ Issues and pull requests are welcome. Before opening a pull request:
 
 - run the tests above and add tests for your change (see [docs/testing.md](docs/testing.md));
 - write code, comments, identifiers and commit messages in English, with commit messages in the imperative mood ("Add…", "Fix…");
-- keep user-facing texts in Spanish for now, in `src/lib/messages.ts` or next to the component.
+- write user-facing texts in Spanish inside `t("…")` (or `N_("…")` for texts kept in tables) and add their English translation to `src/lib/locales/en.ts`; a test fails when a text is not marked or has no translation. Tray and popup texts live in `src-tauri/src/i18n.rs`.
 
 ## License
 

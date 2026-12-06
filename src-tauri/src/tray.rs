@@ -17,6 +17,7 @@ use tauri::{
 
 use crate::{
     config::{AppConfig, ConfigStore},
+    i18n::{texts, unread_messages, Language},
     views::{MAIN_WEBVIEW, MAIN_WINDOW},
 };
 
@@ -91,12 +92,11 @@ pub fn workspace_entries(config: &AppConfig) -> Vec<WorkspaceEntry> {
         .collect()
 }
 
-/// Tooltip of the tray icon (user-facing, in Spanish).
-pub fn tooltip(unread: u32) -> String {
+/// Tooltip of the tray icon.
+pub fn tooltip(unread: u32, language: Language) -> String {
     match unread {
         0 => "Portelo".to_string(),
-        1 => "Portelo: 1 mensaje sin leer".to_string(),
-        n => format!("Portelo: {n} mensajes sin leer"),
+        n => format!("Portelo: {}", unread_messages(language, n)),
     }
 }
 
@@ -119,7 +119,7 @@ pub fn install(app: &AppHandle<Wry>) -> Result<(), String> {
     let menu = build_menu(app).map_err(|e| e.to_string())?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
-        .tooltip(tooltip(0))
+        .tooltip(tooltip(0, Language::En))
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .on_tray_icon_event(|tray: &TrayIcon<Wry>, event| {
@@ -207,7 +207,8 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         }
         Err(e) => log::warn!("cannot build tray menu: {e}"),
     }
-    let _ = tray.set_tooltip(Some(tooltip(unread)));
+    let language = app.state::<ConfigStore>().snapshot().language();
+    let _ = tray.set_tooltip(Some(tooltip(unread, language)));
     // Shown next to the icon on Linux; ignored elsewhere.
     let _ = tray.set_title((unread > 0).then(|| unread.to_string()));
 }
@@ -228,6 +229,8 @@ pub fn set_unread<R: Runtime>(app: &AppHandle<R>, count: u32) {
 
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let config = app.state::<ConfigStore>().snapshot();
+    let language = config.language();
+    let text = texts(language);
     let unread = app
         .try_state::<TrayState>()
         .map(|s| s.unread.load(Ordering::Relaxed))
@@ -235,7 +238,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let mut items: Vec<Box<dyn IsMenuItem<R>>> = Vec::new();
     if unread > 0 {
-        let label = tooltip(unread).replacen("Portelo: ", "", 1);
+        let label = unread_messages(language, unread);
         items.push(Box::new(MenuItem::with_id(
             app,
             "unread",
@@ -261,7 +264,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     items.push(Box::new(CheckMenuItem::with_id(
         app,
         DO_NOT_DISTURB_ID,
-        "No molestar",
+        text.do_not_disturb,
         true,
         config.do_not_disturb,
         None::<&str>,
@@ -269,14 +272,14 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     items.push(Box::new(MenuItem::with_id(
         app,
         SHOW_ID,
-        "Mostrar Portelo",
+        text.show,
         true,
         None::<&str>,
     )?));
     items.push(Box::new(MenuItem::with_id(
         app,
         QUIT_ID,
-        "Salir",
+        text.quit,
         true,
         Some("CmdOrCtrl+Q"),
     )?));
@@ -401,9 +404,10 @@ mod tests {
 
     #[test]
     fn shows_the_unread_count() {
-        assert_eq!(tooltip(0), "Portelo");
-        assert_eq!(tooltip(1), "Portelo: 1 mensaje sin leer");
-        assert_eq!(tooltip(7), "Portelo: 7 mensajes sin leer");
+        assert_eq!(tooltip(0, Language::Es), "Portelo");
+        assert_eq!(tooltip(1, Language::Es), "Portelo: 1 mensaje sin leer");
+        assert_eq!(tooltip(7, Language::Es), "Portelo: 7 mensajes sin leer");
+        assert_eq!(tooltip(2, Language::En), "Portelo: 2 unread messages");
         assert_eq!(window_title(0), "Portelo");
         assert_eq!(window_title(3), "(3) Portelo");
     }

@@ -18,6 +18,7 @@ import {
 import { catalogEntry } from "./catalog";
 import { configWarningMessage, errorMessage } from "./messages";
 import type { ShortcutAction } from "./shortcuts";
+import { setLanguage } from "./i18n";
 import { applyTheme } from "./theme";
 import type {
   AppConfig,
@@ -28,7 +29,8 @@ import type {
   PermissionPrompt,
   Service,
   ServiceInput,
-  Theme,
+  Language,
+  Settings,
   ViewStatus,
   ZoomStep,
 } from "./types";
@@ -50,6 +52,8 @@ const state = reactive({
   workspaceLogos: {} as Record<string, string>,
   /** Icons chosen by the user, by service id. */
   customIcons: {} as Record<string, string>,
+  /** Desktop language, used while the config chooses none. */
+  systemLanguage: "es" as Language,
   /** The quick switcher (Ctrl+K) is open. */
   quickSwitch: false,
   /** What is being dragged, shared by the rail and the service list. */
@@ -244,6 +248,7 @@ export const store = {
       state.icons = initial.icons;
       state.workspaceLogos = initial.workspaceLogos;
       state.customIcons = initial.customIcons ?? {};
+      state.systemLanguage = initial.systemLanguage ?? "es";
       state.downloads = initial.downloads ?? [];
       state.permissionPrompts = initial.permissionPrompts ?? [];
       if (initial.loadWarning) {
@@ -257,6 +262,7 @@ export const store = {
       immediate: true,
     });
     watch(() => state.config?.theme, applyTheme, { immediate: true });
+    watch(() => state.config?.language ?? state.systemLanguage, setLanguage, { immediate: true });
     // The find bar belongs to one service: switching closes it.
     watch(activeServiceId, () => {
       if (state.find.open) resetFind();
@@ -503,8 +509,8 @@ export const store = {
   },
 
   /** Throws, so the settings form can show the error. */
-  async updateSettings(theme: Theme, unloadAfterMinutes: number | null, routeLinks = true) {
-    state.config = await api.updateSettings(theme, unloadAfterMinutes, routeLinks);
+  async updateSettings(settings: Settings) {
+    state.config = await api.updateSettings(settings);
   },
 
   async setAudioMuted(id: string, muted: boolean) {

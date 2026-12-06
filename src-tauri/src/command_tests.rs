@@ -648,25 +648,29 @@ fn stores_settings_and_keep_loaded() {
     let h = harness();
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "dark", "unloadAfterMinutes": 30, "routeLinks": false }),
+        json!({ "theme": "dark", "unloadAfterMinutes": 30, "routeLinks": false, "language": "en" }),
     );
     assert_eq!(config["theme"], "dark");
     assert_eq!(config["unloadAfterMinutes"], 30);
     assert_eq!(config["routeLinks"], false);
+    assert_eq!(config["language"], "en");
     assert_eq!(
         h.error_code(
             "update_settings",
-            json!({ "theme": "light", "unloadAfterMinutes": 1, "routeLinks": true })
+            json!({ "theme": "light", "unloadAfterMinutes": 1, "routeLinks": true, "language": null })
         ),
         "invalid_idle_time"
     );
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true }),
+        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null }),
     );
     assert!(config.get("theme").is_none());
     assert!(config.get("unloadAfterMinutes").is_none());
     assert!(config.get("routeLinks").is_none());
+    assert!(config.get("language").is_none());
+    let state = h.ok("get_state", json!({}));
+    assert!(["es", "en"].contains(&state["systemLanguage"].as_str().unwrap()));
 
     let id = add(&h, "Mail");
     let config = h.ok("set_keep_loaded", json!({ "id": id, "keep": true }));

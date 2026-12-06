@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed } from "vue";
 import { store } from "../lib/store";
 import type { Download } from "../lib/types";
@@ -10,23 +11,23 @@ const rows = computed(() => store.visibleDownloads.value.slice(0, MAX_ROWS));
 const hidden = computed(() => store.visibleDownloads.value.length - rows.value.length);
 
 function serviceName(download: Download) {
-  return store.state.config?.services.find((s) => s.id === download.serviceId)?.name ?? "un servicio eliminado";
+  return store.state.config?.services.find((s) => s.id === download.serviceId)?.name ?? t("un servicio eliminado");
 }
 
 function stateText(download: Download) {
   switch (download.state) {
     case "inProgress":
-      return "Descargando…";
+      return t("Descargando…");
     case "completed":
-      return download.risky ? "Descargado · ábrelo desde su carpeta" : "Descargado en Descargas";
+      return download.risky ? t("Descargado · ábrelo desde su carpeta") : t("Descargado en Descargas");
     case "failed":
-      return "La descarga ha fallado";
+      return t("La descarga ha fallado");
   }
 }
 </script>
 
 <template>
-  <section v-if="rows.length" class="border-b border-mist-200 bg-surface" aria-label="Descargas">
+  <section v-if="rows.length" class="border-b border-mist-200 bg-surface" :aria-label="t('Descargas')">
     <ul>
       <li
         v-for="download in rows"
@@ -42,7 +43,7 @@ function stateText(download: Download) {
         />
         <span class="min-w-0 flex-1 truncate">
           <span class="font-medium text-navy-900">{{ download.fileName }}</span>
-          <span class="text-mist-400"> · {{ stateText(download) }} · desde {{ serviceName(download) }}</span>
+          <span class="text-mist-400"> · {{ stateText(download) }} · {{ t("desde {service}", { service: serviceName(download) }) }}</span>
         </span>
         <template v-if="download.state === 'completed'">
           <button
@@ -50,18 +51,18 @@ function stateText(download: Download) {
             class="download-btn font-semibold text-sea-deep"
             @click="store.openDownload(download.id)"
           >
-            Abrir
+            {{ t("Abrir") }}
           </button>
           <button class="download-btn text-navy-700" @click="store.showDownloadInFolder(download.id)">
             <AppIcon name="folder" :size="14" />
-            Mostrar en la carpeta
+            {{ t("Mostrar en la carpeta") }}
           </button>
         </template>
         <button
           v-if="download.state !== 'inProgress'"
           class="rounded-md p-1 text-mist-400 hover:bg-mist-100 hover:text-navy-900"
-          :aria-label="`Quitar ${download.fileName} de la lista`"
-          title="Quitar de la lista"
+          :aria-label="t('Quitar {file} de la lista', { file: download.fileName })"
+          :title="t('Quitar de la lista')"
           @click="store.dismissDownload(download.id)"
         >
           <AppIcon name="close" :size="14" />
@@ -69,8 +70,8 @@ function stateText(download: Download) {
       </li>
     </ul>
     <div v-if="hidden > 0" class="flex justify-between px-4 pb-1.5 text-xs text-mist-400">
-      <span>Y {{ hidden }} más</span>
-      <button class="hover:text-navy-900" @click="store.clearDownloads()">Limpiar terminadas</button>
+      <span>{{ t("Y {n} más", { n: hidden }) }}</span>
+      <button class="hover:text-navy-900" @click="store.clearDownloads()">{{ t("Limpiar terminadas") }}</button>
     </div>
   </section>
 </template>

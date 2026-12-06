@@ -1,5 +1,6 @@
 //! Versioned JSON configuration stored in the app data directory.
 
+use crate::i18n::Language;
 use std::{
     collections::HashMap,
     fs,
@@ -133,6 +134,9 @@ pub struct AppConfig {
     /// the system browser.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub route_links: bool,
+    /// Language of the interface; `None` follows the desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
 }
 
 fn yes() -> bool {
@@ -179,6 +183,7 @@ impl Default for AppConfig {
             theme: Theme::System,
             unload_after_minutes: None,
             route_links: true,
+            language: None,
         }
     }
 }
@@ -203,6 +208,11 @@ impl AppConfig {
     }
 
     /// Whether the desktop notifications of a service must not be shown.
+    /// Language in use: the chosen one, or the desktop's.
+    pub fn language(&self) -> Language {
+        self.language.unwrap_or_else(Language::system)
+    }
+
     pub fn notifications_silenced(&self, service_id: &str) -> bool {
         self.do_not_disturb || self.service(service_id).map_or(true, |s| s.muted)
     }

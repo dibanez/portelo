@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
 import { badgeText } from "../lib/unread";
@@ -103,13 +104,13 @@ onBeforeUnmount(() => {
   <aside
     class="flex shrink-0 flex-col bg-navy-800 text-navy-200"
     :class="collapsed ? 'w-[64px]' : 'w-[256px]'"
-    :aria-label="collapsed ? 'Servicios (plegado)' : 'Servicios'"
+    :aria-label="collapsed ? t('Servicios (plegado)') : t('Servicios')"
   >
     <header class="flex h-14 items-center" :class="collapsed ? 'justify-center' : 'justify-between gap-2 pl-4 pr-2'">
       <button
         v-if="!collapsed"
         class="group flex min-w-0 items-center gap-2 rounded-lg py-1 text-left"
-        title="Renombrar espacio"
+        :title="t('Renombrar espacio')"
         @click="emit('renameWorkspace')"
       >
         <img
@@ -123,8 +124,8 @@ onBeforeUnmount(() => {
       </button>
       <button
         class="shrink-0 rounded-lg p-1.5 text-navy-300 hover:bg-navy-700 hover:text-white"
-        :title="collapsed ? 'Desplegar servicios' : 'Plegar servicios'"
-        :aria-label="collapsed ? 'Desplegar servicios' : 'Plegar servicios'"
+        :title="collapsed ? t('Desplegar servicios') : t('Plegar servicios')"
+        :aria-label="collapsed ? t('Desplegar servicios') : t('Plegar servicios')"
         :aria-expanded="!collapsed"
         @click="toggleCollapsed"
       >
@@ -132,7 +133,7 @@ onBeforeUnmount(() => {
       </button>
     </header>
 
-    <ul class="flex-1 space-y-0.5 overflow-y-auto pb-2" :class="collapsed ? 'px-1.5' : 'px-2'" aria-label="Servicios">
+    <ul class="flex-1 space-y-0.5 overflow-y-auto pb-2" :class="collapsed ? 'px-1.5' : 'px-2'" :aria-label="t('Servicios')">
       <li
         v-for="service in store.workspaceServices.value"
         :key="service.id"
@@ -158,7 +159,7 @@ onBeforeUnmount(() => {
             class="flex min-w-0 items-center gap-3 text-left"
             :class="[collapsed ? '' : 'flex-1', service.disabled ? 'opacity-50' : '']"
             :data-disabled="service.disabled ? 'true' : undefined"
-            :title="collapsed ? `${service.name} · ${host(service.url)} (clic derecho: opciones)` : undefined"
+            :title="collapsed ? t('{name} · {host} (clic derecho: opciones)', { name: service.name, host: host(service.url) }) : undefined"
             :aria-label="collapsed ? service.name : undefined"
             @click="store.selectService(service.id)"
           >
@@ -174,10 +175,10 @@ onBeforeUnmount(() => {
                 }"
                 :title="
                   statusOf(service.id) === 'failed'
-                    ? 'Error de carga'
+                    ? t('Error de carga')
                     : statusOf(service.id) === 'loading'
-                      ? 'Cargando'
-                      : 'Cargado en memoria'
+                      ? t('Cargando')
+                      : t('Cargado en memoria')
                 "
               />
               <span
@@ -197,7 +198,7 @@ onBeforeUnmount(() => {
                     :size="13"
                     class="shrink-0 text-navy-300"
                     role="img"
-                    aria-label="Sonido silenciado"
+                    :aria-label="t('Sonido silenciado')"
                   />
                   <AppIcon
                     v-if="service.muted"
@@ -205,7 +206,7 @@ onBeforeUnmount(() => {
                     :size="13"
                     class="shrink-0 text-navy-300"
                     role="img"
-                    aria-label="Notificaciones silenciadas"
+                    :aria-label="t('Notificaciones silenciadas')"
                   />
                 </span>
                 <span class="block truncate text-xs text-navy-300">{{ host(service.url) }}</span>
@@ -213,7 +214,7 @@ onBeforeUnmount(() => {
               <span
                 v-if="unreadCount(service.id)"
                 class="rounded-full bg-sea px-1.5 py-0.5 text-[10px] font-bold text-navy-950"
-                :title="`${unreadCount(service.id)} sin leer`"
+                :title="t('{n} sin leer', { n: unreadCount(service.id) ?? '' })"
               >
                 {{ unreadCount(service.id) }}
               </span>
@@ -224,7 +225,7 @@ onBeforeUnmount(() => {
             data-service-menu
             class="rounded-lg p-1 text-navy-300 opacity-0 transition hover:bg-navy-600 hover:text-white group-hover:opacity-100 focus:opacity-100"
             :class="{ 'opacity-100': menuFor === service.id }"
-            :aria-label="`Opciones de ${service.name}`"
+            :aria-label="t('Opciones de {name}', { name: service.name })"
             @click="toggleMenu(service.id)"
           >
             <AppIcon name="more" />
@@ -244,31 +245,31 @@ onBeforeUnmount(() => {
             <div class="truncate text-xs text-mist-400">{{ host(service.url) }}</div>
           </div>
           <button class="menu-item" role="menuitem" @click="menuAction(() => emit('edit', service))">
-            <AppIcon name="edit" :size="16" /> Editar
+            <AppIcon name="edit" :size="16" /> {{ t("Editar") }}
           </button>
           <button class="menu-item" role="menuitem" @click="menuAction(() => store.moveService(service.id, -1))">
-            <AppIcon name="up" :size="16" /> Subir
+            <AppIcon name="up" :size="16" /> {{ t("Subir") }}
           </button>
           <button class="menu-item" role="menuitem" @click="menuAction(() => store.moveService(service.id, 1))">
-            <AppIcon name="down" :size="16" /> Bajar
+            <AppIcon name="down" :size="16" /> {{ t("Bajar") }}
           </button>
           <button class="menu-item" role="menuitem" @click="menuAction(() => store.setMuted(service.id, !service.muted))">
             <AppIcon :name="service.muted ? 'bell' : 'bellOff'" :size="16" />
-            {{ service.muted ? "Activar notificaciones" : "Silenciar notificaciones" }}
+            {{ service.muted ? t("Activar notificaciones") : t("Silenciar notificaciones") }}
           </button>
           <button class="menu-item" role="menuitem" @click="menuAction(() => store.setAudioMuted(service.id, !service.audioMuted))">
             <AppIcon :name="service.audioMuted ? 'volume' : 'volumeOff'" :size="16" />
-            {{ service.audioMuted ? "Activar sonido" : "Silenciar sonido" }}
+            {{ service.audioMuted ? t("Activar sonido") : t("Silenciar sonido") }}
           </button>
           <button
             class="menu-item"
             role="menuitemcheckbox"
             :aria-checked="service.keepLoaded ? 'true' : 'false'"
-            title="No se descarga aunque pase tiempo sin usarlo, así sigue avisando"
+            :title="t('No se descarga aunque pase tiempo sin usarlo, así sigue avisando')"
             @click="menuAction(() => store.setKeepLoaded(service.id, !service.keepLoaded))"
           >
             <AppIcon name="pin" :size="16" />
-            <span class="flex-1 text-left">Mantener siempre cargado</span>
+            <span class="flex-1 text-left">{{ t("Mantener siempre cargado") }}</span>
             <AppIcon v-if="service.keepLoaded" name="check" :size="14" class="text-sea-deep" />
           </button>
           <button
@@ -277,18 +278,18 @@ onBeforeUnmount(() => {
             role="menuitem"
             @click="menuAction(() => store.unload(service.id))"
           >
-            <AppIcon name="power" :size="16" /> Descargar vista
+            <AppIcon name="power" :size="16" /> {{ t("Descargar vista") }}
           </button>
           <button
             class="menu-item"
             role="menuitem"
-            :title="service.disabled ? undefined : 'Deja de cargarse y de avisar, sin perder la sesión'"
+            :title="service.disabled ? undefined : t('Deja de cargarse y de avisar, sin perder la sesión')"
             @click="menuAction(() => store.setDisabled(service.id, !service.disabled))"
           >
-            <AppIcon name="block" :size="16" /> {{ service.disabled ? "Activar servicio" : "Desactivar servicio" }}
+            <AppIcon name="block" :size="16" /> {{ service.disabled ? t("Activar servicio") : t("Desactivar servicio") }}
           </button>
           <button class="menu-item text-clay" role="menuitem" @click="menuAction(() => emit('remove', service))">
-            <AppIcon name="trash" :size="16" /> Eliminar…
+            <AppIcon name="trash" :size="16" /> {{ t("Eliminar…") }}
           </button>
         </div>
       </li>
@@ -297,11 +298,11 @@ onBeforeUnmount(() => {
     <div :class="collapsed ? 'p-2' : 'p-3'">
       <button
         class="flex w-full items-center justify-center gap-2 rounded-[10px] py-2.5 text-sm font-semibold text-navy-200 ring-[1.5px] ring-navy-600 ring-inset hover:text-white hover:ring-sea"
-        :title="collapsed ? 'Añadir servicio' : undefined"
-        :aria-label="collapsed ? 'Añadir servicio' : undefined"
+        :title="collapsed ? t('Añadir servicio') : undefined"
+        :aria-label="collapsed ? t('Añadir servicio') : undefined"
         @click="emit('add')"
       >
-        <AppIcon name="plus" :size="16" /><span v-if="!collapsed">Añadir servicio</span>
+        <AppIcon name="plus" :size="16" /><span v-if="!collapsed">{{ t("Añadir servicio") }}</span>
       </button>
     </div>
   </aside>

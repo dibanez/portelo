@@ -14,7 +14,7 @@ Portelo es una aplicación de escritorio de código abierto que reúne servicios
 
 Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript + Vite + Tailwind CSS** (interfaz). La primera plataforma soportada es Linux (Ubuntu).
 
-> **Estado:** MVP inicial (0.1). Por ahora la interfaz solo está en español.
+> **Estado:** MVP inicial (0.1). La interfaz está en español y en inglés.
 
 ## Funciones
 
@@ -44,6 +44,7 @@ Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript +
 - **Micrófono y cámara** para llamadas. La primera vez que un servicio los pide, Portelo te pregunta en una barra sobre la página, con el nombre del servicio y de la web; la respuesta se puede recordar para ese servicio y esa web, y cambiar después en *Editar servicio* (preguntar cada vez, permitir siempre, denegar siempre). Compartir la pantalla aún no está disponible.
 - **Enlaces entre servicios.** Un enlace que se abriría en el navegador pero apunta a la web de otro de tus servicios (por ejemplo, una incidencia de Jira enlazada en Slack) se abre en ese servicio, con preferencia por uno del mismo espacio. Se puede desactivar en *Ajustes*.
 - **Descargas.** Los archivos se guardan en tu carpeta de descargas (sin sobrescribir nunca uno existente) y se avisan en una barra sobre el contenido, con *Abrir* y *Mostrar en la carpeta*. *Abrir* solo se ofrece para documentos, imágenes, audio, vídeo y archivos comprimidos; cualquier otro archivo (programas, scripts, documentos con macros, HTML…) solo se muestra en su carpeta.
+- **Español e inglés.** La interfaz, el menú de la bandeja y los títulos de las ventanas emergentes siguen el idioma del sistema (español si es español, inglés en otro caso) o el que elijas en *Ajustes*.
 - **Modo oscuro.** *Ajustes* ofrece tema claro, oscuro o el del sistema. También cambia la barra de título de la ventana y el esquema de color que ven las páginas, así que los servicios con modo oscuro propio lo siguen.
 
 Fuera de alcance por ahora: sincronización entre dispositivos, catálogo público de integraciones y notificaciones unificadas.
@@ -197,7 +198,7 @@ Las incidencias y los pull requests son bienvenidos. Antes de abrir un pull requ
 
 - pasa los tests de arriba y añade tests para tu cambio (ver [docs/testing.md](docs/testing.md));
 - escribe el código, los comentarios, los identificadores y los mensajes de commit en inglés, con los commits en imperativo («Add…», «Fix…»);
-- de momento, los textos que ve el usuario van en español, en `src/lib/messages.ts` o junto al componente.
+- escribe los textos que ve el usuario en español dentro de `t("…")` (o `N_("…")` para los que se guardan en tablas) y añade su traducción al inglés en `src/lib/locales/en.ts`; un test falla si un texto no está marcado o no tiene traducción. Los textos de la bandeja y de las ventanas emergentes están en `src-tauri/src/i18n.rs`.
 
 ## Licencia
 

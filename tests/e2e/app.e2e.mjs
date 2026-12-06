@@ -101,6 +101,8 @@ before(async () => {
   start("tauri-driver", ["--port", String(port), "--native-port", String(nativePort)], {
     PORTELO_DATA_DIR: dataDir,
     XDG_CONFIG_HOME: join(homeDir, "config"),
+    // The tests read the Spanish interface, whatever the machine's locale.
+    LANGUAGE: "es",
     // Fake microphones and cameras for the permission tests.
     PORTELO_MOCK_MEDIA: "1",
     WEBKIT_DISABLE_DMABUF_RENDERER: "1",
@@ -445,3 +447,19 @@ test("reorders workspaces and moves a service by dragging", async (t) => {
   xinput(sx - 120, sy, wx, wy);
   await waitUntil(() => config().services.find((s) => s.id === service.id).workspaceId === target.id, "service moved");
 });
+
+test("switches the interface to English and back", async () => {
+  await (await session.waitFor('[aria-label="Ajustes"]')).click();
+  await (await session.waitFor("//select[@data-field='language']/option[contains(., 'English')]", { using: "xpath" })).click();
+  await (await session.button("Guardar")).click();
+  await waitUntil(() => config().language === "en", "language stored");
+  await session.waitForText("Add service");
+  assert.equal(await session.execute("return document.documentElement.lang"), "en");
+
+  await (await session.waitFor('[aria-label="Settings"]')).click();
+  await (await session.waitFor("//select[@data-field='language']/option[contains(., 'System default')]", { using: "xpath" })).click();
+  await (await session.button("Save")).click();
+  await waitUntil(() => config().language === undefined, "language cleared");
+  await session.waitForText("Añadir servicio");
+});
+

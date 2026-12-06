@@ -1,3 +1,4 @@
+import { N_, t } from "./i18n";
 import {
   siAsana,
   siClaude,
@@ -74,13 +75,13 @@ export type CatalogCategory =
   | "Autoalojados";
 
 export const CATEGORIES: CatalogCategory[] = [
-  "Mensajería",
-  "Correo y calendario",
-  "Productividad",
-  "Desarrollo",
-  "Inteligencia artificial",
-  "Redes sociales",
-  "Autoalojados",
+  N_("Mensajería"),
+  N_("Correo y calendario"),
+  N_("Productividad"),
+  N_("Desarrollo"),
+  N_("Inteligencia artificial"),
+  N_("Redes sociales"),
+  N_("Autoalojados"),
 ];
 
 export const CATALOG: CatalogEntry[] = [
@@ -104,8 +105,8 @@ export const CATALOG: CatalogEntry[] = [
   { id: "notion", icon: siNotion, name: "Notion", category: "Productividad", color: "#d9d4cb", url: "https://www.notion.so/" },
   { id: "trello", icon: siTrello, name: "Trello", category: "Productividad", color: "#4fa3f7", url: "https://trello.com/" },
   { id: "asana", icon: siAsana, name: "Asana", category: "Productividad", color: "#f6847a", url: "https://app.asana.com/" },
-  { id: "jira", icon: siJira, name: "Jira", category: "Productividad", color: "#579dff", keywords: "atlassian", site: { template: "https://{site}.atlassian.net/jira/", label: "Sitio de Atlassian", placeholder: "miempresa" } },
-  { id: "confluence", icon: siConfluence, name: "Confluence", category: "Productividad", color: "#579dff", keywords: "atlassian wiki", site: { template: "https://{site}.atlassian.net/wiki/", label: "Sitio de Atlassian", placeholder: "miempresa" } },
+  { id: "jira", icon: siJira, name: "Jira", category: "Productividad", color: "#579dff", keywords: "atlassian", site: { template: "https://{site}.atlassian.net/jira/", label: N_("Sitio de Atlassian"), placeholder: N_("miempresa") } },
+  { id: "confluence", icon: siConfluence, name: "Confluence", category: "Productividad", color: "#579dff", keywords: "atlassian wiki", site: { template: "https://{site}.atlassian.net/wiki/", label: N_("Sitio de Atlassian"), placeholder: N_("miempresa") } },
   // Development
   { id: "github", icon: siGithub, name: "GitHub", category: "Desarrollo", color: "#c9d1d9", url: "https://github.com/" },
   { id: "gitlab", icon: siGitlab, name: "GitLab", category: "Desarrollo", color: "#fc9a6b", url: "https://gitlab.com/" },
@@ -121,12 +122,12 @@ export const CATALOG: CatalogEntry[] = [
   { id: "mastodon", icon: siMastodon, name: "Mastodon", category: "Redes sociales", color: "#8c8cff", selfHosted: { placeholder: "https://mastodon.social" }, keywords: "fediverso" },
   // Self-hosted
   { id: "grafana", icon: siGrafana, name: "Grafana", category: "Autoalojados", color: "#f9a03f", selfHosted: { placeholder: "http://grafana.lan:3000" } },
-  { id: "dokploy", name: "Dokploy", category: "Autoalojados", color: "#b4b9c4", selfHosted: { placeholder: "https://dokploy.miempresa.com" } },
+  { id: "dokploy", name: "Dokploy", category: "Autoalojados", color: "#b4b9c4", selfHosted: { placeholder: N_("https://dokploy.miempresa.com") } },
   { id: "portainer", icon: siPortainer, name: "Portainer", category: "Autoalojados", color: "#3bc4ea", selfHosted: { placeholder: "https://portainer.lan:9443" }, keywords: "docker" },
-  { id: "mattermost", icon: siMattermost, name: "Mattermost", category: "Autoalojados", color: "#6f9bf2", selfHosted: { placeholder: "https://chat.miempresa.com" }, keywords: "chat" },
-  { id: "rocket-chat", icon: siRocketdotchat, name: "Rocket.Chat", category: "Autoalojados", color: "#f5455c", selfHosted: { placeholder: "https://chat.miempresa.com" }, keywords: "chat" },
-  { id: "nextcloud", icon: siNextcloud, name: "Nextcloud", category: "Autoalojados", color: "#4ab3f4", selfHosted: { placeholder: "https://cloud.miempresa.com" } },
-  { id: "gitea", icon: siGitea, name: "Gitea", category: "Autoalojados", color: "#7cc56f", selfHosted: { placeholder: "https://git.miempresa.com" }, keywords: "forgejo git" },
+  { id: "mattermost", icon: siMattermost, name: "Mattermost", category: "Autoalojados", color: "#6f9bf2", selfHosted: { placeholder: N_("https://chat.miempresa.com") }, keywords: "chat" },
+  { id: "rocket-chat", icon: siRocketdotchat, name: "Rocket.Chat", category: "Autoalojados", color: "#f5455c", selfHosted: { placeholder: N_("https://chat.miempresa.com") }, keywords: "chat" },
+  { id: "nextcloud", icon: siNextcloud, name: "Nextcloud", category: "Autoalojados", color: "#4ab3f4", selfHosted: { placeholder: N_("https://cloud.miempresa.com") } },
+  { id: "gitea", icon: siGitea, name: "Gitea", category: "Autoalojados", color: "#7cc56f", selfHosted: { placeholder: N_("https://git.miempresa.com") }, keywords: "forgejo git" },
   { id: "home-assistant", icon: siHomeassistant, name: "Home Assistant", category: "Autoalojados", color: "#41bdf5", selfHosted: { placeholder: "http://homeassistant.local:8123" } },
   { id: "uptime-kuma", icon: siUptimekuma, name: "Uptime Kuma", category: "Autoalojados", color: "#5cdd8b", selfHosted: { placeholder: "http://kuma.lan:3001" }, keywords: "monitor" },
 ];
@@ -145,7 +146,7 @@ export function searchCatalog(query: string): CatalogEntry[] {
   const terms = normalize(query).split(/\s+/).filter(Boolean);
   if (terms.length === 0) return CATALOG;
   return CATALOG.filter((entry) => {
-    const haystack = normalize(`${entry.name} ${entry.category} ${entry.keywords ?? ""} ${entry.url ?? ""}`);
+    const haystack = normalize(`${entry.name} ${entry.category} ${t(entry.category)} ${entry.keywords ?? ""} ${entry.url ?? ""}`);
     return terms.every((term) => haystack.includes(term));
   });
 }

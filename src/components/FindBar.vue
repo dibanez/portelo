@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { store } from "../lib/store";
 import AppIcon from "./AppIcon.vue";
@@ -20,9 +21,9 @@ watch(
 const result = computed(() => {
   const matches = store.state.find.matches;
   if (matches === null || !query.value) return "";
-  if (matches === 0) return "Sin resultados";
-  if (matches >= 1000) return "Más de 1000";
-  return matches === 1 ? "1 coincidencia" : `${matches} coincidencias`;
+  if (matches === 0) return t("Sin resultados");
+  if (matches >= 1000) return t("Más de 1000");
+  return matches === 1 ? t("1 coincidencia") : t("{n} coincidencias", { n: matches });
 });
 
 function onInput() {
@@ -59,19 +60,19 @@ onBeforeUnmount(() => clearTimeout(timer));
       v-model="query"
       type="text"
       class="w-44 bg-transparent px-1 text-sm text-navy-900 outline-none placeholder:text-mist-400"
-      placeholder="Buscar en la página"
-      aria-label="Buscar en la página"
+      :placeholder="t('Buscar en la página')"
+      :aria-label="t('Buscar en la página')"
       @input="onInput"
       @keydown="onKeydown"
     />
     <span class="min-w-[5.5rem] text-right text-xs text-mist-400" aria-live="polite">{{ result }}</span>
-    <button class="find-btn" title="Anterior (Mayús+Intro)" aria-label="Coincidencia anterior" :disabled="!query" @click="go(true)">
+    <button class="find-btn" :title="t('Anterior (Mayús+Intro)')" :aria-label="t('Coincidencia anterior')" :disabled="!query" @click="go(true)">
       <AppIcon name="up" :size="16" />
     </button>
-    <button class="find-btn" title="Siguiente (Intro)" aria-label="Coincidencia siguiente" :disabled="!query" @click="go(false)">
+    <button class="find-btn" :title="t('Siguiente (Intro)')" :aria-label="t('Coincidencia siguiente')" :disabled="!query" @click="go(false)">
       <AppIcon name="down" :size="16" />
     </button>
-    <button class="find-btn" title="Cerrar (Esc)" aria-label="Cerrar la búsqueda" @click="store.closeFind()">
+    <button class="find-btn" :title="t('Cerrar (Esc)')" :aria-label="t('Cerrar la búsqueda')" @click="store.closeFind()">
       <AppIcon name="close" :size="16" />
     </button>
   </div>

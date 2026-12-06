@@ -41,9 +41,22 @@ export interface AppConfig {
   unloadAfterMinutes?: number;
   /** Links to another service's site open in that service; absent means true. */
   routeLinks?: boolean;
+  /** Language of the interface; absent follows the desktop. */
+  language?: Language;
 }
 
+export type Language = "es" | "en";
+
 export type Theme = "system" | "light" | "dark";
+
+/** General settings, as the settings dialog saves them. */
+export interface Settings {
+  theme: Theme;
+  unloadAfterMinutes: number | null;
+  routeLinks: boolean;
+  /** null follows the desktop. */
+  language: Language | null;
+}
 
 export interface MemoryUsage {
   /** Proportional memory of Portelo and its web engine processes. */
@@ -63,6 +76,8 @@ export interface AppState {
   workspaceLogos: Record<string, string>;
   /** Icons chosen by the user, by service id. */
   customIcons: Record<string, string>;
+  /** Desktop language, used while the config chooses none. */
+  systemLanguage: Language;
   downloads: Download[];
   permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;

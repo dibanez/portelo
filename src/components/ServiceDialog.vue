@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { api, isCommandError } from "../lib/api";
 import { CATEGORIES, catalogEntry, searchCatalog, siteUrl, type CatalogEntry } from "../lib/catalog";
 import { ACCEPTED_IMAGES, MAX_IMAGE_BYTES, readAsDataUrl } from "../lib/imageFile";
+import { t } from "../lib/i18n";
 import { errorMessage } from "../lib/messages";
 import { store } from "../lib/store";
 import type { MediaPermission, Service } from "../lib/types";
@@ -95,7 +96,7 @@ const effectiveUrl = computed(() => {
   return url.value;
 });
 const urlPlaceholder = computed(
-  () => entry.value?.selfHosted?.placeholder ?? "https://app.ejemplo.com o http://grafana.lan:3000",
+  () => (entry.value?.selfHosted ? t(entry.value.selfHosted.placeholder) : t("https://app.ejemplo.com o http://grafana.lan:3000")),
 );
 
 /** "Slack", or "Slack 2" if this workspace already has a "Slack" (second account). */
@@ -144,7 +145,7 @@ async function checkUrl() {
 async function submit() {
   nameError.value = urlError.value = formError.value = null;
   if (urlMode.value === "site" && !site.value.trim()) {
-    urlError.value = `Escribe el nombre del sitio (${entry.value?.site?.placeholder}).`;
+    urlError.value = t("Escribe el nombre del sitio ({example}).", { example: t(entry.value?.site?.placeholder ?? "") });
     return;
   }
   busy.value = true;
@@ -177,7 +178,15 @@ async function submit() {
 
 <template>
   <ModalDialog
-    :title="editing ? 'Editar servicio' : step === 'pick' ? 'Añadir servicio' : `Añadir ${entry?.name ?? 'otro servicio'}`"
+    :title="
+      editing
+        ? t('Editar servicio')
+        : step === 'pick'
+          ? t('Añadir servicio')
+          : entry
+            ? t('Añadir {name}', { name: entry.name })
+            : t('Añadir otro servicio')
+    "
     :size="step === 'pick' ? 'xl' : 'lg'"
     @close="emit('close')"
   >
@@ -186,14 +195,14 @@ async function submit() {
       <input
         v-model="query"
         type="search"
-        placeholder="Buscar: Slack, correo, Grafana…"
-        aria-label="Buscar servicio"
+        :placeholder="t('Buscar: Slack, correo, Grafana…')"
+        :aria-label="t('Buscar servicio')"
         class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         @keydown.enter.prevent="pickFirst"
       />
       <div class="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
         <section v-for="group in groups" :key="group.category">
-          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-400">{{ group.category }}</h3>
+          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-400">{{ t(group.category) }}</h3>
           <div class="grid grid-cols-3 gap-2">
             <button
               v-for="item in group.entries"
@@ -207,7 +216,7 @@ async function submit() {
           </div>
         </section>
         <p v-if="groups.length === 0" class="py-4 text-center text-sm text-navy-700">
-          «{{ query }}» no está en la lista. Puedes añadirlo con su dirección.
+          {{ t("«{query}» no está en la lista. Puedes añadirlo con su dirección.", { query }) }}
         </p>
       </div>
       <button
@@ -216,8 +225,8 @@ async function submit() {
       >
         <span class="flex size-7 items-center justify-center rounded-lg bg-mist-100 text-navy-700"><AppIcon name="plus" :size="16" /></span>
         <span>
-          <span class="block font-medium">Otro servicio</span>
-          <span class="block text-xs text-mist-400">Escribe la dirección de cualquier web o panel interno</span>
+          <span class="block font-medium">{{ t("Otro servicio") }}</span>
+          <span class="block text-xs text-mist-400">{{ t("Escribe la dirección de cualquier web o panel interno") }}</span>
         </span>
       </button>
     </div>
@@ -230,30 +239,30 @@ async function submit() {
         class="-mt-1 flex items-center gap-1 text-xs text-navy-600 hover:text-navy-900"
         @click="step = 'pick'"
       >
-        <AppIcon name="up" :size="14" class="-rotate-90" /> Elegir otro servicio
+        <AppIcon name="up" :size="14" class="-rotate-90" /> {{ t("Elegir otro servicio") }}
       </button>
 
       <label class="block">
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">Nombre</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Nombre") }}</span>
         <input
           v-model="name"
           data-field="name"
           maxlength="60"
-          placeholder="Slack del trabajo, Telegram personal…"
+          :placeholder="t('Slack del trabajo, Telegram personal…')"
           class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
         <span v-if="nameError" class="mt-1 block text-sm text-clay" role="alert">{{ nameError }}</span>
         <span v-else-if="!editing" class="mt-1 block text-xs text-mist-400">
-          Para usar otra cuenta del mismo servicio, añádelo otra vez con un nombre distinto.
+          {{ t("Para usar otra cuenta del mismo servicio, añádelo otra vez con un nombre distinto.") }}
         </span>
       </label>
 
       <!-- Fixed address from the catalog -->
       <div v-if="urlMode === 'fixed'" class="rounded-xl bg-mist-100 px-3 py-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs text-navy-700">Dirección</span>
+          <span class="text-xs text-navy-700">{{ t("Dirección") }}</span>
           <button type="button" class="text-xs text-navy-600 underline-offset-2 hover:underline" @click="(customUrl = true), (url = entry?.url ?? '')">
-            Usar otra dirección
+            {{ t("Usar otra dirección") }}
           </button>
         </div>
         <div class="truncate font-mono text-[12px] text-navy-900">{{ entry?.url }}</div>
@@ -261,23 +270,23 @@ async function submit() {
 
       <!-- Address built from a site name -->
       <label v-else-if="urlMode === 'site'" class="block">
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ entry?.site?.label }}</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t(entry?.site?.label ?? "") }}</span>
         <input
           v-model="site"
           data-field="site"
           spellcheck="false"
-          :placeholder="entry?.site?.placeholder"
+          :placeholder="t(entry?.site?.placeholder ?? '')"
           class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
         <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
         <span v-else class="mt-1 block truncate text-xs text-navy-600">
-          {{ effectiveUrl ? `Se abrirá ${effectiveUrl}` : `Por ejemplo: ${entry?.site?.placeholder}` }}
+          {{ effectiveUrl ? t("Se abrirá {url}", { url: effectiveUrl }) : t("Por ejemplo: {example}", { example: t(entry?.site?.placeholder ?? "") }) }}
         </span>
       </label>
 
       <!-- Free address: self-hosted, other service, or editing -->
       <label v-else class="block">
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">Dirección</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Dirección") }}</span>
         <input
           v-model="url"
           data-field="url"
@@ -288,15 +297,15 @@ async function submit() {
           @blur="checkUrl"
         />
         <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
-        <span v-else-if="normalizedUrl" class="mt-1 block text-xs text-navy-600">Se guardará como {{ normalizedUrl }}</span>
+        <span v-else-if="normalizedUrl" class="mt-1 block text-xs text-navy-600">{{ t("Se guardará como {url}", { url: normalizedUrl }) }}</span>
         <span v-else-if="entry?.selfHosted" class="mt-1 block text-xs text-mist-400">
-          La dirección de tu instalación de {{ entry.name }}. Se admiten http:// y https://.
+          {{ t("La dirección de tu instalación de {name}. Se admiten http:// y https://.", { name: entry.name }) }}
         </span>
-        <span v-else class="mt-1 block text-xs text-mist-400">Se admiten http:// y https://, también paneles de tu red interna.</span>
+        <span v-else class="mt-1 block text-xs text-mist-400">{{ t("Se admiten http:// y https://, también paneles de tu red interna.") }}</span>
       </label>
 
       <label class="block">
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">Espacio de trabajo</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Espacio de trabajo") }}</span>
         <select
           v-model="workspaceId"
           class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
@@ -306,7 +315,7 @@ async function submit() {
       </label>
 
       <div v-if="editing && service">
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">Icono <span class="font-normal text-mist-400">(opcional)</span></span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Icono") }} <span class="font-normal text-mist-400">{{ t("(opcional)") }}</span></span>
         <div class="flex items-center gap-3">
           <ServiceAvatar :id="service.id" :name="name || service.name" :catalog-id="service.catalogId" :custom="shownIcon" size="lg" />
           <div class="min-w-0 flex-1">
@@ -317,13 +326,13 @@ async function submit() {
                 class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100"
                 @click="iconInput?.click()"
               >
-                <AppIcon name="image" :size="16" /> {{ shownIcon ? "Cambiar imagen…" : "Elegir imagen…" }}
+                <AppIcon name="image" :size="16" /> {{ shownIcon ? t("Cambiar imagen…") : t("Elegir imagen…") }}
               </button>
               <button v-if="shownIcon" type="button" class="rounded-lg px-3 py-1.5 text-sm text-clay hover:bg-clay/5" @click="clearIcon">
-                Usar el de la web
+                {{ t("Usar el de la web") }}
               </button>
             </div>
-            <p class="mt-1.5 text-xs text-mist-400">Sustituye al icono de la web. PNG, SVG, JPEG, WebP, GIF o ICO de hasta 512 KB.</p>
+            <p class="mt-1.5 text-xs text-mist-400">{{ t("Sustituye al icono de la web. PNG, SVG, JPEG, WebP, GIF o ICO de hasta 512 KB.") }}</p>
             <p v-if="iconError" class="mt-1 text-sm text-clay" role="alert">{{ iconError }}</p>
           </div>
           <input ref="iconInput" type="file" :accept="ACCEPTED_IMAGES" class="hidden" data-field="icon-file" @change="pickIcon" />
@@ -331,33 +340,32 @@ async function submit() {
       </div>
 
       <label v-if="editing" class="block">
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">Micrófono y cámara</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Micrófono y cámara") }}</span>
         <select
           v-model="mediaPermission"
           data-field="media"
           class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         >
-          <option value="ask">Preguntar cada vez</option>
-          <option value="allow">Permitir siempre</option>
-          <option value="deny">Denegar siempre</option>
+          <option value="ask">{{ t("Preguntar cada vez") }}</option>
+          <option value="allow">{{ t("Permitir siempre") }}</option>
+          <option value="deny">{{ t("Denegar siempre") }}</option>
         </select>
         <span v-if="service?.mediaOrigin && mediaPermission === (service.mediaPermission ?? 'ask')" class="mt-1 block text-xs text-mist-400">
-          La respuesta guardada se aplica a {{ service.mediaOrigin }}. Si la cambias, se aplicará a la dirección del servicio.
+          {{ t("La respuesta guardada se aplica a {origin}. Si la cambias, se aplicará a la dirección del servicio.", { origin: service.mediaOrigin }) }}
         </span>
         <span class="mt-1 block text-xs text-mist-400">
-          Solo para la propia web del servicio: cualquier otra web que se abra en él vuelve a preguntar. Compartir la pantalla no está
-          disponible.
+          {{ t("Solo para la propia web del servicio: cualquier otra web que se abra en él vuelve a preguntar. Compartir la pantalla no está disponible.") }}
         </span>
       </label>
 
       <p v-if="moving" class="rounded-xl bg-mist-100 px-3 py-2 text-xs leading-relaxed text-navy-700">
-        Al moverlo de espacio conserva su sesión: el perfil de navegación no cambia.
+        {{ t("Al moverlo de espacio conserva su sesión: el perfil de navegación no cambia.") }}
       </p>
       <p v-if="formError" class="text-sm text-clay" role="alert">{{ formError }}</p>
       <div class="flex justify-end gap-2 pt-1">
-        <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">Cancelar</button>
+        <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">{{ t("Cancelar") }}</button>
         <button type="submit" class="primary rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper disabled:opacity-60" :disabled="busy">
-          {{ editing ? "Guardar cambios" : "Añadir y abrir" }}
+          {{ editing ? t("Guardar cambios") : t("Añadir y abrir") }}
         </button>
       </div>
     </form>

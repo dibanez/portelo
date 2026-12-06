@@ -12,6 +12,7 @@ export interface FakeBackend {
   icons: Record<string, string>;
   workspaceLogos: Record<string, string>;
   customIcons: Record<string, string>;
+  systemLanguage: "es" | "en";
   /** Hidden services that `unload_idle_now` reports as unloaded. */
   idleUnloaded: number;
   /** What `get_memory_usage` returns; null where it cannot be measured. */
@@ -53,6 +54,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     icons: {},
     workspaceLogos: {},
     customIcons: {},
+    systemLanguage: "es",
     idleUnloaded: 0,
     memoryUsage: { totalBytes: 512 * 1024 * 1024, processes: 3 },
     downloads: [],
@@ -81,6 +83,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       icons: { ...backend.icons },
       workspaceLogos: { ...backend.workspaceLogos },
       customIcons: { ...backend.customIcons },
+      systemLanguage: backend.systemLanguage,
       downloads: structuredClone(backend.downloads),
       permissionPrompts: structuredClone(backend.permissionPrompts),
       loadWarning: backend.loadWarning,
@@ -200,7 +203,9 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       }
       return snapshot();
     },
-    update_settings: ({ theme, unloadAfterMinutes, routeLinks }) => {
+    update_settings: ({ theme, unloadAfterMinutes, routeLinks, language }) => {
+      if (language) c().language = language;
+      else delete c().language;
       if (routeLinks === false) c().routeLinks = false;
       else delete c().routeLinks;
       if (theme === "system") delete c().theme;

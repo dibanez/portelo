@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
 import { badgeText } from "../lib/unread";
@@ -87,7 +88,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <nav class="flex w-[72px] shrink-0 flex-col items-center gap-3 bg-navy-900 py-3.5" aria-label="Espacios de trabajo">
+  <nav class="flex w-[72px] shrink-0 flex-col items-center gap-3 bg-navy-900 py-3.5" :aria-label="t('Espacios de trabajo')">
     <div class="mb-1 flex size-11 items-center justify-center" title="Portelo">
       <BrandMark :size="36" on-dark />
     </div>
@@ -95,7 +96,7 @@ onBeforeUnmount(() => {
       v-for="ws in store.workspaces.value"
       :key="ws.id"
       class="group relative rounded-xl"
-      :title="`${ws.name} (arrastra para ordenar; clic derecho: más opciones)`"
+      :title="t('{name} (arrastra para ordenar; clic derecho: más opciones)', { name: ws.name })"
       :aria-label="ws.name"
       :aria-current="ws.id === store.selectedWorkspaceId.value ? 'true' : undefined"
       :data-drop-target="dropTarget === ws.id ? 'true' : undefined"
@@ -128,15 +129,15 @@ onBeforeUnmount(() => {
       <span
         v-if="store.unreadOfWorkspace(ws.id) > 0"
         class="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-clay px-1 text-center text-[10px] font-bold leading-[18px] text-white ring-2 ring-navy-900"
-        :title="`${store.unreadOfWorkspace(ws.id)} sin leer`"
+        :title="t('{n} sin leer', { n: store.unreadOfWorkspace(ws.id) })"
       >
         {{ badgeText(store.unreadOfWorkspace(ws.id)) }}
       </span>
     </button>
     <button
       class="flex size-11 items-center justify-center rounded-xl text-navy-300 ring-[1.5px] ring-navy-600 ring-inset hover:text-sea hover:ring-sea"
-      title="Nuevo espacio de trabajo"
-      aria-label="Nuevo espacio de trabajo"
+      :title="t('Nuevo espacio de trabajo')"
+      :aria-label="t('Nuevo espacio de trabajo')"
       @click="emit('create')"
     >
       <AppIcon name="plus" />
@@ -144,8 +145,8 @@ onBeforeUnmount(() => {
     <button
       class="mt-auto flex size-11 items-center justify-center rounded-xl transition"
       :class="store.state.config?.doNotDisturb ? 'bg-clay/90 text-white hover:bg-clay' : 'text-navy-300 hover:bg-navy-700 hover:text-white'"
-      :title="store.state.config?.doNotDisturb ? 'No molestar: activado. Las notificaciones están silenciadas.' : 'No molestar: desactivado'"
-      aria-label="No molestar"
+      :title="store.state.config?.doNotDisturb ? t('No molestar: activado. Las notificaciones están silenciadas.') : t('No molestar: desactivado')"
+      :aria-label="t('No molestar')"
       :aria-pressed="store.state.config?.doNotDisturb ? 'true' : 'false'"
       @click="store.setDoNotDisturb(!store.state.config?.doNotDisturb)"
     >
@@ -153,8 +154,8 @@ onBeforeUnmount(() => {
     </button>
     <button
       class="flex size-11 items-center justify-center rounded-xl text-navy-300 transition hover:bg-navy-700 hover:text-white"
-      title="Ajustes"
-      aria-label="Ajustes"
+      :title="t('Ajustes')"
+      :aria-label="t('Ajustes')"
       @click="emit('settings')"
     >
       <AppIcon name="settings" />
@@ -168,14 +169,14 @@ onBeforeUnmount(() => {
       role="menu"
     >
       <div class="truncate border-b border-mist-200 px-3 pb-2 pt-1.5 font-medium text-navy-900">{{ menu.workspace.name }}</div>
-      <button class="menu-item" role="menuitem" @click="act('edit')"><AppIcon name="edit" :size="16" /> Editar</button>
+      <button class="menu-item" role="menuitem" @click="act('edit')"><AppIcon name="edit" :size="16" /> {{ t("Editar") }}</button>
       <button
         class="menu-item disabled:cursor-not-allowed disabled:text-mist-400"
         role="menuitem"
         :disabled="store.workspaces.value[0]?.id === menu.workspace.id"
         @click="moveFromMenu(-1)"
       >
-        <AppIcon name="up" :size="16" /> Subir
+        <AppIcon name="up" :size="16" /> {{ t("Subir") }}
       </button>
       <button
         class="menu-item disabled:cursor-not-allowed disabled:text-mist-400"
@@ -183,16 +184,16 @@ onBeforeUnmount(() => {
         :disabled="store.workspaces.value.at(-1)?.id === menu.workspace.id"
         @click="moveFromMenu(1)"
       >
-        <AppIcon name="down" :size="16" /> Bajar
+        <AppIcon name="down" :size="16" /> {{ t("Bajar") }}
       </button>
       <button
         class="menu-item text-clay disabled:cursor-not-allowed disabled:text-mist-400"
         role="menuitem"
         :disabled="store.workspaces.value.length <= 1"
-        :title="store.workspaces.value.length <= 1 ? 'Debe quedar al menos un espacio' : ''"
+        :title="store.workspaces.value.length <= 1 ? t('Debe quedar al menos un espacio') : ''"
         @click="act('remove')"
       >
-        <AppIcon name="trash" :size="16" /> Eliminar…
+        <AppIcon name="trash" :size="16" /> {{ t("Eliminar…") }}
       </button>
     </div>
   </nav>

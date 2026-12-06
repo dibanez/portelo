@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../lib/i18n";
 import { computed, ref } from "vue";
 import { ACCEPTED_IMAGES as ACCEPTED, MAX_IMAGE_BYTES as MAX_LOGO_BYTES, readAsDataUrl } from "../lib/imageFile";
 import { errorMessage } from "../lib/messages";
@@ -84,20 +85,20 @@ async function submit() {
 </script>
 
 <template>
-  <ModalDialog :title="editing ? 'Editar espacio' : 'Nuevo espacio de trabajo'" @close="emit('close')">
+  <ModalDialog :title="editing ? t('Editar espacio') : t('Nuevo espacio de trabajo')" @close="emit('close')">
     <form class="space-y-4" @submit.prevent="submit">
       <label class="block">
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">Nombre</span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Nombre") }}</span>
         <input
           v-model="name"
           maxlength="60"
-          placeholder="Personal, Trabajo, Proyectos…"
+          :placeholder="t('Personal, Trabajo, Proyectos…')"
           class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
       </label>
 
       <div>
-        <span class="mb-1.5 block text-sm font-medium text-navy-800">Logo <span class="font-normal text-mist-400">(opcional)</span></span>
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Logo") }} <span class="font-normal text-mist-400">{{ t("(opcional)") }}</span></span>
         <div
           class="flex items-center gap-4 rounded-xl border border-dashed p-3 transition"
           :class="dragOver ? 'border-sea bg-sea-foam/60' : 'border-mist-200'"
@@ -113,7 +114,7 @@ async function submit() {
                 class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100"
                 @click="fileInput?.click()"
               >
-                <AppIcon name="image" :size="16" /> {{ previewLogo ? "Cambiar imagen…" : "Elegir imagen…" }}
+                <AppIcon name="image" :size="16" /> {{ previewLogo ? t("Cambiar imagen…") : t("Elegir imagen…") }}
               </button>
               <button
                 v-if="previewLogo"
@@ -121,10 +122,10 @@ async function submit() {
                 class="rounded-lg px-3 py-1.5 text-sm text-clay hover:bg-clay/5"
                 @click="clearLogo"
               >
-                Quitar
+                {{ t("Quitar") }}
               </button>
             </div>
-            <p class="mt-1.5 text-xs text-mist-400">PNG, SVG, JPEG, WebP, GIF o ICO de hasta 512 KB. También puedes arrastrarla aquí.</p>
+            <p class="mt-1.5 text-xs text-mist-400">{{ t("PNG, SVG, JPEG, WebP, GIF o ICO de hasta 512 KB. También puedes arrastrarla aquí.") }}</p>
           </div>
           <input ref="fileInput" type="file" :accept="ACCEPTED" class="hidden" @change="onFileChange" />
         </div>
@@ -137,16 +138,16 @@ async function submit() {
           type="button"
           class="text-sm text-clay disabled:cursor-not-allowed disabled:text-mist-400"
           :disabled="isLast"
-          :title="isLast ? 'Debe quedar al menos un espacio' : ''"
+          :title="isLast ? t('Debe quedar al menos un espacio') : ''"
           @click="emit('remove', workspace)"
         >
-          Eliminar espacio…
+          {{ t("Eliminar espacio…") }}
         </button>
         <span v-else />
         <div class="flex gap-2">
-          <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">Cancelar</button>
+          <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">{{ t("Cancelar") }}</button>
           <button type="submit" class="primary rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper disabled:opacity-60" :disabled="busy">
-            {{ editing || createdId ? "Guardar" : "Crear espacio" }}
+            {{ editing || createdId ? t("Guardar") : t("Crear espacio") }}
           </button>
         </div>
       </div>
