@@ -37,9 +37,12 @@ It is built with **Rust + Tauri 2** (window and webviews) and **Vue 3 + TypeScri
   | `Ctrl+F` | Find in page (`Enter` / `Shift+Enter` move between matches, `Esc` closes) |
   | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset; the level is saved per service |
   | `Alt+←` / `Alt+→` | Back / forward |
+  | `Ctrl+K` | Quick switcher: type part of a service's name, address or workspace and press `Enter` |
 
-- **Notifications.** Services show their own desktop notifications; clicking one opens its service. Each service can be silenced from its menu (a crossed bell marks it), and *Do not disturb* (the bell at the bottom of the left rail, or the tray menu) silences them all.
+- **Notifications.** Services show their own desktop notifications; clicking one opens its service. Each service can be silenced from its menu (a crossed bell marks it), and *Do not disturb* (the bell at the bottom of the left rail, or the tray menu) silences them all. The menu can also mute a service's sound (a crossed speaker marks it).
+- **Disable a service** from its menu to keep it, with its session, without loading it: it shows nothing and gives no notifications until you enable it again.
 - **Microphone and camera** for calls. The first time a service asks, Portelo asks you in a bar above the page, naming the service and the site; the answer can be remembered for that service and that site, and changed later in *Edit service* (ask every time, always allow, always deny). Screen sharing is not available yet.
+- **Links between services.** A link that would open in the browser but points to the site of another of your services (a Jira issue linked from Slack, say) opens in that service, preferring one in the same workspace. It can be turned off in *Settings*.
 - **Downloads.** Files are saved to your downloads folder (never overwriting an existing file) and announced in a bar above the content, with *Open* and *Show in folder*. *Open* is only offered for documents, images, audio, video and archives; any other file (programs, scripts, macro-enabled documents, HTML…) is only shown in its folder.
 - **Dark mode.** *Settings* offers a light, dark or system theme. It also sets the window's title bar and the colour scheme pages see, so services with their own dark mode follow it.
 
@@ -163,7 +166,7 @@ Each service uses `WebviewBuilder::data_directory(profiles/<uuid>)`. On Linux, w
 - **Navigation inside a service** allows `http`, `https`, `about` and `blob`. Top-level `data:` navigation is blocked, since it can draw a fake form with no origin to show. `mailto:` and `tel:` open in the system app; any other scheme is blocked.
 - **New windows** (`target=_blank`, `window.open`):
   - Sign-in popups (`about:blank`, commonly used for OAuth, and known identity providers such as `accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com` or `github.com`) open in a Portelo window related to its opener: they share the profile and keep `window.opener`. These windows have no IPC access, only navigate to `http(s)`, and are closed when the service is unloaded or deleted. Their title always shows the current domain, so a page cannot pose as a Portelo or identity-provider dialog. Popups are not restricted to a fixed domain list because corporate SSO (Okta, Keycloak, ADFS…) uses custom domains and chained redirects.
-  - Any other `http(s)` link opens in the system browser. Other schemes are denied.
+  - Any other `http(s)` link opens in the system browser, or in another service when it points to that service's site (scheme, host and port; a leading `www.` is ignored). Other schemes are denied. Tauri's opener plugin is configured not to inject its link script into pages, so service pages get no Portelo script for links.
 - **Downloads** are accepted only as plain files directly inside the downloads folder. The interface refers to them by an ID, never by path, and *Open* only accepts an allowlist of inert file types (`src-tauri/src/downloads.rs`).
 - **Web permissions:** notifications are granted (WebKitGTK shows them as desktop notifications) unless the service is silenced or *Do not disturb* is on. Microphone and camera follow the service's stored answer, which only applies to the origin (scheme, host and port) it was given for, so another site opened inside the service is asked again; otherwise they ask the user in Portelo's own interface, outside the page, so a page cannot imitate or hide the prompt; requests still waiting are denied when the service is unloaded. Device names are only exposed to services allowed to use them. Geolocation, screen sharing and any other request are denied, which is the WebKitGTK default.
 
@@ -184,6 +187,7 @@ Linux is the supported platform. Windows and macOS builds have not been verified
 | Sign-in popups | `window_features` must share the opener's WebView2 environment. | Must share the same `WKWebViewConfiguration`. |
 | Microphone and camera prompts, silencing notifications, back/forward availability | Not implemented yet: requests keep the engine's default, notifications are not filtered and both history buttons stay enabled. | Same as Windows. |
 | Memory usage | Not measured yet: *Settings* says it is not available. Unloading idle views works. | Same as Windows. |
+| Muting a service's sound | Not implemented yet: the option is stored but the sound keeps playing. | Same as Windows. |
 | Shortcuts inside a service, find in page | Not implemented yet: shortcuts only work while the Portelo interface has the focus, and find in page reports that it is unavailable. | Same as Windows. |
 | Drag to reorder | The main webview disables Tauri's drag-and-drop handler (`disable_drag_drop_handler`) so HTML5 drag works. | No changes needed. |
 

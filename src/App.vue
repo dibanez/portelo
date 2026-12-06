@@ -6,6 +6,7 @@ import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
 import DeleteWorkspaceDialog from "./components/DeleteWorkspaceDialog.vue";
 import DownloadsBar from "./components/DownloadsBar.vue";
 import PermissionBar from "./components/PermissionBar.vue";
+import QuickSwitcher from "./components/QuickSwitcher.vue";
 import ServiceDialog from "./components/ServiceDialog.vue";
 import ServiceSidebar from "./components/ServiceSidebar.vue";
 import ServiceToolbar from "./components/ServiceToolbar.vue";
@@ -82,6 +83,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     />
     <DeleteWorkspaceDialog v-if="dialog?.kind === 'deleteWorkspace'" :workspace="dialog.workspace" @close="dialog = null" />
     <ServiceDialog v-if="dialog?.kind === 'service'" :service="dialog.service" @close="dialog = null" />
+    <QuickSwitcher v-if="store.state.quickSwitch && !dialog" @close="store.closeQuickSwitch()" />
     <SettingsDialog v-if="dialog?.kind === 'settings'" @close="dialog = null" />
     <DeleteServiceDialog v-if="dialog?.kind === 'delete'" :service="dialog.service" @close="dialog = null" />
   </div>

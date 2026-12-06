@@ -71,10 +71,13 @@ export const api = {
   setServiceIcon: (id: string, data: string) => invoke<string>("set_service_icon", { id, data }),
   removeServiceIcon: (id: string) => invoke<void>("remove_service_icon", { id }),
   setKeepLoaded: (id: string, keep: boolean) => invoke<AppConfig>("set_keep_loaded", { id, keep }),
-  updateSettings: (theme: Theme, unloadAfterMinutes: number | null) =>
-    invoke<AppConfig>("update_settings", { theme, unloadAfterMinutes }),
+  updateSettings: (theme: Theme, unloadAfterMinutes: number | null, routeLinks: boolean) =>
+    invoke<AppConfig>("update_settings", { theme, unloadAfterMinutes, routeLinks }),
   unloadIdleNow: () => invoke<number>("unload_idle_now"),
   getMemoryUsage: () => invoke<MemoryUsage | null>("get_memory_usage"),
+  setServiceAudioMuted: (id: string, muted: boolean) => invoke<AppConfig>("set_service_audio_muted", { id, muted }),
+  setServiceDisabled: (id: string, disabled: boolean) => invoke<AppConfig>("set_service_disabled", { id, disabled }),
+  navigateService: (id: string, url: string) => invoke<void>("navigate_service", { id, url }),
 };
 
 export interface StatusEvent {
@@ -143,6 +146,11 @@ export interface NavigationEvent extends NavigationState {
 
 export function onServiceNavigation(handler: (event: NavigationEvent) => void): Promise<UnlistenFn> {
   return listen<NavigationEvent>("service-navigation", (e) => handler(e.payload));
+}
+
+/** A link clicked in a service belongs to another service's site. */
+export function onOpenInService(handler: (payload: { serviceId: string; url: string }) => void): Promise<UnlistenFn> {
+  return listen<{ serviceId: string; url: string }>("open-in-service", (e) => handler(e.payload));
 }
 
 export function onDoNotDisturbChanged(handler: (enabled: boolean) => void): Promise<UnlistenFn> {

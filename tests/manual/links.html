@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Links test</title>
+<style>
+  a { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font: 24px sans-serif; }
+</style>
+<!-- One link over the whole page, opening `?to=` in a new window (target=_blank). -->
+<a target="_blank">Open link</a>
+<script>
+  const to = new URLSearchParams(location.search).get("to") ?? "https://example.com/";
+  const link = document.querySelector("a");
+  link.href = to;
+  link.textContent = `Open ${to}`;
+  link.addEventListener("click", (event) => {
+    fetch(`/report?instance=links&clicked=1&t=${Date.now()}`);
+    // ?open=1 uses window.open instead of the link itself.
+    if (new URLSearchParams(location.search).get("open")) {
+      event.preventDefault();
+      window.open(to);
+    }
+  });
+</script>

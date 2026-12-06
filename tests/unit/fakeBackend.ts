@@ -200,7 +200,9 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       }
       return snapshot();
     },
-    update_settings: ({ theme, unloadAfterMinutes }) => {
+    update_settings: ({ theme, unloadAfterMinutes, routeLinks }) => {
+      if (routeLinks === false) c().routeLinks = false;
+      else delete c().routeLinks;
       if (theme === "system") delete c().theme;
       else c().theme = theme;
       if (unloadAfterMinutes == null) delete c().unloadAfterMinutes;
@@ -208,6 +210,24 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       return snapshot();
     },
     unload_idle_now: () => backend.idleUnloaded,
+    set_service_audio_muted: ({ id, muted }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) {
+        if (muted) s.audioMuted = true;
+        else delete s.audioMuted;
+      }
+      return snapshot();
+    },
+    set_service_disabled: ({ id, disabled }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) {
+        if (disabled) s.disabled = true;
+        else delete s.disabled;
+      }
+      if (disabled) delete backend.views[id];
+      return snapshot();
+    },
+    navigate_service: () => undefined,
     get_memory_usage: () => backend.memoryUsage,
     set_do_not_disturb: ({ enabled }) => {
       if (enabled) c().doNotDisturb = true;

@@ -24,6 +24,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   download_not_found: "Esa descarga ya no está en la lista.",
   download_missing: "El archivo descargado ya no está en la carpeta de descargas.",
   download_unsafe: "Portelo solo abre directamente documentos, imágenes, audio, vídeo y archivos comprimidos. Abre este desde su carpeta si confías en él.",
+  service_disabled: "Ese servicio está desactivado. Actívalo para abrirlo.",
   invalid_idle_time: "Elige entre 5 minutos y 24 horas.",
   permission_request_not_found: "Esa petición de permiso ya no está pendiente.",
   unsupported: "Esta función no está disponible en este sistema.",

@@ -74,6 +74,13 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 3. In *Editar servicio*, choose an image as its icon: the sidebar and the toolbar show it. *Usar el de la web* goes back to the site's icon.
 4. Choose *Oscuro* in *Ajustes*: the content area, dialogs and menus turn dark, the window's title bar too, and sites with their own dark mode (GitHub, Slack…) switch after a reload. *Como el sistema* follows the desktop setting live.
 
+## 9. Quick switcher, sound, disabled services, links between services
+
+1. Press `Ctrl+K`, also with the focus inside a service: type part of a name, address or workspace and press `Enter`; the service opens in its workspace.
+2. Play a video in a service and choose *Silenciar sonido* in its menu: the sound stops and a crossed speaker appears next to its name.
+3. Choose *Desactivar servicio*: it greys out, its view is unloaded and it gives no notifications; opening it shows *Activar*, which loads it signed in.
+4. With Slack and Jira (or any two services) in Portelo, click a Jira link in Slack: Jira opens at that issue instead of the browser. With *Abrir en Portelo los enlaces a otros servicios* off in *Ajustes*, it opens in the browser again. Links to sites that are not services still open in the browser.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

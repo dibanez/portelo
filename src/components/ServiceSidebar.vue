@@ -19,7 +19,7 @@ const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) === "1");
 const menuFor = ref<string | null>(null);
 /** Fixed position of the menu when folded, so the scrolling list does not clip it. */
 const menuPosition = ref<{ left: number; top: number } | null>(null);
-const MENU_HEIGHT = 360;
+const MENU_HEIGHT = 430;
 const dragging = ref<string | null>(null);
 const dropTarget = ref<string | null>(null);
 
@@ -154,7 +154,8 @@ onBeforeUnmount(() => {
         >
           <button
             class="flex min-w-0 items-center gap-3 text-left"
-            :class="collapsed ? '' : 'flex-1'"
+            :class="[collapsed ? '' : 'flex-1', service.disabled ? 'opacity-50' : '']"
+            :data-disabled="service.disabled ? 'true' : undefined"
             :title="collapsed ? `${service.name} · ${host(service.url)} (clic derecho: opciones)` : undefined"
             :aria-label="collapsed ? service.name : undefined"
             @click="store.selectService(service.id)"
@@ -188,6 +189,14 @@ onBeforeUnmount(() => {
               <span class="min-w-0 flex-1">
                 <span class="flex items-center gap-1 truncate text-sm font-medium">
                   <span class="truncate">{{ service.name }}</span>
+                  <AppIcon
+                    v-if="service.audioMuted"
+                    name="volumeOff"
+                    :size="13"
+                    class="shrink-0 text-navy-300"
+                    role="img"
+                    aria-label="Sonido silenciado"
+                  />
                   <AppIcon
                     v-if="service.muted"
                     name="bellOff"
@@ -245,6 +254,10 @@ onBeforeUnmount(() => {
             <AppIcon :name="service.muted ? 'bell' : 'bellOff'" :size="16" />
             {{ service.muted ? "Activar notificaciones" : "Silenciar notificaciones" }}
           </button>
+          <button class="menu-item" role="menuitem" @click="menuAction(() => store.setAudioMuted(service.id, !service.audioMuted))">
+            <AppIcon :name="service.audioMuted ? 'volume' : 'volumeOff'" :size="16" />
+            {{ service.audioMuted ? "Activar sonido" : "Silenciar sonido" }}
+          </button>
           <button
             class="menu-item"
             role="menuitemcheckbox"
@@ -263,6 +276,14 @@ onBeforeUnmount(() => {
             @click="menuAction(() => store.unload(service.id))"
           >
             <AppIcon name="power" :size="16" /> Descargar vista
+          </button>
+          <button
+            class="menu-item"
+            role="menuitem"
+            :title="service.disabled ? undefined : 'Deja de cargarse y de avisar, sin perder la sesión'"
+            @click="menuAction(() => store.setDisabled(service.id, !service.disabled))"
+          >
+            <AppIcon name="block" :size="16" /> {{ service.disabled ? "Activar servicio" : "Desactivar servicio" }}
           </button>
           <button class="menu-item text-clay" role="menuitem" @click="menuAction(() => emit('remove', service))">
             <AppIcon name="trash" :size="16" /> Eliminar…

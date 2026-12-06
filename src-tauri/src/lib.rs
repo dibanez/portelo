@@ -10,6 +10,7 @@ mod idle;
 mod linux_layout;
 mod media;
 mod navigation;
+mod routing;
 mod shortcuts;
 mod theme;
 mod tray;
@@ -50,7 +51,14 @@ pub fn run() {
                 .level(log::LevelFilter::Info)
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
+        // The plugin's link script would run in every service page and send
+        // target=_blank clicks over IPC, which service pages may not use:
+        // those links go through `on_new_window` instead.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .setup(|app| {
             let data_dir = match std::env::var_os(DATA_DIR_ENV) {
                 Some(dir) => PathBuf::from(dir),
@@ -142,6 +150,9 @@ pub fn run() {
             commands::update_settings,
             commands::unload_idle_now,
             commands::get_memory_usage,
+            commands::set_service_audio_muted,
+            commands::set_service_disabled,
+            commands::navigate_service,
             commands::answer_permission_request,
         ])
         .run(tauri::generate_context!())

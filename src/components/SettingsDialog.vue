@@ -24,6 +24,7 @@ const UNLOAD_CHOICES: { value: number | null; label: string }[] = [
 const config = store.state.config;
 const theme = ref<Theme>(config?.theme ?? "system");
 const unloadAfter = ref<number | null>(config?.unloadAfterMinutes ?? null);
+const routeLinks = ref(config?.routeLinks ?? true);
 // Keep a value stored by hand (or an older version) selectable.
 const unloadChoices = computed(() =>
   UNLOAD_CHOICES.some((c) => c.value === unloadAfter.value)
@@ -55,7 +56,7 @@ async function submit() {
   error.value = null;
   busy.value = true;
   try {
-    await store.updateSettings(theme.value, unloadAfter.value);
+    await store.updateSettings(theme.value, unloadAfter.value, routeLinks.value);
     emit("close");
   } catch (e) {
     error.value = errorMessage(e);
@@ -98,6 +99,17 @@ onMounted(refreshMemory);
         <span class="mt-1 block text-xs text-mist-400">
           Libera memoria sin cerrar la sesión: la vista se vuelve a cargar al abrirla. Mientras está descargado, un servicio no avisa
           de nada; usa «Mantener siempre cargado» en su menú para los que necesites.
+        </span>
+      </label>
+
+      <label class="flex items-start gap-3">
+        <input v-model="routeLinks" type="checkbox" data-field="route-links" class="mt-1 size-4 accent-sea-deep" />
+        <span>
+          <span class="block text-sm font-medium text-navy-800">Abrir en Portelo los enlaces a otros servicios</span>
+          <span class="block text-xs text-mist-400">
+            Un enlace a la web de otro de tus servicios (por ejemplo, a Jira desde Slack) se abre en ese servicio en vez de en el
+            navegador.
+          </span>
         </span>
       </label>
 

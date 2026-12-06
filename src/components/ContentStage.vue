@@ -65,6 +65,15 @@ onBeforeUnmount(() => {
       Elige un servicio en la barra lateral.
     </div>
 
+    <div v-else-if="service.disabled" class="max-w-sm text-center">
+      <ServiceAvatar :id="service.id" :name="service.name" :catalog-id="service.catalogId" size="lg" class="mx-auto opacity-60" />
+      <h2 class="mt-4 text-lg font-bold text-navy-900">{{ service.name }} está desactivado</h2>
+      <p class="mt-1 text-sm text-slate">No se carga ni avisa de nada. Su sesión se conserva.</p>
+      <button class="mt-4 rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper" @click="store.setDisabled(service.id, false)">
+        Activar
+      </button>
+    </div>
+
     <div v-else-if="failure" class="max-w-md rounded-2xl bg-surface p-6 shadow-sm ring-1 ring-mist-200" role="alert">
       <div class="flex items-start gap-3">
         <span class="mt-0.5 text-clay"><AppIcon name="alert" :size="22" /></span>

@@ -22,6 +22,7 @@ pub enum Shortcut {
     ZoomReset,
     Back,
     Forward,
+    QuickSwitch,
 }
 
 impl Shortcut {
@@ -38,6 +39,7 @@ impl Shortcut {
             Shortcut::ZoomReset => "zoom-reset".into(),
             Shortcut::Back => "back".into(),
             Shortcut::Forward => "forward".into(),
+            Shortcut::QuickSwitch => "quick-switch".into(),
         }
     }
 }
@@ -78,6 +80,7 @@ pub fn shortcut_for(key: &str, ctrl: bool, shift: bool, alt: bool) -> Option<Sho
         "Page_Up" => Some(Shortcut::PreviousService),
         "r" | "R" | "F5" => Some(Shortcut::Reload),
         "f" | "F" => Some(Shortcut::Find),
+        "k" | "K" => Some(Shortcut::QuickSwitch),
         "plus" | "equal" | "KP_Add" => Some(Shortcut::ZoomIn),
         "minus" | "underscore" | "KP_Subtract" => Some(Shortcut::ZoomOut),
         "0" | "KP_0" => Some(Shortcut::ZoomReset),
@@ -100,6 +103,7 @@ pub fn all_actions() -> Vec<String> {
             Shortcut::ZoomReset,
             Shortcut::Back,
             Shortcut::Forward,
+            Shortcut::QuickSwitch,
         ]
         .map(Shortcut::action),
     );
@@ -146,6 +150,7 @@ mod tests {
             Some(Shortcut::Reload)
         );
         assert_eq!(ctrl("f"), Some(Shortcut::Find));
+        assert_eq!(ctrl("k"), Some(Shortcut::QuickSwitch));
         assert_eq!(ctrl("plus"), Some(Shortcut::ZoomIn));
         assert_eq!(ctrl("equal"), Some(Shortcut::ZoomIn));
         assert_eq!(ctrl("KP_Add"), Some(Shortcut::ZoomIn));
@@ -186,6 +191,6 @@ mod tests {
     fn action_names_are_stable() {
         assert_eq!(Shortcut::Workspace(2).action(), "workspace:2");
         assert_eq!(Shortcut::ZoomReset.action(), "zoom-reset");
-        assert_eq!(all_actions().len(), 18);
+        assert_eq!(all_actions().len(), 19);
     }
 }

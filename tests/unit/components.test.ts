@@ -466,6 +466,22 @@ describe("ServiceSidebar", () => {
     expect(sidebar.emitted("remove")?.[0]?.[0]).toMatchObject({ id: "a" });
   });
 
+  it("mutes the sound and disables a service from its menu", async () => {
+    const sidebar = await open();
+    const item = (text: string) => sidebar.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    await item("Silenciar sonido")?.trigger("click");
+    await flush();
+    expect(sidebar.find('[aria-label="Sonido silenciado"]').exists()).toBe(true);
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    await item("Desactivar servicio")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("set_service_disabled")).toEqual([{ id: "a", disabled: true }]);
+    expect(sidebar.find('[data-disabled="true"]').exists()).toBe(true);
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    expect(item("Activar servicio")).toBeDefined();
+  });
+
   it("keeps a service always loaded", async () => {
     const sidebar = await open();
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
@@ -573,6 +589,43 @@ describe("WorkspaceRail", () => {
   });
 });
 
+describe("QuickSwitcher", () => {
+  async function open() {
+    const QuickSwitcher = await component("QuickSwitcher");
+    const dialog = track(mount(QuickSwitcher, { attachTo: document.body }));
+    await flush();
+    return dialog;
+  }
+
+  it("filters services of every workspace and opens the chosen one", async () => {
+    const dialog = await open();
+    expect(dialog.findAll('[role="option"]')).toHaveLength(3);
+    const input = dialog.find('input[aria-label="Buscar servicio"]');
+    expect(document.activeElement).toBe(input.element);
+    await input.setValue("home");
+    expect(dialog.findAll('[role="option"]')).toHaveLength(1);
+    expect(dialog.find('[role="option"]').text()).toContain("Home");
+    await input.setValue("zzz");
+    expect(dialog.text()).toContain("Ningún servicio coincide con «zzz»");
+    await input.setValue("");
+    await input.trigger("keydown", { key: "ArrowDown" });
+    await input.trigger("keydown", { key: "ArrowDown" });
+    expect(dialog.findAll('[role="option"]')[2]?.attributes("aria-selected")).toBe("true");
+    await input.trigger("keydown", { key: "Enter" });
+    await flush();
+    expect(dialog.emitted("close")).toHaveLength(1);
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("c");
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+  });
+
+  it("opens a service with a click", async () => {
+    const dialog = await open();
+    await dialog.findAll('[role="option"]')[1]?.trigger("click");
+    await flush();
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("b");
+  });
+});
+
 describe("SettingsDialog", () => {
   async function open() {
     const SettingsDialog = await component("SettingsDialog");
@@ -605,10 +658,18 @@ describe("SettingsDialog", () => {
     await dialog.find('[data-field="unload"]').setValue("30");
     await dialog.find("form").trigger("submit");
     await flush();
-    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30 }]);
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true }]);
     expect(dialog.emitted("close")).toHaveLength(1);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     await store.updateSettings("system", null);
+  });
+
+  it("can keep links in the system browser", async () => {
+    const dialog = await open();
+    await dialog.find('[data-field="route-links"]').setValue(false);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_settings")[0]).toMatchObject({ routeLinks: false });
   });
 
   it("shows why the settings could not be saved", async () => {
@@ -894,6 +955,17 @@ describe("ContentStage", () => {
     await flush();
     expect(backend.callsTo("open_service_in_browser")).toEqual([{ id: "a" }]);
     expect(backend.callsTo("retry_service")[0]?.id).toBe("a");
+  });
+
+  it("offers to enable a disabled service", async () => {
+    await start((b) => (b.config.services[0]!.disabled = true));
+    const stage = await open();
+    await flush();
+    expect(stage.text()).toContain("A está desactivado");
+    await stage.findAll("button").find((b) => b.text() === "Activar")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("set_service_disabled")).toEqual([{ id: "a", disabled: false }]);
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("a");
   });
 
   it("offers to reopen an unloaded service", async () => {

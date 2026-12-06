@@ -38,6 +38,9 @@ const APP_COMMANDS: &[&str] = &[
     "update_settings",
     "unload_idle_now",
     "get_memory_usage",
+    "set_service_audio_muted",
+    "set_service_disabled",
+    "navigate_service",
 ];
 
 fn main() {

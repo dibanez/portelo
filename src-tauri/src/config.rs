@@ -55,6 +55,12 @@ pub struct Service {
     /// Never unload this view automatically (it keeps notifying).
     #[serde(default, skip_serializing_if = "is_false")]
     pub keep_loaded: bool,
+    /// The sound of its pages is muted.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub audio_muted: bool,
+    /// Kept with its session but never loaded, so it shows and notifies nothing.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disabled: bool,
 }
 
 impl Service {
@@ -123,6 +129,18 @@ pub struct AppConfig {
     /// keeps them loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unload_after_minutes: Option<u32>,
+    /// Links to the site of another service open in that service instead of
+    /// the system browser.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub route_links: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -160,6 +178,7 @@ impl Default for AppConfig {
             do_not_disturb: false,
             theme: Theme::System,
             unload_after_minutes: None,
+            route_links: true,
         }
     }
 }
@@ -481,6 +500,8 @@ mod tests {
             media_permission: MediaPermission::Ask,
             media_origin: None,
             keep_loaded: false,
+            audio_muted: false,
+            disabled: false,
         }
     }
 

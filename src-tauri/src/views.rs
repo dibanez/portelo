@@ -155,6 +155,9 @@ impl ViewManager {
     ) -> AppResult<()> {
         let store = app.state::<ConfigStore>();
         let service = store.snapshot().service(service_id)?.clone();
+        if service.disabled {
+            return Err(AppError::ServiceDisabled(service_id.to_string()));
+        }
         let needs_webview = {
             let mut state = self.lock();
             state.set_active(Some(service_id));
@@ -169,7 +172,14 @@ impl ViewManager {
         };
         if needs_webview {
             let url = Url::parse(&service.url).map_err(|e| AppError::UrlInvalid(e.to_string()))?;
-            if let Err(err) = self.create_webview(app, service_id, url, service.zoom, bounds) {
+            if let Err(err) = self.create_webview(
+                app,
+                service_id,
+                url,
+                service.zoom,
+                service.audio_muted,
+                bounds,
+            ) {
                 self.lock().views.remove(service_id);
                 emit_status(app, service_id, None);
                 return Err(err);
@@ -259,6 +269,19 @@ impl ViewManager {
             webview.set_zoom(level)?;
         }
         Ok(())
+    }
+
+    /// Mutes or unmutes the sound of a loaded service; others get it when created.
+    pub fn set_audio_muted<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        muted: bool,
+    ) -> AppResult<()> {
+        match app.get_webview(&service_label(service_id)) {
+            Some(webview) => set_audio_muted(&webview, muted),
+            None => Ok(()),
+        }
     }
 
     /// Finds `query` in the page of a loaded service. `again` moves to the
@@ -366,6 +389,7 @@ impl ViewManager {
         service_id: &str,
         url: Url,
         zoom: Option<f64>,
+        audio_muted: bool,
         bounds: Bounds,
     ) -> AppResult<()> {
         let window = app
@@ -430,6 +454,11 @@ impl ViewManager {
         if let Some(level) = zoom {
             webview.set_zoom(crate::zoom::sanitize(level))?;
         }
+        if audio_muted {
+            if let Err(e) = set_audio_muted(&webview, true) {
+                log::warn!("cannot mute service {service_id}: {e}");
+            }
+        }
         webview.navigate(url)?;
         Ok(())
     }
@@ -438,6 +467,21 @@ impl ViewManager {
 fn loaded_webview<R: Runtime>(app: &AppHandle<R>, service_id: &str) -> AppResult<Webview<R>> {
     app.get_webview(&service_label(service_id))
         .ok_or_else(|| AppError::Webview("service is not loaded".to_string()))
+}
+
+#[cfg(target_os = "linux")]
+fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        use webkit2gtk::WebViewExt;
+        platform.inner().set_is_muted(muted);
+    })?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_audio_muted<R: Runtime>(_webview: &Webview<R>, _muted: bool) -> AppResult<()> {
+    // TODO(windows, macos): ICoreWebView2_8::put_IsMuted / WKWebView private API.
+    Err(AppError::Unsupported)
 }
 
 #[cfg(target_os = "linux")]
@@ -553,8 +597,9 @@ fn emit_find_result<R: Runtime>(app: &AppHandle<R>, service_id: &str, matches: u
 /// Forwards a shortcut pressed inside a service to the UI.
 fn forward_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut: crate::shortcuts::Shortcut) {
     use crate::shortcuts::{Shortcut, ShortcutPayload, SHORTCUT_EVENT};
-    // The find bar lives in the UI webview, which needs the keyboard focus.
-    if shortcut == Shortcut::Find {
+    // The find bar and the quick switcher live in the UI webview, which
+    // needs the keyboard focus.
+    if matches!(shortcut, Shortcut::Find | Shortcut::QuickSwitch) {
         if let Some(main) = app.get_webview(MAIN_WEBVIEW) {
             let _ = main.set_focus();
         }
@@ -689,11 +734,32 @@ fn new_window_handler<R: Runtime>(
                 }
             }
         }
-        NewWindowDecision::SystemBrowser | NewWindowDecision::OpenExternally => {
+        NewWindowDecision::SystemBrowser => {
+            let config = app.state::<ConfigStore>().snapshot();
+            match crate::routing::route_target(&config, &service_id, &url) {
+                Some(target) => route_link(&app, target, &url),
+                None => open_externally(&app, &url),
+            }
+            NewWindowResponse::Deny
+        }
+        NewWindowDecision::OpenExternally => {
             open_externally(&app, &url);
             NewWindowResponse::Deny
         }
         NewWindowDecision::Deny => NewWindowResponse::Deny,
+    }
+}
+
+/// Asks the UI to open `url` in the service `target`.
+fn route_link<R: Runtime>(app: &AppHandle<R>, target: String, url: &Url) {
+    use crate::routing::{RoutePayload, ROUTE_EVENT};
+    log::info!("link routed to service {target}");
+    let payload = RoutePayload {
+        service_id: target,
+        url: url.to_string(),
+    };
+    if let Err(e) = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), ROUTE_EVENT, payload) {
+        log::warn!("cannot route link: {e}");
     }
 }
 

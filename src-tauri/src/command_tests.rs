@@ -71,6 +71,11 @@ fn harness() -> Harness {
             commands::update_settings,
             commands::unload_idle_now,
             commands::get_memory_usage,
+            commands::set_service_audio_muted,
+            commands::set_service_disabled,
+            commands::retry_service,
+            commands::show_service,
+            commands::navigate_service,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build mock app");
@@ -641,23 +646,25 @@ fn stores_settings_and_keep_loaded() {
     let h = harness();
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "dark", "unloadAfterMinutes": 30 }),
+        json!({ "theme": "dark", "unloadAfterMinutes": 30, "routeLinks": false }),
     );
     assert_eq!(config["theme"], "dark");
     assert_eq!(config["unloadAfterMinutes"], 30);
+    assert_eq!(config["routeLinks"], false);
     assert_eq!(
         h.error_code(
             "update_settings",
-            json!({ "theme": "light", "unloadAfterMinutes": 1 })
+            json!({ "theme": "light", "unloadAfterMinutes": 1, "routeLinks": true })
         ),
         "invalid_idle_time"
     );
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "system", "unloadAfterMinutes": null }),
+        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true }),
     );
     assert!(config.get("theme").is_none());
     assert!(config.get("unloadAfterMinutes").is_none());
+    assert!(config.get("routeLinks").is_none());
 
     let id = add(&h, "Mail");
     let config = h.ok("set_keep_loaded", json!({ "id": id, "keep": true }));
@@ -676,4 +683,70 @@ fn reports_memory_usage() {
     let h = harness();
     let usage = h.ok("get_memory_usage", json!({}));
     assert!(usage["totalBytes"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn mutes_audio_and_disables_services() {
+    let h = harness();
+    let id = add(&h, "Radio");
+    let config = h.ok(
+        "set_service_audio_muted",
+        json!({ "id": id, "muted": true }),
+    );
+    assert_eq!(config["services"][0]["audioMuted"], true);
+
+    let config = h.ok(
+        "set_service_disabled",
+        json!({ "id": id, "disabled": true }),
+    );
+    assert_eq!(config["services"][0]["disabled"], true);
+    // Showing a disabled service selects it but loads nothing.
+    let bounds = json!({ "x": 0, "y": 0, "width": 800, "height": 600 });
+    let config = h.ok("show_service", json!({ "id": id, "bounds": bounds }));
+    assert_eq!(
+        config["selectedServiceByWorkspace"][h.first_workspace()],
+        id
+    );
+    assert_eq!(h.ok("get_state", json!({}))["views"], json!({}));
+    assert_eq!(
+        h.error_code("retry_service", json!({ "id": id, "bounds": bounds })),
+        "service_disabled"
+    );
+    let config = h.ok(
+        "set_service_disabled",
+        json!({ "id": id, "disabled": false }),
+    );
+    assert!(config["services"][0].get("disabled").is_none());
+    assert_eq!(
+        h.error_code(
+            "set_service_disabled",
+            json!({ "id": "missing", "disabled": true })
+        ),
+        "service_not_found"
+    );
+}
+
+#[test]
+fn navigates_services_only_within_their_site() {
+    let h = harness();
+    let id = add(&h, "Meet");
+    // Not loaded: nothing to navigate, but the address is still checked.
+    h.ok(
+        "navigate_service",
+        json!({ "id": id, "url": "https://meet.example.com/abc" }),
+    );
+    assert_eq!(
+        h.error_code(
+            "navigate_service",
+            json!({ "id": id, "url": "https://evil.example/" })
+        ),
+        "url_invalid"
+    );
+    assert_eq!(
+        h.error_code(
+            "navigate_service",
+            json!({ "id": id, "url": "javascript:alert(1)" })
+        ),
+        "url_invalid"
+    );
 }

@@ -473,7 +473,7 @@ describe("custom icons", () => {
 describe("settings", () => {
   it("stores the theme and the idle time, and applies the theme", async () => {
     await store.updateSettings("dark", 30);
-    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30 }]);
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true }]);
     expect(store.state.config?.theme).toBe("dark");
     await flush();
     expect(document.documentElement.classList.contains("dark")).toBe(true);
@@ -495,5 +495,55 @@ describe("settings", () => {
     expect(store.activeService.value?.keepLoaded).toBeUndefined();
     backend.idleUnloaded = 2;
     expect(await store.unloadIdleNow()).toBe(2);
+  });
+});
+
+describe("quick switch, sound, disabled services and routed links", () => {
+  it("opens the quick switcher from its shortcut", async () => {
+    await store.runShortcut("quick-switch");
+    expect(store.state.quickSwitch).toBe(true);
+    store.closeQuickSwitch();
+    expect(store.state.quickSwitch).toBe(false);
+  });
+
+  it("mutes the sound of a service", async () => {
+    await store.setAudioMuted("a", true);
+    expect(backend.callsTo("set_service_audio_muted")).toEqual([{ id: "a", muted: true }]);
+    expect(store.activeService.value?.audioMuted).toBe(true);
+  });
+
+  it("disables a service, drops its unread count and skips it when cycling", async () => {
+    store.state.titles.b = "(4) Chat";
+    expect(store.unreadOf("b")).toBe(4);
+    await store.setDisabled("b", true);
+    expect(store.unreadOf("b")).toBe(0);
+    expect(store.state.titles.b).toBeUndefined();
+    await store.cycleService(1);
+    expect(backend.callsTo("show_service").at(-1)?.id ?? "a").toBe("a");
+
+    await store.selectService("b");
+    await store.setDisabled("b", false);
+    // Enabling the service on screen opens it.
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("b");
+  });
+
+  it("opens a routed link in its service, in any workspace", async () => {
+    backend.emit("open-in-service", { serviceId: "c", url: "https://c.example.com/page" });
+    await flush();
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+    expect(backend.callsTo("navigate_service")).toEqual([{ id: "c", url: "https://c.example.com/page" }]);
+  });
+
+  it("ignores links routed to a disabled or unknown service", async () => {
+    await store.setDisabled("c", true);
+    backend.emit("open-in-service", { serviceId: "c", url: "https://c.example.com/" });
+    backend.emit("open-in-service", { serviceId: "zz", url: "https://z.example.com/" });
+    await flush();
+    expect(backend.callsTo("navigate_service")).toEqual([]);
+  });
+
+  it("stores whether links are routed", async () => {
+    await store.updateSettings("system", null, false);
+    expect(store.state.config?.routeLinks).toBe(false);
   });
 });

@@ -15,6 +15,7 @@ export const SHORTCUT_ACTIONS = [
   "zoom-reset",
   "back",
   "forward",
+  "quick-switch",
 ] as const;
 
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
@@ -59,6 +60,9 @@ export function shortcutFor(event: KeyInput): ShortcutAction | null {
     case "f":
     case "F":
       return "find";
+    case "k":
+    case "K":
+      return "quick-switch";
     case "+":
     case "=":
       return "zoom-in";

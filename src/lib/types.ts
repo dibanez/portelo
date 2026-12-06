@@ -19,6 +19,10 @@ export interface Service {
   mediaOrigin?: string;
   /** Never unloaded automatically, so it keeps notifying. */
   keepLoaded?: boolean;
+  /** The sound of its pages is muted. */
+  audioMuted?: boolean;
+  /** Kept with its session but never loaded. */
+  disabled?: boolean;
 }
 
 export type MediaPermission = "ask" | "allow" | "deny";
@@ -35,6 +39,8 @@ export interface AppConfig {
   theme?: Theme;
   /** Hidden services are unloaded after this many minutes; absent means never. */
   unloadAfterMinutes?: number;
+  /** Links to another service's site open in that service; absent means true. */
+  routeLinks?: boolean;
 }
 
 export type Theme = "system" | "light" | "dark";

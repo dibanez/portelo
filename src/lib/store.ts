@@ -5,6 +5,7 @@ import {
   onDownload,
   onFindResult,
   onNotificationClicked,
+  onOpenInService,
   onPermissionRequest,
   onPermissionRequestDone,
   onServiceNavigation,
@@ -49,6 +50,8 @@ const state = reactive({
   workspaceLogos: {} as Record<string, string>,
   /** Icons chosen by the user, by service id. */
   customIcons: {} as Record<string, string>,
+  /** The quick switcher (Ctrl+K) is open. */
+  quickSwitch: false,
   notice: null as Notice | null,
   /** Content area in logical pixels; null until it has been measured. */
   bounds: null as Bounds | null,
@@ -95,6 +98,7 @@ const activeService = computed<Service | null>(
 const unreadByService = computed(() => {
   const counts: Record<string, number> = {};
   for (const service of state.config?.services ?? []) {
+    if (service.disabled) continue;
     const count = unreadFromTitle(state.titles[service.id]);
     if (count > 0) counts[service.id] = count;
   }
@@ -214,6 +218,7 @@ export const store = {
     await onServiceNavigation(({ serviceId, canGoBack, canGoForward }) => {
       state.navigation[serviceId] = { canGoBack, canGoForward };
     });
+    await onOpenInService(({ serviceId, url }) => void store.openInService(serviceId, url));
     await onDoNotDisturbChanged((enabled) => {
       if (state.config) state.config.doNotDisturb = enabled;
     });
@@ -400,6 +405,9 @@ export const store = {
       return;
     }
     switch (action) {
+      case "quick-switch":
+        state.quickSwitch = true;
+        return;
       case "next-service":
         return store.cycleService(1);
       case "previous-service":
@@ -466,8 +474,34 @@ export const store = {
   },
 
   /** Throws, so the settings form can show the error. */
-  async updateSettings(theme: Theme, unloadAfterMinutes: number | null) {
-    state.config = await api.updateSettings(theme, unloadAfterMinutes);
+  async updateSettings(theme: Theme, unloadAfterMinutes: number | null, routeLinks = true) {
+    state.config = await api.updateSettings(theme, unloadAfterMinutes, routeLinks);
+  },
+
+  async setAudioMuted(id: string, muted: boolean) {
+    const config = await attempt(() => api.setServiceAudioMuted(id, muted));
+    if (config) state.config = config;
+  },
+
+  /** Disables a service (unloading it) or enables and opens it again. */
+  async setDisabled(id: string, disabled: boolean) {
+    const config = await attempt(() => api.setServiceDisabled(id, disabled));
+    if (!config) return;
+    state.config = config;
+    if (disabled) delete state.titles[id];
+    else if (activeServiceId.value === id) await showService(id);
+  },
+
+  /** Shows a service at a page of its site (a link routed from another service). */
+  async openInService(id: string, url: string) {
+    const service = state.config?.services.find((s) => s.id === id);
+    if (!service || service.disabled) return;
+    await showService(id);
+    await attempt(() => api.navigateService(id, url));
+  },
+
+  closeQuickSwitch() {
+    state.quickSwitch = false;
   },
 
   /** Unloads every hidden service now; returns how many. */
@@ -493,7 +527,7 @@ export const store = {
 
   /** Selects the next (1) or previous (-1) service of the workspace, wrapping around. */
   async cycleService(offset: number): Promise<void> {
-    const services = workspaceServices.value;
+    const services = workspaceServices.value.filter((s) => !s.disabled || s.id === activeServiceId.value);
     if (services.length === 0) return;
     const current = services.findIndex((s) => s.id === activeServiceId.value);
     const next = services[(Math.max(current, 0) + offset + services.length) % services.length];

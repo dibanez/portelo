@@ -26,6 +26,8 @@ pub enum AppError {
     WorkspaceNotFound(String),
     #[error("cannot delete the last workspace")]
     LastWorkspace,
+    #[error("service is disabled: {0}")]
+    ServiceDisabled(String),
     #[error("service not found: {0}")]
     ServiceNotFound(String),
     #[error("invalid service order: {0}")]
@@ -74,6 +76,7 @@ impl AppError {
             AppError::WorkspaceNotFound(_) => "workspace_not_found",
             AppError::LastWorkspace => "last_workspace",
             AppError::ServiceNotFound(_) => "service_not_found",
+            AppError::ServiceDisabled(_) => "service_disabled",
             AppError::InvalidOrder(_) => "invalid_order",
             AppError::ForbiddenCaller(_) => "forbidden_caller",
             AppError::Webview(_) => "webview_error",
@@ -127,6 +130,7 @@ mod tests {
             AppError::WorkspaceNotFound(String::new()),
             AppError::LastWorkspace,
             AppError::ServiceNotFound(String::new()),
+            AppError::ServiceDisabled(String::new()),
             AppError::InvalidOrder(String::new()),
             AppError::ForbiddenCaller(String::new()),
             AppError::Webview(String::new()),

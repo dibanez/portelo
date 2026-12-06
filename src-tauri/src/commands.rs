@@ -20,7 +20,7 @@ use crate::{
     icons,
     idle::{self, MemoryUsage},
     media::{self, MediaRequests, PermissionPrompt},
-    theme, tray,
+    routing, theme, tray,
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
     zoom::{self, ZoomStep},
@@ -307,6 +307,8 @@ pub fn add_service<R: Runtime>(
             media_permission: MediaPermission::Ask,
             media_origin: None,
             keep_loaded: false,
+            audio_muted: false,
+            disabled: false,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -428,7 +430,13 @@ pub async fn show_service<R: Runtime>(
     if workspace_changed {
         tray::refresh(&app);
     }
-    views.show(&app, &id, bounds)?;
+    if config.service(&id)?.disabled {
+        // Selected, but nothing to show: the UI offers to enable it.
+        views.set_bounds(&app, bounds);
+        views.clear_active(&app);
+    } else {
+        views.show(&app, &id, bounds)?;
+    }
     Ok(config)
 }
 
@@ -801,8 +809,9 @@ pub fn set_keep_loaded<R: Runtime>(
     Ok(config)
 }
 
-/// Stores the general settings: the theme and after how many minutes
-/// hidden services are unloaded (`None` keeps them loaded).
+/// Stores the general settings: the theme, after how many minutes hidden
+/// services are unloaded (`None` keeps them loaded) and whether links to
+/// another service's site open in that service.
 #[tauri::command]
 pub fn update_settings<R: Runtime>(
     app: AppHandle<R>,
@@ -810,6 +819,7 @@ pub fn update_settings<R: Runtime>(
     store: State<'_, ConfigStore>,
     theme: Theme,
     unload_after_minutes: Option<u32>,
+    route_links: bool,
 ) -> AppResult<AppConfig> {
     ensure_main(&webview)?;
     if let Some(minutes) = unload_after_minutes {
@@ -823,6 +833,7 @@ pub fn update_settings<R: Runtime>(
     let (_, config) = store.update(|c| {
         c.theme = theme;
         c.unload_after_minutes = unload_after_minutes;
+        c.route_links = route_links;
         Ok(())
     })?;
     theme::apply(&app, theme);
@@ -843,4 +854,66 @@ pub fn unload_idle_now<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> Ap
 pub fn get_memory_usage<R: Runtime>(webview: Webview<R>) -> AppResult<Option<MemoryUsage>> {
     ensure_main(&webview)?;
     Ok(idle::memory_usage())
+}
+
+/// Mutes or unmutes the sound of a service's pages.
+#[tauri::command]
+pub fn set_service_audio_muted<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    muted: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.audio_muted = muted;
+        Ok(())
+    })?;
+    views.set_audio_muted(&app, &id, muted)?;
+    Ok(config)
+}
+
+/// Disables a service (its view is unloaded and never created while
+/// disabled; the profile is kept) or enables it again.
+#[tauri::command]
+pub async fn set_service_disabled<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    disabled: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.disabled = disabled;
+        Ok(())
+    })?;
+    if disabled {
+        views.unload(&app, &id)?;
+    }
+    Ok(config)
+}
+
+/// Navigates a loaded service to a page of its own site (a routed link).
+#[tauri::command]
+pub fn navigate_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    url: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    let service = store.snapshot().service(&id)?.clone();
+    let url = url::Url::parse(&url).map_err(|e| AppError::UrlInvalid(e.to_string()))?;
+    if !routing::same_site(&url, &service.url) {
+        return Err(AppError::UrlInvalid(
+            "the address is not on the service's site".to_string(),
+        ));
+    }
+    views.navigate_if_loaded(&app, &id, url)
 }

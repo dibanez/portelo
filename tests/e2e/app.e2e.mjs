@@ -5,7 +5,7 @@
 // `tauri-driver` and `WebKitWebDriver` in PATH, and a display (use xvfb-run
 // on headless machines). See docs/testing.md.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -383,4 +383,30 @@ test("keeps chosen services loaded, unloads the other hidden ones and turns dark
   await (await session.button("Guardar")).click();
   await waitUntil(() => config().theme === "dark" && config().unloadAfterMinutes === 30, "settings stored");
   assert.equal(await session.execute("return document.documentElement.classList.contains('dark')"), true);
+});
+
+test("opens a link to another service's site in that service", async (t) => {
+  // The click has to happen inside the service page, out of WebDriver's reach.
+  if (!process.env.DISPLAY || process.env.WAYLAND_DISPLAY) return t.skip("needs an X11 display");
+  const other = pageBase.replace("127.0.0.1", "localhost");
+  await addService("Destino", `${other}/history.html?instance=destination&step=9`);
+  const to = encodeURIComponent(`${other}/history.html?instance=routed&step=7`);
+  await addService("Enlaces", `${pageBase}/links.html?to=${to}`);
+  await session.waitForText("Links test", 20000);
+  const win = await session.cmd("GET", "/window/rect");
+  const [x, y] = await session.execute(
+    "const r = document.querySelector('main').lastElementChild.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];",
+  );
+  execFileSync("python3", [join(root, "tests/e2e/xclick.py"), String(Math.round(win.x + x)), String(Math.round(win.y + y))]);
+  assert.equal(await waitForReport("links", "clicked"), "1");
+  assert.equal(await waitForReport("routed", "step"), "7");
+  await session.waitForText("History test");
+});
+
+test("switches to any service with Ctrl+K", async () => {
+  await session.ctrl("k");
+  await (await session.waitFor('input[aria-label="Buscar servicio"]')).type("histor");
+  await session.key("\uE007");
+  const id = config().services.find((s) => s.name === "Historial").id;
+  await waitUntil(() => config().selectedServiceByWorkspace[config().selectedWorkspaceId] === id, "Historial selected");
 });
