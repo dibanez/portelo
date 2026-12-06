@@ -9,7 +9,9 @@
 use std::{
     collections::HashMap,
     fs,
+    net::{IpAddr, Ipv4Addr},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -210,15 +212,117 @@ fn parse_attributes(tag: &str) -> HashMap<String, String> {
     attrs
 }
 
+/// Addresses a public page must never make Portelo request: loopback,
+/// private, link-local, carrier-grade NAT, unspecified and similar ranges.
+pub fn is_internal_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_internal_v4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_internal_v4(v4);
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (first & 0xfe00) == 0xfc00 // unique local fc00::/7
+                || (first & 0xffc0) == 0xfe80 // link-local fe80::/10
+        }
+    }
+}
+
+fn is_internal_v4(ip: Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || a == 0
+        || (a == 100 && (64..128).contains(&b)) // carrier-grade NAT 100.64/10
+}
+
+/// Host names that always mean the local network.
+fn is_internal_name(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    host == "localhost"
+        || [".localhost", ".local", ".lan", ".internal", ".home.arpa"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
+}
+
+/// Whether the service page itself lives on the local network. Only then may
+/// icon requests reach internal addresses.
+async fn page_is_internal(page: &Url) -> bool {
+    match page.host() {
+        Some(url::Host::Ipv4(ip)) => is_internal_ip(IpAddr::V4(ip)),
+        Some(url::Host::Ipv6(ip)) => is_internal_ip(IpAddr::V6(ip)),
+        Some(url::Host::Domain(name)) => {
+            is_internal_name(name)
+                || tokio::net::lookup_host((name, 0))
+                    .await
+                    .is_ok_and(|mut addrs| addrs.any(|a| is_internal_ip(a.ip())))
+        }
+        None => false,
+    }
+}
+
+/// True if a request to `url` must be refused for a public service: an IP
+/// literal or well-known local name pointing at the local network. Names
+/// are additionally filtered when resolved (see `PublicOnlyResolver`).
+fn targets_internal_host(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => is_internal_ip(IpAddr::V4(ip)),
+        Some(url::Host::Ipv6(ip)) => is_internal_ip(IpAddr::V6(ip)),
+        Some(url::Host::Domain(name)) => is_internal_name(name),
+        None => true,
+    }
+}
+
+/// DNS resolver that drops internal addresses, so neither declared icon
+/// URLs, redirects nor DNS rebinding can reach the local network.
+struct PublicOnlyResolver;
+
+impl reqwest::dns::Resolve for PublicOnlyResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<_> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| !is_internal_ip(a.ip()))
+                .collect();
+            if addrs.is_empty() {
+                return Err(format!("{host} only resolves to internal addresses").into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 /// Downloads the best icon of a web page: declared icons first, then
 /// `/favicon.ico`. Returns `None` when nothing usable is found.
+///
+/// For a public service, no request (including redirects) may reach an
+/// internal address: a remote page must not make Portelo probe the user's
+/// network. A service that itself runs on the local network keeps access
+/// to internal hosts, since its icons usually live there too.
 pub async fn discover(page: &Url) -> Option<(Vec<u8>, IconFormat)> {
-    let client = reqwest::Client::builder()
+    let allow_internal = page_is_internal(page).await;
+    let mut builder = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .build()
-        .ok()?;
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 5 {
+                attempt.stop()
+            } else if !allow_internal && targets_internal_host(attempt.url()) {
+                attempt.error("redirect to an internal address")
+            } else {
+                attempt.follow()
+            }
+        }));
+    if !allow_internal {
+        builder = builder.dns_resolver(Arc::new(PublicOnlyResolver));
+    }
+    let client = builder.build().ok()?;
 
     let mut candidates = Vec::new();
     let mut final_url = page.clone();
@@ -249,6 +353,9 @@ pub async fn discover(page: &Url) -> Option<(Vec<u8>, IconFormat)> {
         }
     }
 
+    if !allow_internal {
+        urls.retain(|url| !targets_internal_host(url));
+    }
     for url in urls {
         let Ok(response) = client
             .get(url.clone())
@@ -399,6 +506,50 @@ mod tests {
             r#"<link rel=icon href=/icon.svg><link rel="apple-touch-icon" href="/apple.png">"#;
         let first = icon_candidates(html, &base()).remove(0);
         assert_eq!(first.url.as_str(), "https://grafana.example.com/icon.svg");
+    }
+
+    #[test]
+    fn classifies_internal_addresses() {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:192.168.1.1",
+        ] {
+            assert!(
+                is_internal_ip(ip.parse().unwrap()),
+                "{ip} should be internal"
+            );
+        }
+        for ip in ["8.8.8.8", "151.101.1.1", "2606:4700::1111", "100.128.0.1"] {
+            assert!(
+                !is_internal_ip(ip.parse().unwrap()),
+                "{ip} should be public"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_internal_targets_for_public_pages() {
+        for url in [
+            "http://192.168.1.1/admin",
+            "http://[::1]:8080/",
+            "http://localhost:3000/favicon.ico",
+            "http://router.lan/",
+            "http://printer.local/icon.png",
+        ] {
+            assert!(targets_internal_host(&Url::parse(url).unwrap()), "{url}");
+        }
+        assert!(!targets_internal_host(
+            &Url::parse("https://a.slack-edge.com/favicon.png").unwrap()
+        ));
     }
 
     #[test]
