@@ -13,7 +13,7 @@ Está hecho con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript +
   - Las IP literales se comprueban en cada salto.
   - No se usa el proxy del sistema, que resolvería los nombres por su cuenta.
 
-  Así, una web externa no puede hacer que Portelo sondee tu red. Un servicio cuenta como interno solo si su nombre es local o si **todas** sus IP son internas. Además, la página a la que llega tras las redirecciones también tiene que ser interna; solo entonces sus iconos pueden venir de hosts internos.
+  Así, una web externa no puede hacer que Portelo sondee tu red. Un servicio cuenta como interno solo si su nombre es local o si **todas** sus IP son internas, y además el servidor que entregó la página (tras las redirecciones) tenía una dirección interna. Esa dirección es la de la conexión real, no la de otra consulta DNS, así que un dominio con *DNS rebinding* no puede cambiar la respuesta entre la comprobación y la descarga. Solo entonces sus iconos pueden venir de hosts internos.
 - **Servicios** (`http://` y `https://`): editar, mover de espacio, reordenar (arrastrando o con *Subir/Bajar*) y eliminar con confirmación.
 - **Varias cuentas**: cada servicio tiene un identificador estable (UUID) y su propio perfil persistente de navegación (cookies, localStorage, IndexedDB, caché). La misma URL puede añadirse varias veces. Renombrar, mover o reiniciar no cambian el perfil.
 - **Carga bajo demanda**: al arrancar solo se crea la vista del servicio seleccionado. Las demás se crean la primera vez que se abren y se conservan ocultas al cambiar de servicio. *Descargar vista* destruye la webview para liberar memoria y conserva la sesión en disco.

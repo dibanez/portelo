@@ -293,9 +293,8 @@ async fn page_is_internal(page: &Url) -> bool {
 
 /// HTTP client for icon discovery. Without `allow_internal`, internal
 /// addresses are unreachable: filtered at DNS resolution (covering redirects
-/// and DNS rebinding), refused as IP literals or local names on every
-/// redirect hop, and no proxy is used (a proxy would resolve names itself,
-/// bypassing the filter).
+/// and DNS rebinding) and refused as IP literals or local names on every
+/// redirect hop.
 fn build_client(allow_internal: bool) -> Option<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .user_agent(USER_AGENT)
@@ -310,11 +309,11 @@ fn build_client(allow_internal: bool) -> Option<reqwest::Client> {
             }
         }));
     if !allow_internal {
-        builder = builder
-            .dns_resolver(Arc::new(PublicOnlyResolver))
-            .no_proxy();
+        builder = builder.dns_resolver(Arc::new(PublicOnlyResolver));
     }
-    builder.build().ok()
+    // Never use a proxy: it would resolve names past the filter, and the
+    // peer address checked after the page load would be the proxy's.
+    builder.no_proxy().build().ok()
 }
 
 /// True if a request to `url` must be refused for a public service: an IP
@@ -362,6 +361,8 @@ pub async fn discover(page: &Url) -> Option<(Vec<u8>, IconFormat)> {
 
     let mut candidates = Vec::new();
     let mut final_url = page.clone();
+    // Whether the server that actually answered with the page is internal.
+    let mut peer_internal = false;
     match client
         .get(page.clone())
         .header("Accept", "text/html,*/*")
@@ -370,16 +371,21 @@ pub async fn discover(page: &Url) -> Option<(Vec<u8>, IconFormat)> {
     {
         Ok(response) => {
             final_url = response.url().clone();
+            peer_internal = response
+                .remote_addr()
+                .is_some_and(|a| is_internal_ip(a.ip()));
             if let Some(body) = read_limited(response, MAX_HTML_BYTES).await {
                 candidates = icon_candidates(&String::from_utf8_lossy(&body), &final_url);
             }
         }
         Err(e) => log::info!("icon discovery: cannot load page: {e}"),
     }
-    // Icons may only reach internal hosts if the page that declared them is
-    // internal too: an internal service redirecting to a public page must
-    // not let that page point at the local network.
-    let allow_internal = page_internal && page_is_internal(&final_url).await;
+    // Icons may only reach internal hosts if the page that declared them was
+    // really served from the local network: decided from the address of the
+    // connection (after redirects), not from a separate DNS lookup that a
+    // rebinding domain could answer differently. A service redirecting to a
+    // public page cannot let that page point at the local network.
+    let allow_internal = page_internal && peer_internal;
     let client = if allow_internal == page_internal {
         client
     } else {
