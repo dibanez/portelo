@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-service"
+description = "Enables the show_service command without any pre-configured scope."
+commands.allow = ["show_service"]
+
+[[permission]]
+identifier = "deny-show-service"
+description = "Denies the show_service command without any pre-configured scope."
+commands.deny = ["show_service"]

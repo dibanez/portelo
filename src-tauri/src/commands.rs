@@ -1,0 +1,358 @@
+//! Commands invoked by the Portelo UI.
+//!
+//! Every command checks that it comes from the local main webview. The ACL
+//! (capabilities/main.json) already restricts them to that webview; the check
+//! here is a second line of defense in case a capability is widened by mistake.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Runtime, State, Webview};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::{
+    config::{new_id, AppConfig, ConfigStore, Service, Workspace},
+    error::{AppError, AppResult},
+    validation::{normalize_name, normalize_service_url},
+    views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
+};
+
+fn ensure_main<R: Runtime>(webview: &Webview<R>) -> AppResult<()> {
+    if webview.label() == MAIN_WEBVIEW {
+        Ok(())
+    } else {
+        Err(AppError::ForbiddenCaller(webview.label().to_string()))
+    }
+}
+
+/// Editable fields of a service, as sent by the service form.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceInput {
+    name: String,
+    url: String,
+    workspace_id: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppState {
+    config: AppConfig,
+    views: HashMap<String, ViewStatus>,
+    /// `reason|backup_path` when the stored config could not be used.
+    load_warning: Option<String>,
+}
+
+#[tauri::command]
+pub fn get_state<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+) -> AppResult<AppState> {
+    ensure_main(&webview)?;
+    Ok(AppState {
+        config: store.snapshot(),
+        views: views.statuses(),
+        load_warning: store.take_load_warning(),
+    })
+}
+
+/// Returns the normalized URL, so the form can show what will be stored.
+#[tauri::command]
+pub fn validate_service_url<R: Runtime>(webview: Webview<R>, url: String) -> AppResult<String> {
+    ensure_main(&webview)?;
+    Ok(normalize_service_url(&url)?.to_string())
+}
+
+#[tauri::command]
+pub fn create_workspace<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    name: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let name = normalize_name(&name)?;
+    let (_, config) = store.update(|c| {
+        let id = new_id();
+        c.workspaces.push(Workspace {
+            id: id.clone(),
+            name,
+        });
+        c.selected_workspace_id = Some(id);
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn rename_workspace<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    name: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let name = normalize_name(&name)?;
+    let (_, config) = store.update(|c| {
+        let ws = c
+            .workspaces
+            .iter_mut()
+            .find(|w| w.id == id)
+            .ok_or_else(|| AppError::WorkspaceNotFound(id.clone()))?;
+        ws.name = name;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Deletes an empty workspace. Services must be moved or deleted first, so a
+/// workspace deletion never destroys sessions.
+#[tauri::command]
+pub fn delete_workspace<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.workspace(&id)?;
+        if c.workspaces.len() == 1 {
+            return Err(AppError::LastWorkspace);
+        }
+        if c.services.iter().any(|s| s.workspace_id == id) {
+            return Err(AppError::WorkspaceNotEmpty(id.clone()));
+        }
+        c.workspaces.retain(|w| w.id != id);
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn select_workspace<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.workspace(&id)?;
+        c.selected_workspace_id = Some(id);
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn add_service<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    input: ServiceInput,
+) -> AppResult<Service> {
+    ensure_main(&webview)?;
+    let ServiceInput {
+        name,
+        url,
+        workspace_id,
+    } = input;
+    let name = normalize_name(&name)?;
+    let url = normalize_service_url(&url)?;
+    let (service, _) = store.update(|c| {
+        c.workspace(&workspace_id)?;
+        let service = Service {
+            id: new_id(),
+            name,
+            url: url.to_string(),
+            workspace_id,
+        };
+        c.services.push(service.clone());
+        Ok(service)
+    })?;
+    Ok(service)
+}
+
+/// Renames, moves or changes the URL of a service. The id, and therefore the
+/// browsing profile, never changes.
+#[tauri::command]
+pub fn update_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    input: ServiceInput,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let ServiceInput {
+        name,
+        url,
+        workspace_id,
+    } = input;
+    let name = normalize_name(&name)?;
+    let url = normalize_service_url(&url)?;
+    let (url_changed, config) = store.update(|c| {
+        c.workspace(&workspace_id)?;
+        let previous_workspace = c.service(&id)?.workspace_id.clone();
+        if previous_workspace != workspace_id {
+            // Move to the end of the target workspace.
+            let index = c
+                .services
+                .iter()
+                .position(|s| s.id == id)
+                .expect("checked above");
+            let mut moved = c.services.remove(index);
+            moved.workspace_id = workspace_id.clone();
+            c.services.push(moved);
+            if c.selected_service_by_workspace.get(&previous_workspace) == Some(&id) {
+                c.selected_service_by_workspace.remove(&previous_workspace);
+            }
+        }
+        let service = c.service_mut(&id)?;
+        let url_changed = service.url != url.as_str();
+        service.name = name;
+        service.url = url.to_string();
+        Ok(url_changed)
+    })?;
+    if url_changed {
+        views.navigate_if_loaded(&app, &id, url)?;
+    }
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn reorder_services<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    workspace_id: String,
+    ordered_ids: Vec<String>,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) =
+        store.update(|c| c.reorder_workspace_services(&workspace_id, &ordered_ids))?;
+    Ok(config)
+}
+
+/// Deletes a service, closes its webview and removes its browsing profile.
+#[tauri::command]
+pub async fn delete_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    store.snapshot().service(&id)?;
+    views.unload(&app, &id)?;
+    let (_, config) = store.update(|c| {
+        c.services.retain(|s| s.id != id);
+        Ok(())
+    })?;
+    store.delete_profile(&id)?;
+    Ok(config)
+}
+
+/// Shows a service in the content area. Webviews are created here, on first
+/// selection, never at startup. Async: creating webviews from a synchronous
+/// command deadlocks on Windows.
+#[tauri::command]
+pub async fn show_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: Option<String>,
+    bounds: Bounds,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let Some(id) = id else {
+        views.set_bounds(&app, bounds);
+        views.clear_active(&app);
+        return Ok(store.snapshot());
+    };
+    let (_, config) = store.update(|c| {
+        let workspace_id = c.service(&id)?.workspace_id.clone();
+        c.selected_workspace_id = Some(workspace_id.clone());
+        c.selected_service_by_workspace
+            .insert(workspace_id, id.clone());
+        Ok(())
+    })?;
+    views.show(&app, &id, bounds)?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub async fn set_content_bounds<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    bounds: Bounds,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.set_bounds(&app, bounds);
+    Ok(())
+}
+
+/// Child webviews are drawn above the Portelo UI, so they are hidden while a
+/// dialog or menu covers the content area.
+#[tauri::command]
+pub async fn set_overlay_open<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    open: bool,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.set_overlay_open(&app, open);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn reload_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.reload(&app, &id)
+}
+
+#[tauri::command]
+pub async fn retry_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    id: String,
+    bounds: Bounds,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.retry(&app, &id, bounds)
+}
+
+#[tauri::command]
+pub async fn unload_service<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    views: State<'_, ViewManager>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    views.unload(&app, &id)
+}
+
+/// Opens the configured URL of a service in the system browser. The URL comes
+/// from the stored config, never from the caller.
+#[tauri::command]
+pub fn open_service_in_browser<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    let url = normalize_service_url(&store.snapshot().service(&id)?.url)?;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|e| AppError::OpenExternal(e.to_string()))
+}

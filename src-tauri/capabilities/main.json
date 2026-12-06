@@ -1,0 +1,28 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Local Portelo UI. Only the bundled main webview gets IPC access; remote service webviews and popups match no capability, so they cannot call any command.",
+  "local": true,
+  "webviews": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-state",
+    "allow-validate-service-url",
+    "allow-create-workspace",
+    "allow-rename-workspace",
+    "allow-delete-workspace",
+    "allow-select-workspace",
+    "allow-add-service",
+    "allow-update-service",
+    "allow-reorder-services",
+    "allow-delete-service",
+    "allow-show-service",
+    "allow-set-content-bounds",
+    "allow-set-overlay-open",
+    "allow-reload-service",
+    "allow-retry-service",
+    "allow-unload-service",
+    "allow-open-service-in-browser"
+  ]
+}

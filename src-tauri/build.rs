@@ -1,0 +1,29 @@
+const APP_COMMANDS: &[&str] = &[
+    "get_state",
+    "validate_service_url",
+    "create_workspace",
+    "rename_workspace",
+    "delete_workspace",
+    "select_workspace",
+    "add_service",
+    "update_service",
+    "reorder_services",
+    "delete_service",
+    "show_service",
+    "set_content_bounds",
+    "set_overlay_open",
+    "reload_service",
+    "retry_service",
+    "unload_service",
+    "open_service_in_browser",
+];
+
+fn main() {
+    // Declaring the app commands in the manifest makes them subject to the ACL:
+    // a webview can only call the ones its capability explicitly allows.
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS)),
+    )
+    .expect("failed to run tauri-build");
+}

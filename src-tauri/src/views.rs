@@ -1,0 +1,519 @@
+//! Lifecycle of the service webviews embedded in the main window.
+//!
+//! Each service gets a child webview created on first use, with its own
+//! persistent browsing profile. Loaded webviews are kept (hidden) when the
+//! user switches services, until they are explicitly unloaded.
+
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{
+    webview::{NewWindowResponse, PageLoadEvent},
+    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, Runtime, Webview,
+    WebviewBuilder, WebviewUrl,
+};
+use tauri_plugin_opener::OpenerExt;
+use url::Url;
+
+use crate::{
+    config::ConfigStore,
+    error::{AppError, AppResult},
+    navigation::{navigation_decision, new_window_decision, NavigationDecision, NewWindowDecision},
+};
+
+pub const MAIN_WINDOW: &str = "main";
+pub const MAIN_WEBVIEW: &str = "main";
+const SERVICE_LABEL_PREFIX: &str = "service-";
+const POPUP_LABEL_PREFIX: &str = "popup-";
+pub const STATUS_EVENT: &str = "service-status";
+pub const TITLE_EVENT: &str = "service-title";
+
+/// Content area rectangle in logical pixels, relative to the window.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct Bounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum ViewStatus {
+    Loading,
+    Loaded,
+    Failed {
+        code: String,
+        detail: String,
+        url: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusPayload {
+    pub service_id: String,
+    /// `None` means the webview is not loaded.
+    pub status: Option<ViewStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TitlePayload {
+    service_id: String,
+    title: String,
+}
+
+#[derive(Default)]
+struct ViewState {
+    views: HashMap<String, ViewStatus>,
+    active: Option<String>,
+    bounds: Option<Bounds>,
+    /// A Portelo dialog is open over the content area, so webviews must hide.
+    overlay_open: bool,
+}
+
+#[derive(Default)]
+pub struct ViewManager {
+    state: Mutex<ViewState>,
+    popup_counter: AtomicU64,
+}
+
+fn service_label(id: &str) -> String {
+    format!("{SERVICE_LABEL_PREFIX}{id}")
+}
+
+fn service_id_from_label(label: &str) -> Option<&str> {
+    label.strip_prefix(SERVICE_LABEL_PREFIX)
+}
+
+impl ViewManager {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ViewState> {
+        self.state.lock().expect("view state lock poisoned")
+    }
+
+    pub fn statuses(&self) -> HashMap<String, ViewStatus> {
+        self.lock().views.clone()
+    }
+
+    /// Makes `service_id` the visible service, creating its webview on first use.
+    pub fn show<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        bounds: Bounds,
+    ) -> AppResult<()> {
+        let store = app.state::<ConfigStore>();
+        let service = store.snapshot().service(service_id)?.clone();
+        let needs_webview = {
+            let mut state = self.lock();
+            state.active = Some(service_id.to_string());
+            state.bounds = Some(bounds);
+            let exists = app.get_webview(&service_label(service_id)).is_some();
+            if !exists {
+                state
+                    .views
+                    .insert(service_id.to_string(), ViewStatus::Loading);
+            }
+            !exists
+        };
+        if needs_webview {
+            let url = Url::parse(&service.url).map_err(|e| AppError::UrlInvalid(e.to_string()))?;
+            if let Err(err) = self.create_webview(app, service_id, url, bounds) {
+                self.lock().views.remove(service_id);
+                emit_status(app, service_id, None);
+                return Err(err);
+            }
+            emit_status(app, service_id, Some(ViewStatus::Loading));
+        }
+        self.sync_layout(app);
+        Ok(())
+    }
+
+    pub fn set_bounds<R: Runtime>(&self, app: &AppHandle<R>, bounds: Bounds) {
+        self.lock().bounds = Some(bounds);
+        self.sync_layout(app);
+    }
+
+    pub fn set_overlay_open<R: Runtime>(&self, app: &AppHandle<R>, open: bool) {
+        self.lock().overlay_open = open;
+        self.sync_layout(app);
+    }
+
+    /// Hides every service webview, e.g. when the selected workspace is empty.
+    pub fn clear_active<R: Runtime>(&self, app: &AppHandle<R>) {
+        self.lock().active = None;
+        self.sync_layout(app);
+    }
+
+    pub fn reload<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
+        match app.get_webview(&service_label(service_id)) {
+            Some(webview) => {
+                webview.reload()?;
+                Ok(())
+            }
+            None => Err(AppError::Webview("service is not loaded".to_string())),
+        }
+    }
+
+    /// Navigates back to the configured URL, recreating the webview if needed.
+    pub fn retry<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        bounds: Bounds,
+    ) -> AppResult<()> {
+        let Some(webview) = app.get_webview(&service_label(service_id)) else {
+            return self.show(app, service_id, bounds);
+        };
+        let service = app
+            .state::<ConfigStore>()
+            .snapshot()
+            .service(service_id)?
+            .clone();
+        let url = Url::parse(&service.url).map_err(|e| AppError::UrlInvalid(e.to_string()))?;
+        self.set_status(app, service_id, ViewStatus::Loading);
+        {
+            let mut state = self.lock();
+            state.active = Some(service_id.to_string());
+            state.bounds = Some(bounds);
+        }
+        webview.navigate(url)?;
+        self.sync_layout(app);
+        Ok(())
+    }
+
+    /// Navigates a loaded webview to a new configured URL (service edited).
+    pub fn navigate_if_loaded<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        url: Url,
+    ) -> AppResult<()> {
+        if let Some(webview) = app.get_webview(&service_label(service_id)) {
+            self.set_status(app, service_id, ViewStatus::Loading);
+            webview.navigate(url)?;
+            self.sync_layout(app);
+        }
+        Ok(())
+    }
+
+    /// Destroys the webview to free resources. The profile stays on disk.
+    pub fn unload<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
+        self.lock().views.remove(service_id);
+        close_popups(app, service_id);
+        if let Some(webview) = app.get_webview(&service_label(service_id)) {
+            webview.close()?;
+        }
+        emit_status(app, service_id, None);
+        Ok(())
+    }
+
+    fn set_status<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str, status: ViewStatus) {
+        let changed = {
+            let mut state = self.lock();
+            match state.views.get_mut(service_id) {
+                // A finished load after a failure must not hide the error.
+                Some(ViewStatus::Failed { .. }) if status == ViewStatus::Loaded => false,
+                Some(current) if *current != status => {
+                    *current = status.clone();
+                    true
+                }
+                _ => false,
+            }
+        };
+        if changed {
+            emit_status(app, service_id, Some(status));
+            self.sync_layout(app);
+        }
+    }
+
+    /// Shows the active webview at the content bounds and hides the rest.
+    fn sync_layout<R: Runtime>(&self, app: &AppHandle<R>) {
+        let (visible, bounds, loaded) = {
+            let state = self.lock();
+            let visible = state.active.clone().filter(|id| {
+                !state.overlay_open
+                    && !matches!(state.views.get(id), Some(ViewStatus::Failed { .. }) | None)
+            });
+            (
+                visible,
+                state.bounds,
+                state.views.keys().cloned().collect::<Vec<_>>(),
+            )
+        };
+
+        if let (Some(id), Some(bounds)) = (&visible, bounds) {
+            if let Some(webview) = app.get_webview(&service_label(id)) {
+                if let Err(e) = place_webview(app, &webview, bounds).and_then(|_| webview.show()) {
+                    log::warn!("cannot show service webview {id}: {e}");
+                }
+            }
+        }
+        for id in loaded.iter().filter(|id| Some(*id) != visible.as_ref()) {
+            if let Some(webview) = app.get_webview(&service_label(id)) {
+                if let Err(e) = webview.hide() {
+                    log::warn!("cannot hide service webview {id}: {e}");
+                }
+            }
+        }
+    }
+
+    fn create_webview<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        url: Url,
+        bounds: Bounds,
+    ) -> AppResult<()> {
+        let window = app
+            .get_window(MAIN_WINDOW)
+            .ok_or_else(|| AppError::Webview("main window not found".to_string()))?;
+        let profile_dir = app.state::<ConfigStore>().profile_dir(service_id);
+
+        // Start on about:blank and navigate once the platform handlers are
+        // attached; otherwise a fast failure (connection refused) can happen
+        // before the load-failed handler exists.
+        let blank = Url::parse("about:blank").expect("valid url");
+        let builder = WebviewBuilder::new(service_label(service_id), WebviewUrl::External(blank))
+            .data_directory(profile_dir)
+            .on_navigation(navigation_handler(app.clone()))
+            .on_new_window(new_window_handler(app.clone(), service_id.to_string()))
+            .on_page_load(|webview, payload| {
+                let Some(id) = service_id_from_label(webview.label()) else {
+                    return;
+                };
+                if payload.url().scheme() == "about" {
+                    return;
+                }
+                let status = match payload.event() {
+                    PageLoadEvent::Started => ViewStatus::Loading,
+                    PageLoadEvent::Finished => ViewStatus::Loaded,
+                };
+                log::debug!("service {id} page load {:?}", payload.event());
+                let app = webview.app_handle();
+                app.state::<ViewManager>().set_status(app, id, status);
+            })
+            .on_document_title_changed(|webview, title| {
+                if let Some(id) = service_id_from_label(webview.label()) {
+                    let payload = TitlePayload {
+                        service_id: id.to_string(),
+                        title,
+                    };
+                    let _ = webview.app_handle().emit_to(
+                        EventTarget::webview(MAIN_WEBVIEW),
+                        TITLE_EVENT,
+                        payload,
+                    );
+                }
+            });
+
+        // WKWebView has no data directory: macOS >= 14 isolates profiles with a
+        // persistent data store identified by the service UUID instead.
+        #[cfg(target_os = "macos")]
+        let builder = match uuid::Uuid::parse_str(service_id) {
+            Ok(uuid) => builder.data_store_identifier(*uuid.as_bytes()),
+            Err(_) => builder,
+        };
+
+        let webview = window.add_child(
+            builder,
+            LogicalPosition::new(bounds.x, bounds.y),
+            LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)),
+        )?;
+        #[cfg(target_os = "linux")]
+        crate::linux_layout::adopt(&webview)?;
+        attach_platform_handlers(&webview);
+        webview.navigate(url)?;
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn place_webview<R: Runtime>(
+    app: &AppHandle<R>,
+    _webview: &Webview<R>,
+    bounds: Bounds,
+) -> tauri::Result<()> {
+    crate::linux_layout::set_bounds(app, bounds);
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn place_webview<R: Runtime>(
+    _app: &AppHandle<R>,
+    webview: &Webview<R>,
+    bounds: Bounds,
+) -> tauri::Result<()> {
+    webview.set_bounds(tauri::Rect {
+        position: LogicalPosition::new(bounds.x, bounds.y).into(),
+        size: LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)).into(),
+    })
+}
+
+fn emit_status<R: Runtime>(app: &AppHandle<R>, service_id: &str, status: Option<ViewStatus>) {
+    let payload = StatusPayload {
+        service_id: service_id.to_string(),
+        status,
+    };
+    if let Err(e) = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), STATUS_EVENT, payload) {
+        log::warn!("cannot emit service status: {e}");
+    }
+}
+
+fn open_externally<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
+        log::warn!("cannot open {url} externally: {e}");
+    }
+}
+
+fn navigation_handler<R: Runtime>(app: AppHandle<R>) -> impl Fn(&Url) -> bool + Send + 'static {
+    move |url| match navigation_decision(url) {
+        NavigationDecision::Allow => true,
+        NavigationDecision::OpenExternally => {
+            open_externally(&app, url);
+            false
+        }
+        NavigationDecision::Deny => {
+            log::info!("blocked navigation to {}", url.scheme());
+            false
+        }
+    }
+}
+
+fn new_window_handler<R: Runtime>(
+    app: AppHandle<R>,
+    service_id: String,
+) -> impl Fn(Url, tauri::webview::NewWindowFeatures) -> NewWindowResponse<R> + Send + 'static {
+    move |url, features| match new_window_decision(&url) {
+        NewWindowDecision::PopupWithSession => {
+            let manager = app.state::<ViewManager>();
+            let n = manager.popup_counter.fetch_add(1, Ordering::Relaxed);
+            let label = format!("{POPUP_LABEL_PREFIX}{service_id}-{n}");
+            // `window_features` relates the popup to its opener, so it shares
+            // the service profile (cookies, storage) and `window.opener`.
+            let built = tauri::WebviewWindowBuilder::new(
+                &app,
+                label,
+                WebviewUrl::External("about:blank".parse().expect("valid url")),
+            )
+            .window_features(features)
+            .title("Portelo · Inicio de sesión")
+            .on_navigation(navigation_handler(app.clone()))
+            .on_new_window({
+                let app = app.clone();
+                move |url, _| {
+                    if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
+                        open_externally(&app, &url);
+                    }
+                    NewWindowResponse::Deny
+                }
+            })
+            .on_document_title_changed(|window, title| {
+                let _ = window.set_title(&title);
+            })
+            .build();
+            match built {
+                Ok(window) => NewWindowResponse::Create { window },
+                Err(e) => {
+                    log::warn!("cannot open popup window: {e}");
+                    open_externally(&app, &url);
+                    NewWindowResponse::Deny
+                }
+            }
+        }
+        NewWindowDecision::SystemBrowser | NewWindowDecision::OpenExternally => {
+            open_externally(&app, &url);
+            NewWindowResponse::Deny
+        }
+        NewWindowDecision::Deny => NewWindowResponse::Deny,
+    }
+}
+
+fn close_popups<R: Runtime>(app: &AppHandle<R>, service_id: &str) {
+    let prefix = format!("{POPUP_LABEL_PREFIX}{service_id}-");
+    for (label, window) in app.webview_windows() {
+        if label.starts_with(&prefix) {
+            let _ = window.close();
+        }
+    }
+}
+
+/// Hooks platform-specific signals that Tauri does not expose.
+#[cfg(target_os = "linux")]
+fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
+    use webkit2gtk::glib::object::ObjectExt;
+    use webkit2gtk::{
+        NetworkError, NotificationPermissionRequest, PermissionRequestExt, PolicyError, WebViewExt,
+    };
+
+    let app = webview.app_handle().clone();
+    let Some(service_id) = service_id_from_label(webview.label()).map(str::to_string) else {
+        return;
+    };
+    let result = webview.with_webview(move |platform| {
+        let view = platform.inner();
+        log::debug!("attaching handlers to service {service_id}");
+
+        let (app_failed, id_failed) = (app.clone(), service_id.clone());
+        view.connect_load_failed(move |_view, _event, uri, error| {
+            log::info!("service {id_failed} failed to load: {}", error.message());
+            // Cancelled loads (new navigation, downloads, denied navigations)
+            // are not failures the user needs to see.
+            if error.matches(NetworkError::Cancelled)
+                || error.matches(PolicyError::FrameLoadInterruptedByPolicyChange)
+                || error.matches(PolicyError::CannotShowUri)
+            {
+                return false;
+            }
+            let status = ViewStatus::Failed {
+                code: "load_failed".to_string(),
+                detail: error.message().to_string(),
+                url: uri.to_string(),
+            };
+            app_failed
+                .state::<ViewManager>()
+                .set_status(&app_failed, &id_failed, status);
+            // Suppress WebKit's built-in error page: Portelo shows its own.
+            true
+        });
+
+        let (app_tls, id_tls) = (app.clone(), service_id.clone());
+        view.connect_load_failed_with_tls_errors(move |_view, uri, _cert, flags| {
+            let status = ViewStatus::Failed {
+                code: "tls_error".to_string(),
+                detail: format!("{flags:?}"),
+                url: uri.to_string(),
+            };
+            app_tls
+                .state::<ViewManager>()
+                .set_status(&app_tls, &id_tls, status);
+            true
+        });
+
+        // Let services show their own desktop notifications. Other permission
+        // requests (camera, microphone, location) keep WebKit's default: deny.
+        view.connect_permission_request(|_view, request| {
+            if request.is::<NotificationPermissionRequest>() {
+                request.allow();
+                return true;
+            }
+            false
+        });
+    });
+    if let Err(e) = result {
+        log::warn!("cannot attach webview handlers: {e}");
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn attach_platform_handlers<R: Runtime>(_webview: &Webview<R>) {
+    // TODO(windows, macos): detect main-frame load failures (WebView2
+    // NavigationCompleted / WKNavigationDelegate didFail) to show the retry UI.
+}

@@ -1,0 +1,39 @@
+<script setup lang="ts">
+const props = defineProps<{ name: keyof typeof PATHS; size?: number }>();
+</script>
+
+<script lang="ts">
+/** Minimal stroke icon set (24×24 grid). */
+const PATHS = {
+  plus: "M12 5v14M5 12h14",
+  reload: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  power: "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0",
+  edit: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  alert: "M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
+  close: "M6 6l12 12M18 6 6 18",
+  info: "M12 11v6M12 7.5h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  gate: "M6 20V11a6 6 0 0 1 12 0v9M12 5v15",
+} as const;
+export { PATHS };
+</script>
+
+<template>
+  <svg
+    :width="props.size ?? 18"
+    :height="props.size ?? 18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path :d="PATHS[props.name]" />
+  </svg>
+</template>

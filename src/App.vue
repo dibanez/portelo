@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import AppIcon from "./components/AppIcon.vue";
+import ContentStage from "./components/ContentStage.vue";
+import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
+import ServiceDialog from "./components/ServiceDialog.vue";
+import ServiceSidebar from "./components/ServiceSidebar.vue";
+import ServiceToolbar from "./components/ServiceToolbar.vue";
+import WorkspaceDialog from "./components/WorkspaceDialog.vue";
+import WorkspaceRail from "./components/WorkspaceRail.vue";
+import { store } from "./lib/store";
+import type { Service, Workspace } from "./lib/types";
+
+type Dialog =
+  | { kind: "workspace"; workspace: Workspace | null }
+  | { kind: "service"; service: Service | null }
+  | { kind: "delete"; service: Service };
+
+const dialog = ref<Dialog | null>(null);
+
+onMounted(() => store.init());
+</script>
+
+<template>
+  <div v-if="store.state.ready" class="flex h-full">
+    <WorkspaceRail @create="dialog = { kind: 'workspace', workspace: null }" />
+    <ServiceSidebar
+      @add="dialog = { kind: 'service', service: null }"
+      @edit="(service) => (dialog = { kind: 'service', service })"
+      @remove="(service) => (dialog = { kind: 'delete', service })"
+      @rename-workspace="dialog = { kind: 'workspace', workspace: store.selectedWorkspace.value }"
+    />
+    <main class="flex min-w-0 flex-1 flex-col">
+      <ServiceToolbar />
+      <div
+        v-if="store.state.notice"
+        class="flex items-start gap-2 border-b px-4 py-2 text-sm"
+        :class="store.state.notice.kind === 'error' ? 'border-clay/20 bg-clay/10 text-clay' : 'border-amber/30 bg-amber/15 text-pine-900'"
+        role="status"
+      >
+        <AppIcon :name="store.state.notice.kind === 'error' ? 'alert' : 'info'" :size="16" class="mt-0.5 shrink-0" />
+        <span class="flex-1">{{ store.state.notice.text }}</span>
+        <button class="shrink-0 opacity-70 hover:opacity-100" aria-label="Cerrar aviso" @click="store.dismissNotice()">
+          <AppIcon name="close" :size="16" />
+        </button>
+      </div>
+      <ContentStage @add="dialog = { kind: 'service', service: null }" />
+    </main>
+
+    <WorkspaceDialog v-if="dialog?.kind === 'workspace'" :workspace="dialog.workspace" @close="dialog = null" />
+    <ServiceDialog v-if="dialog?.kind === 'service'" :service="dialog.service" @close="dialog = null" />
+    <DeleteServiceDialog v-if="dialog?.kind === 'delete'" :service="dialog.service" @close="dialog = null" />
+  </div>
+</template>

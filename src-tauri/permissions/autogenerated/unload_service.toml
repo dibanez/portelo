@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-unload-service"
+description = "Enables the unload_service command without any pre-configured scope."
+commands.allow = ["unload_service"]
+
+[[permission]]
+identifier = "deny-unload-service"
+description = "Denies the unload_service command without any pre-configured scope."
+commands.deny = ["unload_service"]

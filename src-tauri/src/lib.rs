@@ -1,0 +1,85 @@
+mod commands;
+mod config;
+mod error;
+#[cfg(target_os = "linux")]
+mod linux_layout;
+mod navigation;
+mod validation;
+mod views;
+
+use std::path::PathBuf;
+
+use tauri::{LogicalPosition, Manager, WebviewBuilder, WebviewUrl};
+
+use crate::{
+    config::ConfigStore,
+    views::{ViewManager, MAIN_WEBVIEW, MAIN_WINDOW},
+};
+
+/// Overrides the data directory (config and profiles). Useful for testing
+/// without touching real sessions.
+const DATA_DIR_ENV: &str = "PORTELO_DATA_DIR";
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let data_dir = match std::env::var_os(DATA_DIR_ENV) {
+                Some(dir) => PathBuf::from(dir),
+                None => app.path().app_data_dir()?,
+            };
+            app.manage(ConfigStore::load(data_dir.clone())?);
+            app.manage(ViewManager::default());
+
+            // The main window hosts several webviews: the local Portelo UI,
+            // which fills the window, and one child webview per loaded service.
+            let window = tauri::window::WindowBuilder::new(app, MAIN_WINDOW)
+                .title("Portelo")
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(820.0, 540.0)
+                .build()?;
+            let size = window.inner_size()?;
+            let main_webview = window.add_child(
+                WebviewBuilder::new(MAIN_WEBVIEW, WebviewUrl::App("index.html".into()))
+                    // Keep the UI's own web storage apart from config and profiles.
+                    .data_directory(data_dir.join("ui"))
+                    .auto_resize()
+                    // Lets the UI use HTML5 drag and drop (service reordering) on Windows.
+                    .disable_drag_drop_handler(),
+                LogicalPosition::new(0.0, 0.0),
+                size,
+            )?;
+            #[cfg(target_os = "linux")]
+            linux_layout::install(&main_webview)?;
+            #[cfg(not(target_os = "linux"))]
+            let _ = main_webview;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::validate_service_url,
+            commands::create_workspace,
+            commands::rename_workspace,
+            commands::delete_workspace,
+            commands::select_workspace,
+            commands::add_service,
+            commands::update_service,
+            commands::reorder_services,
+            commands::delete_service,
+            commands::show_service,
+            commands::set_content_bounds,
+            commands::set_overlay_open,
+            commands::reload_service,
+            commands::retry_service,
+            commands::unload_service,
+            commands::open_service_in_browser,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Portelo");
+}

@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import { store } from "../lib/store";
+import AppIcon from "./AppIcon.vue";
+
+defineProps<{ title: string; wide?: boolean }>();
+const emit = defineEmits<{ close: [] }>();
+const panel = ref<HTMLElement | null>(null);
+
+function onKey(event: KeyboardEvent) {
+  if (event.key === "Escape") emit("close");
+}
+
+// Service webviews are native views drawn above this page: hide them while
+// the dialog is open so it is not covered.
+onMounted(() => {
+  void store.pushOverlay();
+  window.addEventListener("keydown", onKey);
+  panel.value?.querySelector<HTMLElement>("input, select, button.primary")?.focus();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKey);
+  void store.popOverlay();
+});
+</script>
+
+<template>
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-pine-950/45 p-6" @mousedown.self="emit('close')">
+    <section
+      ref="panel"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+      class="w-full rounded-2xl bg-sand-50 shadow-2xl ring-1 ring-pine-900/10"
+      :class="wide ? 'max-w-lg' : 'max-w-md'"
+    >
+      <header class="flex items-center justify-between px-6 pt-5">
+        <h2 class="text-base font-semibold text-pine-900">{{ title }}</h2>
+        <button class="rounded-lg p-1 text-sand-400 hover:bg-sand-100 hover:text-pine-900" aria-label="Cerrar" @click="emit('close')">
+          <AppIcon name="close" />
+        </button>
+      </header>
+      <div class="px-6 pb-6 pt-4">
+        <slot />
+      </div>
+    </section>
+  </div>
+</template>

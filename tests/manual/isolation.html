@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Portelo · prueba de aislamiento</title>
+    <style>
+      body { font: 16px system-ui, sans-serif; margin: 2rem; background: #fdfaf4; color: #16302b; }
+      .value { font: 700 2rem ui-monospace, monospace; margin: 0.5rem 0 1.5rem; }
+      a, button { margin-right: 1rem; }
+    </style>
+  </head>
+  <body>
+    <h1 id="instance"></h1>
+    <p>localStorage:</p>
+    <div class="value" id="ls"></div>
+    <p>cookie:</p>
+    <div class="value" id="cookie"></div>
+    <p>Acceso a comandos nativos (debe estar denegado):</p>
+    <div class="value" id="ipc">comprobando…</div>
+    <p>
+      <button id="reset">Borrar valores</button>
+      <button id="popup">window.open (about:blank)</button>
+      <a href="https://example.com/" target="_blank">Enlace target=_blank</a>
+      <a href="mailto:test@example.com">mailto</a>
+    </p>
+    <script>
+      // Each Portelo instance gets its own profile: on first load it stores a
+      // random value; later loads (view switches, restarts) must read it back.
+      const instance = new URLSearchParams(location.search).get("instance") ?? "?";
+      const random = () => `${instance}-${Math.random().toString(36).slice(2, 8)}`;
+      const readCookie = () => document.cookie.split("; ").find((c) => c.startsWith("portelo="))?.slice(8) ?? null;
+
+      let ls = localStorage.getItem("portelo");
+      if (!ls) { ls = random(); localStorage.setItem("portelo", ls); }
+      let cookie = readCookie();
+      if (!cookie) { cookie = random(); document.cookie = `portelo=${cookie}; max-age=31536000; path=/`; }
+
+      document.title = `Prueba ${instance}`;
+      document.getElementById("instance").textContent = `Instancia ${instance}`;
+      document.getElementById("ls").textContent = ls;
+      document.getElementById("cookie").textContent = cookie;
+      fetch(`/report?instance=${encodeURIComponent(instance)}&ls=${encodeURIComponent(ls)}&cookie=${encodeURIComponent(readCookie())}`);
+
+      // Remote pages must not reach Portelo's native commands.
+      (async () => {
+        const internals = window.__TAURI_INTERNALS__;
+        let result;
+        if (!internals?.invoke) {
+          result = "sin puente IPC";
+        } else {
+          try {
+            await internals.invoke("get_state");
+            result = "PERMITIDO (fallo de seguridad)";
+          } catch (error) {
+            result = `denegado: ${String(error).slice(0, 80)}`;
+          }
+        }
+        document.getElementById("ipc").textContent = result;
+        fetch(`/report?instance=${encodeURIComponent(instance)}&ipc=${encodeURIComponent(result)}`);
+      })();
+
+      document.getElementById("reset").onclick = () => {
+        localStorage.removeItem("portelo");
+        document.cookie = "portelo=; max-age=0; path=/";
+        location.reload();
+      };
+      document.getElementById("popup").onclick = () => {
+        const w = window.open("", "auth", "width=480,height=600");
+        if (w) w.location.href = location.origin + "/isolation.html?instance=popup-" + instance;
+      };
+    </script>
+  </body>
+</html>

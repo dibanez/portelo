@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Cantarell", "Ubuntu", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-pine-950: #0f221e;
+  --color-pine-900: #16302b;
+  --color-pine-800: #1e3c36;
+  --color-pine-700: #2a4e46;
+  --color-pine-600: #3b655c;
+  --color-pine-300: #9fbdb5;
+  --color-pine-200: #c7dbd5;
+  --color-sand-50: #fbf8f3;
+  --color-sand-100: #f5efe5;
+  --color-sand-200: #e9dfcf;
+  --color-sand-400: #b9a990;
+  --color-ink: #1d2422;
+  --color-amber: #f2a541;
+  --color-amber-strong: #d9861c;
+  --color-clay: #c4553b;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-sand-50);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 2px;
+}

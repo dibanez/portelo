@@ -1,0 +1,422 @@
+//! Versioned JSON configuration stored in the app data directory.
+
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::error::{AppError, AppResult};
+
+pub const CONFIG_VERSION: u32 = 1;
+const CONFIG_FILE: &str = "config.json";
+const PROFILES_DIR: &str = "profiles";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Service {
+    /// Stable identifier. It names the browsing profile directory, so it must
+    /// never change after creation (rename and move keep it).
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub workspace_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppConfig {
+    pub version: u32,
+    pub workspaces: Vec<Workspace>,
+    /// Services in display order; the order within each workspace is the
+    /// relative order of its services in this list.
+    pub services: Vec<Service>,
+    #[serde(default)]
+    pub selected_workspace_id: Option<String>,
+    /// Last selected service of each workspace.
+    #[serde(default)]
+    pub selected_service_by_workspace: HashMap<String, String>,
+    /// Profiles of deleted services whose directory could not be removed yet.
+    #[serde(default)]
+    pub pending_profile_deletions: Vec<String>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        let personal = Workspace {
+            id: new_id(),
+            name: "Personal".to_string(),
+        };
+        Self {
+            version: CONFIG_VERSION,
+            selected_workspace_id: Some(personal.id.clone()),
+            workspaces: vec![personal],
+            services: Vec::new(),
+            selected_service_by_workspace: HashMap::new(),
+            pending_profile_deletions: Vec::new(),
+        }
+    }
+}
+
+pub fn new_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+impl AppConfig {
+    pub fn workspace(&self, id: &str) -> AppResult<&Workspace> {
+        self.workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .ok_or_else(|| AppError::WorkspaceNotFound(id.to_string()))
+    }
+
+    pub fn service(&self, id: &str) -> AppResult<&Service> {
+        self.services
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| AppError::ServiceNotFound(id.to_string()))
+    }
+
+    pub fn service_mut(&mut self, id: &str) -> AppResult<&mut Service> {
+        self.services
+            .iter_mut()
+            .find(|s| s.id == id)
+            .ok_or_else(|| AppError::ServiceNotFound(id.to_string()))
+    }
+
+    /// Reorders the services of one workspace. `ordered_ids` must contain
+    /// exactly the ids of that workspace's services.
+    pub fn reorder_workspace_services(
+        &mut self,
+        workspace_id: &str,
+        ordered_ids: &[String],
+    ) -> AppResult<()> {
+        self.workspace(workspace_id)?;
+        let mut current: Vec<&str> = self
+            .services
+            .iter()
+            .filter(|s| s.workspace_id == workspace_id)
+            .map(|s| s.id.as_str())
+            .collect();
+        let mut requested: Vec<&str> = ordered_ids.iter().map(String::as_str).collect();
+        current.sort_unstable();
+        requested.sort_unstable();
+        if current != requested {
+            return Err(AppError::InvalidOrder(
+                "the list does not match the workspace services".to_string(),
+            ));
+        }
+
+        let mut reordered = ordered_ids.iter().map(|id| {
+            self.services
+                .iter()
+                .find(|s| &s.id == id)
+                .cloned()
+                .expect("id verified above")
+        });
+        let services = self
+            .services
+            .iter()
+            .map(|s| {
+                if s.workspace_id == workspace_id {
+                    reordered.next().expect("same length verified above")
+                } else {
+                    s.clone()
+                }
+            })
+            .collect();
+        self.services = services;
+        Ok(())
+    }
+
+    /// Drops dangling selections (deleted workspaces or services).
+    fn repair(&mut self) {
+        if self.workspaces.is_empty() {
+            let default = AppConfig::default();
+            self.workspaces = default.workspaces;
+        }
+        let workspace_ids: Vec<String> = self.workspaces.iter().map(|w| w.id.clone()).collect();
+        self.services
+            .retain(|s| workspace_ids.contains(&s.workspace_id));
+        if !self
+            .selected_workspace_id
+            .as_ref()
+            .is_some_and(|id| workspace_ids.contains(id))
+        {
+            self.selected_workspace_id = workspace_ids.first().cloned();
+        }
+        let services = &self.services;
+        self.selected_service_by_workspace.retain(|ws, svc| {
+            services
+                .iter()
+                .any(|s| &s.id == svc && &s.workspace_id == ws)
+        });
+    }
+}
+
+/// Owns the configuration file and the profile directories.
+pub struct ConfigStore {
+    data_dir: PathBuf,
+    config: Mutex<AppConfig>,
+    /// Message for the UI when the stored file could not be used.
+    load_warning: Mutex<Option<String>>,
+}
+
+impl ConfigStore {
+    pub fn load(data_dir: PathBuf) -> AppResult<Self> {
+        fs::create_dir_all(data_dir.join(PROFILES_DIR))
+            .map_err(|e| AppError::Storage(format!("cannot create data directory: {e}")))?;
+        let path = data_dir.join(CONFIG_FILE);
+        let (config, warning) = match fs::read_to_string(&path) {
+            Ok(raw) => match parse_config(&raw) {
+                Ok(config) => (config, None),
+                Err(reason) => {
+                    let backup = backup_path(&path);
+                    let _ = fs::rename(&path, &backup);
+                    log::warn!("unusable config ({reason}); moved to {}", backup.display());
+                    (
+                        AppConfig::default(),
+                        Some(format!("{reason}|{}", backup.display())),
+                    )
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (AppConfig::default(), None),
+            Err(e) => return Err(AppError::Storage(format!("cannot read config: {e}"))),
+        };
+        let store = Self {
+            data_dir,
+            config: Mutex::new(config),
+            load_warning: Mutex::new(warning),
+        };
+        store.retry_pending_deletions()?;
+        Ok(store)
+    }
+
+    pub fn snapshot(&self) -> AppConfig {
+        self.config.lock().expect("config lock poisoned").clone()
+    }
+
+    pub fn take_load_warning(&self) -> Option<String> {
+        self.load_warning
+            .lock()
+            .expect("warning lock poisoned")
+            .take()
+    }
+
+    pub fn profile_dir(&self, service_id: &str) -> PathBuf {
+        self.data_dir.join(PROFILES_DIR).join(service_id)
+    }
+
+    /// Applies a mutation and persists it. The in-memory config only changes
+    /// if the file was written successfully.
+    pub fn update<T>(
+        &self,
+        f: impl FnOnce(&mut AppConfig) -> AppResult<T>,
+    ) -> AppResult<(T, AppConfig)> {
+        let mut guard = self.config.lock().expect("config lock poisoned");
+        let mut next = guard.clone();
+        let out = f(&mut next)?;
+        next.repair();
+        write_atomic(&self.data_dir.join(CONFIG_FILE), &next)?;
+        *guard = next.clone();
+        Ok((out, next))
+    }
+
+    /// Removes the profile directory of a deleted service. If removal fails
+    /// (files still in use), it is retried on the next start.
+    pub fn delete_profile(&self, service_id: &str) -> AppResult<()> {
+        let dir = self.profile_dir(service_id);
+        if remove_dir_if_exists(&dir).is_err() {
+            self.update(|c| {
+                if !c
+                    .pending_profile_deletions
+                    .iter()
+                    .any(|id| id == service_id)
+                {
+                    c.pending_profile_deletions.push(service_id.to_string());
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    fn retry_pending_deletions(&self) -> AppResult<()> {
+        let pending = self.snapshot().pending_profile_deletions;
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let remaining: Vec<String> = pending
+            .into_iter()
+            .filter(|id| remove_dir_if_exists(&self.profile_dir(id)).is_err())
+            .collect();
+        self.update(|c| {
+            c.pending_profile_deletions = remaining;
+            Ok(())
+        })?;
+        Ok(())
+    }
+}
+
+fn remove_dir_if_exists(dir: &Path) -> std::io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => {
+            log::warn!("cannot remove profile {}: {e}", dir.display());
+            Err(e)
+        }
+    }
+}
+
+/// Parses a stored config, migrating older versions. Returns a short reason
+/// code when the file cannot be used.
+fn parse_config(raw: &str) -> Result<AppConfig, String> {
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|_| "corrupt".to_string())?;
+    let version = value.get("version").and_then(|v| v.as_u64()).unwrap_or(0);
+    if version > u64::from(CONFIG_VERSION) {
+        return Err("newer_version".to_string());
+    }
+    // Future migrations go here, upgrading `value` one version at a time.
+    let mut config: AppConfig = serde_json::from_value(value).map_err(|_| "corrupt".to_string())?;
+    config.version = CONFIG_VERSION;
+    config.repair();
+    Ok(config)
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    path.with_file_name(format!("{CONFIG_FILE}.backup-{ts}"))
+}
+
+fn write_atomic(path: &Path, config: &AppConfig) -> AppResult<()> {
+    let json = serde_json::to_vec_pretty(config)
+        .map_err(|e| AppError::Storage(format!("cannot serialize config: {e}")))?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| AppError::Storage(format!("cannot write config: {e}")))?;
+    fs::rename(&tmp, path).map_err(|e| AppError::Storage(format!("cannot replace config: {e}")))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("portelo-test-{name}-{}", new_id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn service(id: &str, ws: &str) -> Service {
+        Service {
+            id: id.into(),
+            name: id.into(),
+            url: "https://example.com/".into(),
+            workspace_id: ws.into(),
+        }
+    }
+
+    #[test]
+    fn creates_default_and_persists_updates() {
+        let dir = temp_dir("persist");
+        let store = ConfigStore::load(dir.clone()).unwrap();
+        let ws = store.snapshot().workspaces[0].id.clone();
+        store
+            .update(|c| {
+                c.services.push(service("a", &ws));
+                Ok(())
+            })
+            .unwrap();
+        let reloaded = ConfigStore::load(dir.clone()).unwrap();
+        assert_eq!(reloaded.snapshot().services, vec![service("a", &ws)]);
+        assert_eq!(reloaded.snapshot().version, CONFIG_VERSION);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn backs_up_corrupt_and_newer_configs() {
+        for (name, content, reason) in [
+            ("corrupt", "{not json", "corrupt"),
+            (
+                "newer",
+                r#"{"version": 99, "workspaces": [], "services": []}"#,
+                "newer_version",
+            ),
+        ] {
+            let dir = temp_dir(name);
+            fs::write(dir.join(CONFIG_FILE), content).unwrap();
+            let store = ConfigStore::load(dir.clone()).unwrap();
+            let warning = store.take_load_warning().unwrap();
+            assert!(warning.starts_with(reason), "{warning}");
+            assert_eq!(store.snapshot().workspaces.len(), 1);
+            let backups = fs::read_dir(&dir)
+                .unwrap()
+                .filter(|e| {
+                    e.as_ref()
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .contains(".backup-")
+                })
+                .count();
+            assert_eq!(backups, 1);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn reorders_only_within_workspace() {
+        let mut c = AppConfig::default();
+        let ws = c.workspaces[0].id.clone();
+        c.workspaces.push(Workspace {
+            id: "w2".into(),
+            name: "Work".into(),
+        });
+        c.services = vec![
+            service("a", &ws),
+            service("x", "w2"),
+            service("b", &ws),
+            service("c", &ws),
+        ];
+        c.reorder_workspace_services(&ws, &["c".into(), "a".into(), "b".into()])
+            .unwrap();
+        let ids: Vec<_> = c.services.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["c", "x", "a", "b"]);
+        assert!(c
+            .reorder_workspace_services(&ws, &["a".into(), "b".into()])
+            .is_err());
+        assert!(c
+            .reorder_workspace_services(&ws, &["a".into(), "b".into(), "x".into()])
+            .is_err());
+    }
+
+    #[test]
+    fn repair_drops_dangling_references() {
+        let mut c = AppConfig::default();
+        let ws = c.workspaces[0].id.clone();
+        c.services = vec![service("a", &ws), service("orphan", "missing")];
+        c.selected_workspace_id = Some("missing".into());
+        c.selected_service_by_workspace
+            .insert(ws.clone(), "gone".into());
+        c.repair();
+        assert_eq!(c.services.len(), 1);
+        assert_eq!(c.selected_workspace_id.as_deref(), Some(ws.as_str()));
+        assert!(c.selected_service_by_workspace.is_empty());
+    }
+}
