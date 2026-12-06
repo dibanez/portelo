@@ -406,6 +406,16 @@ fn new_window_handler<R: Runtime>(
             let manager = app.state::<ViewManager>();
             let n = manager.popup_counter.fetch_add(1, Ordering::Relaxed);
             let label = format!("{POPUP_LABEL_PREFIX}{service_id}-{n}");
+            // Host of the service that opened the popup, named in its title
+            // while the popup shows no http(s) page of its own.
+            let opener_host = app
+                .state::<ConfigStore>()
+                .snapshot()
+                .service(&service_id)
+                .ok()
+                .and_then(|s| Url::parse(&s.url).ok())
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_else(|| "un servicio".to_string());
             // `window_features` relates the popup to its opener, so it shares
             // the service profile (cookies, storage) and `window.opener`.
             let built = tauri::WebviewWindowBuilder::new(
@@ -414,7 +424,7 @@ fn new_window_handler<R: Runtime>(
                 WebviewUrl::External("about:blank".parse().expect("valid url")),
             )
             .window_features(features)
-            .title(popup_title(None, None))
+            .title(popup_title(None, None, &opener_host))
             .on_navigation(policy_handler(app.clone(), popup_navigation_decision))
             .on_new_window({
                 let app = app.clone();
@@ -426,12 +436,19 @@ fn new_window_handler<R: Runtime>(
                 }
             })
             // The title always names the origin being shown (see popup_title).
-            .on_page_load(|window, payload| {
-                let _ = window.set_title(&popup_title(Some(payload.url()), None));
+            .on_page_load({
+                let opener_host = opener_host.clone();
+                move |window, payload| {
+                    let _ = window.set_title(&popup_title(Some(payload.url()), None, &opener_host));
+                }
             })
-            .on_document_title_changed(|window, title| {
-                let url = window.url().ok();
-                let _ = window.set_title(&popup_title(url.as_ref(), Some(&title)));
+            .on_document_title_changed({
+                let opener_host = opener_host.clone();
+                move |window, title| {
+                    let url = window.url().ok();
+                    let _ =
+                        window.set_title(&popup_title(url.as_ref(), Some(&title), &opener_host));
+                }
             })
             .build();
             match built {

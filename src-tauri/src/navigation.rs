@@ -31,24 +31,28 @@ pub fn popup_navigation_decision(url: &Url) -> NavigationDecision {
     }
 }
 
-/// Title for a popup window: always shows the origin it is displaying, so a
-/// page cannot pass itself off as a Portelo or provider dialog.
-pub fn popup_title(url: Option<&Url>, page_title: Option<&str>) -> String {
-    let origin = match url {
+/// Title for a popup window: always names a real origin, so a page cannot
+/// pass itself off as a Portelo or identity-provider dialog.
+///
+/// For http(s) pages it is "host — page title". Any other URL (the initial
+/// `about:blank`, which the opener can fill with arbitrary markup and title)
+/// ignores the page title and names the service that opened the popup.
+pub fn popup_title(url: Option<&Url>, page_title: Option<&str>, opener_host: &str) -> String {
+    match url {
         Some(u) if matches!(u.scheme(), "http" | "https") => {
             let host = u.host_str().unwrap_or_default();
-            let lock = if u.scheme() == "https" {
+            let insecure = if u.scheme() == "https" {
                 ""
             } else {
                 " (no seguro)"
             };
-            format!("{host}{lock}")
+            let origin = format!("{host}{insecure}");
+            match page_title.map(str::trim).filter(|t| !t.is_empty()) {
+                Some(title) => format!("{origin} — {title}"),
+                None => origin,
+            }
         }
-        _ => "Ventana emergente".to_string(),
-    };
-    match page_title.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(title) => format!("{origin} — {title}"),
-        None => origin,
+        _ => format!("Ventana emergente de {opener_host}"),
     }
 }
 
@@ -144,17 +148,23 @@ mod tests {
         assert_eq!(
             popup_title(
                 Some(&url("https://evil.example/login")),
-                Some("Portelo · Inicio de sesión")
+                Some("Portelo · Inicio de sesión"),
+                "app.slack.com"
             ),
             "evil.example — Portelo · Inicio de sesión"
         );
         assert_eq!(
-            popup_title(Some(&url("http://intranet.lan/")), None),
+            popup_title(Some(&url("http://intranet.lan/")), None, "app.slack.com"),
             "intranet.lan (no seguro)"
         );
+        // Content written into about:blank by the opener must not set the title.
         assert_eq!(
-            popup_title(Some(&url("about:blank")), None),
-            "Ventana emergente"
+            popup_title(
+                Some(&url("about:blank")),
+                Some("Google · Iniciar sesión"),
+                "app.slack.com"
+            ),
+            "Ventana emergente de app.slack.com"
         );
     }
 
