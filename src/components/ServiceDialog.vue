@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { api, isCommandError } from "../lib/api";
 import { CATEGORIES, catalogEntry, searchCatalog, siteUrl, type CatalogEntry } from "../lib/catalog";
 import { errorMessage } from "../lib/messages";
@@ -32,6 +32,9 @@ const formError = ref<string | null>(null);
 const normalizedUrl = ref<string | null>(null);
 const busy = ref(false);
 const form = ref<HTMLFormElement | null>(null);
+
+// Typing again clears a stale address error.
+watch([url, site], () => (urlError.value = null));
 
 const moving = computed(() => !!props.service && props.service.workspaceId !== workspaceId.value);
 const results = computed(() => searchCatalog(query.value));

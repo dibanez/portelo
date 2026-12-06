@@ -163,7 +163,9 @@ export const store = {
   },
 
   async popOverlay() {
-    state.overlays = Math.max(0, state.overlays - 1);
+    // An unbalanced pop must not toggle the webview again.
+    if (state.overlays === 0) return;
+    state.overlays -= 1;
     if (state.overlays === 0) await attempt(() => api.setOverlayOpen(false));
   },
 

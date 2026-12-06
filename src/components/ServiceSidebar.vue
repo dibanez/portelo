@@ -63,7 +63,8 @@ const menuOverContent = computed(() => collapsed.value && menuFor.value !== null
 watch(menuOverContent, (open) => void (open ? store.pushOverlay() : store.popOverlay()));
 
 function closeMenu(event: MouseEvent) {
-  if (!(event.target as HTMLElement).closest("[data-service-menu]")) menuFor.value = null;
+  const target = event.target;
+  if (!(target instanceof Element && target.closest("[data-service-menu]"))) menuFor.value = null;
 }
 
 async function menuAction(action: () => unknown) {

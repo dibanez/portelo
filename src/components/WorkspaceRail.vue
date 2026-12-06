@@ -21,7 +21,8 @@ function openMenu(event: MouseEvent, workspace: Workspace) {
 }
 
 function closeMenu(event: MouseEvent) {
-  if (!(event.target as HTMLElement).closest("[data-workspace-menu]")) menu.value = null;
+  const target = event.target;
+  if (!(target instanceof Element && target.closest("[data-workspace-menu]"))) menu.value = null;
 }
 
 function act(kind: "edit" | "remove") {
