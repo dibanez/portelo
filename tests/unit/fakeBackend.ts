@@ -4,7 +4,7 @@
  * not its validation rules (those are tested in Rust).
  */
 import { vi } from "vitest";
-import type { AppConfig, Download, PermissionPrompt, Service, ViewStatus } from "../../src/lib/types";
+import type { AppConfig, Download, PermissionPrompt, Service, UpdateInfo, UpdateStatus, ViewStatus } from "../../src/lib/types";
 
 export interface FakeBackend {
   config: AppConfig;
@@ -13,6 +13,9 @@ export interface FakeBackend {
   workspaceLogos: Record<string, string>;
   customIcons: Record<string, string>;
   systemLanguage: "es" | "en";
+  updates: UpdateStatus;
+  /** What `check_for_updates` finds. */
+  nextUpdate: UpdateInfo | null;
   /** Hidden services that `unload_idle_now` reports as unloaded. */
   idleUnloaded: number;
   /** What `get_memory_usage` returns; null where it cannot be measured. */
@@ -55,6 +58,8 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     workspaceLogos: {},
     customIcons: {},
     systemLanguage: "es",
+    updates: { currentVersion: "0.1.0", supported: false },
+    nextUpdate: null,
     idleUnloaded: 0,
     memoryUsage: { totalBytes: 512 * 1024 * 1024, processes: 3 },
     downloads: [],
@@ -84,6 +89,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       workspaceLogos: { ...backend.workspaceLogos },
       customIcons: { ...backend.customIcons },
       systemLanguage: backend.systemLanguage,
+      updates: structuredClone(backend.updates),
       downloads: structuredClone(backend.downloads),
       permissionPrompts: structuredClone(backend.permissionPrompts),
       loadWarning: backend.loadWarning,
@@ -203,7 +209,16 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       }
       return snapshot();
     },
-    update_settings: ({ theme, unloadAfterMinutes, routeLinks, language }) => {
+    check_for_updates: () => {
+      if (!backend.updates.supported) throw { code: "updates_unsupported", message: "" };
+      return backend.nextUpdate;
+    },
+    install_update: () => undefined,
+    update_settings: ({ theme, unloadAfterMinutes, routeLinks, language, launchAtLogin, checkUpdates }) => {
+      if (launchAtLogin) c().launchAtLogin = true;
+      else delete c().launchAtLogin;
+      if (checkUpdates === false) c().checkUpdates = false;
+      else delete c().checkUpdates;
       if (language) c().language = language;
       else delete c().language;
       if (routeLinks === false) c().routeLinks = false;

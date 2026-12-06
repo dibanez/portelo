@@ -757,10 +757,10 @@ describe("SettingsDialog", () => {
     await dialog.find('[data-field="unload"]').setValue("30");
     await dialog.find("form").trigger("submit");
     await flush();
-    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null }]);
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true }]);
     expect(dialog.emitted("close")).toHaveLength(1);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
   });
 
   it("switches the interface to English and back", async () => {
@@ -773,9 +773,44 @@ describe("SettingsDialog", () => {
     const sidebar = track(mount(ServiceSidebar));
     expect(sidebar.text()).toContain("Add service");
     expect(document.documentElement.lang).toBe("en");
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
     await flush();
     expect(sidebar.text()).toContain("Añadir servicio");
+  });
+
+  it("saves the launch at login", async () => {
+    const dialog = await open();
+    await dialog.find('[data-field="autostart"]').setValue(true);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_settings")[0]).toMatchObject({ launchAtLogin: true, checkUpdates: true });
+    expect(store.state.config?.launchAtLogin).toBe(true);
+  });
+
+  it("explains that a packaged copy is updated by its package manager", async () => {
+    const dialog = await open();
+    expect(dialog.find('[data-field="check-updates"]').attributes("disabled")).toBeDefined();
+    expect(dialog.find("[data-updates]").text()).toContain("gestor de paquetes");
+    expect(dialog.find("[data-updates]").text()).toContain("Versión 0.1.0");
+    expect(dialog.findAll("button").some((b) => b.text() === "Buscar ahora")).toBe(false);
+  });
+
+  it("checks for updates on demand", async () => {
+    await start((b) => (b.updates.supported = true));
+    const dialog = await open();
+    const checkNow = () => dialog.findAll("button").find((b) => b.text() === "Buscar ahora")!.trigger("click");
+    await checkNow();
+    await flush();
+    expect(dialog.find("[data-update-check]").text()).toBe("Tienes la última versión.");
+    backend.nextUpdate = { version: "0.2.0" };
+    await checkNow();
+    await flush();
+    expect(dialog.find("[data-update-check]").text()).toBe("Portelo 0.2.0 está disponible.");
+    expect(store.state.updates.available?.version).toBe("0.2.0");
+    await dialog.find('[data-field="check-updates"]').setValue(false);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_settings")[0]).toMatchObject({ checkUpdates: false });
   });
 
   it("can keep links in the system browser", async () => {
@@ -1237,3 +1272,27 @@ describe("language", () => {
     setLanguage("es");
   });
 });
+
+describe("UpdateBar", () => {
+  it("announces a new version, installs it or waits until later", async () => {
+    await start((b) => (b.updates = { currentVersion: "0.1.0", supported: true, available: { version: "0.2.0" } }));
+    const UpdateBar = await component("UpdateBar");
+    const bar = track(mount(UpdateBar));
+    expect(bar.text()).toContain("Portelo 0.2.0 está disponible.");
+    await bar.findAll("button").find((b) => b.text() === "Instalar y reiniciar")!.trigger("click");
+    await flush();
+    expect(backend.callsTo("install_update")).toHaveLength(1);
+    await bar.find('[aria-label="Más tarde"]').trigger("click");
+    expect(bar.find("[data-update-bar]").exists()).toBe(false);
+    // A newer version shows the bar again.
+    backend.emit("update-available", { version: "0.3.0" });
+    await flush();
+    expect(bar.text()).toContain("Portelo 0.3.0 está disponible.");
+  });
+
+  it("stays hidden without an update", async () => {
+    const UpdateBar = await component("UpdateBar");
+    expect(track(mount(UpdateBar)).find("[data-update-bar]").exists()).toBe(false);
+  });
+});
+

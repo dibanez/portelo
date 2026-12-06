@@ -104,6 +104,12 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 2. Clear both fields: the service goes back to the system proxy and the engine's user agent.
 3. A sign-in popup of the service announces the same user agent.
 
+## 14. Launch at login and updates
+
+1. *Settings* → *Open Portelo when you log in*, then log out and in: Portelo is in the tray with its window closed (on GNOME without the AppIndicator extension, the window opens). Turn it off: `~/.config/autostart/portelo.desktop` is gone.
+2. With the AppImage of a release older than the latest one, *Settings* → *Check now* finds the new version and the bar above the content offers *Install and restart*; after it, *Settings* shows the new version.
+3. With a `.deb` install, the automatic check is greyed out and says the package manager updates it.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

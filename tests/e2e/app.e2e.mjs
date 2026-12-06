@@ -46,8 +46,8 @@ function start(command, args, env = {}) {
   return child;
 }
 
-async function launch() {
-  session = await Session.create(driverUrl, application);
+async function launch(args = []) {
+  session = await Session.create(driverUrl, application, 30000, args);
   await session.waitFor('nav[aria-label="Espacios de trabajo"]', { timeout: 30000 });
 }
 
@@ -418,6 +418,19 @@ async function screenCenter(selector) {
   return [Math.round(win.x + x), Math.round(win.y + y)];
 }
 
+/** Whether the session bus has a StatusNotifier host, as Portelo checks. */
+function desktopShowsTray() {
+  try {
+    const reply = execFileSync("gdbus", [
+      "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+      "--method", "org.freedesktop.DBus.NameHasOwner", "org.kde.StatusNotifierWatcher",
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return reply.includes("true");
+  } catch {
+    return false;
+  }
+}
+
 /** Real pointer input through XTest: a click, or a drag when given an end point. */
 function xinput(...points) {
   execFileSync("python3", [join(root, "tests/e2e/xclick.py"), ...points.map(String)]);
@@ -528,3 +541,32 @@ test("sends a service through its proxy with its own user agent", async () => {
   assert.equal(service.proxy, pageBase);
   assert.equal(service.userAgent, "PorteloTest/1.0 (e2e)");
 });
+
+test("opens at login, and shows the window when there is no tray to wait in", async () => {
+  const entry = join(homeDir, "config", "autostart", "portelo.desktop");
+  await (await session.waitFor('[aria-label="Ajustes"]')).click();
+  await (await session.waitFor('[data-field="autostart"]')).click();
+  await (await session.button("Guardar")).click();
+  await waitUntil(() => existsSync(entry), "autostart entry written");
+  const exec = readFileSync(entry, "utf8").split("\n").find((line) => line.startsWith("Exec="));
+  assert.ok(exec.endsWith(" --hidden"), exec);
+  assert.ok(exec.includes("portelo"), exec);
+  assert.equal(config().launchAtLogin, true);
+
+  // A launch at login waits in the tray when the desktop shows one, and
+  // shows the window otherwise.
+  await quit();
+  await launch(["--hidden"]);
+  const state = await session.execute("return document.visibilityState");
+  assert.equal(state, desktopShowsTray() ? "hidden" : "visible");
+  if (state === "hidden") {
+    await quit();
+    await launch();
+  }
+
+  await (await session.waitFor('[aria-label="Ajustes"]')).click();
+  await (await session.waitFor('[data-field="autostart"]')).click();
+  await (await session.button("Guardar")).click();
+  await waitUntil(() => !existsSync(entry), "autostart entry removed");
+});
+

@@ -9,14 +9,14 @@ export class Session {
     this.id = id;
   }
 
-  static async create(base, application, timeoutMs = 30000) {
+  static async create(base, application, timeoutMs = 30000, args = []) {
     const deadline = Date.now() + timeoutMs;
     let lastError;
     // tauri-driver needs a moment to start listening.
     while (Date.now() < deadline) {
       try {
         const value = await request(base, "POST", "/session", {
-          capabilities: { alwaysMatch: { browserName: "wry", "tauri:options": { application } } },
+          capabilities: { alwaysMatch: { browserName: "wry", "tauri:options": { application, args } } },
         });
         return new Session(base, value.sessionId);
       } catch (error) {

@@ -32,6 +32,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   proxy_invalid: N_("El proxy debe ser una dirección como http://proxy.lan:3128 o socks5://127.0.0.1:1080, sin usuario ni contraseña."),
   user_agent_invalid: N_("El user agent solo puede tener caracteres ASCII imprimibles, hasta 512."),
   certificate_not_pending: N_("Ese certificado ya no es el que rechazó el servicio. Vuelve a intentarlo."),
+  autostart_failed: N_("No se pudo cambiar el arranque al iniciar sesión."),
+  updates_unsupported: N_("Esta copia de Portelo se actualiza con su gestor de paquetes."),
+  update_failed: N_("No se pudo actualizar Portelo. Inténtalo más tarde."),
   unsupported: N_("Esta función no está disponible en este sistema."),
   storage_error: N_("No se pudo guardar la configuración en disco."),
 };

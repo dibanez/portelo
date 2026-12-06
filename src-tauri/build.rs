@@ -43,6 +43,8 @@ const APP_COMMANDS: &[&str] = &[
     "set_service_network",
     "trust_certificate",
     "remove_trusted_certificate",
+    "check_for_updates",
+    "install_update",
     "navigate_service",
     "move_service_to_workspace",
     "reorder_workspaces",

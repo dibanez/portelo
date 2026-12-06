@@ -40,6 +40,7 @@ fn harness() -> Harness {
         .manage(DownloadManager::default())
         .manage(TrayState::default())
         .manage(MediaRequests::default())
+        .manage(crate::autostart::Autostart::in_dir(dir.join("autostart")))
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::validate_service_url,
@@ -76,6 +77,8 @@ fn harness() -> Harness {
             commands::set_service_network,
             commands::trust_certificate,
             commands::remove_trusted_certificate,
+            commands::check_for_updates,
+            commands::install_update,
             commands::retry_service,
             commands::show_service,
             commands::navigate_service,
@@ -651,7 +654,7 @@ fn stores_settings_and_keep_loaded() {
     let h = harness();
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "dark", "unloadAfterMinutes": 30, "routeLinks": false, "language": "en" }),
+        json!({ "theme": "dark", "unloadAfterMinutes": 30, "routeLinks": false, "language": "en", "launchAtLogin": false, "checkUpdates": true }),
     );
     assert_eq!(config["theme"], "dark");
     assert_eq!(config["unloadAfterMinutes"], 30);
@@ -660,13 +663,13 @@ fn stores_settings_and_keep_loaded() {
     assert_eq!(
         h.error_code(
             "update_settings",
-            json!({ "theme": "light", "unloadAfterMinutes": 1, "routeLinks": true, "language": null })
+            json!({ "theme": "light", "unloadAfterMinutes": 1, "routeLinks": true, "language": null, "launchAtLogin": false, "checkUpdates": true })
         ),
         "invalid_idle_time"
     );
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null }),
+        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null, "launchAtLogin": false, "checkUpdates": true }),
     );
     assert!(config.get("theme").is_none());
     assert!(config.get("unloadAfterMinutes").is_none());
@@ -909,4 +912,39 @@ fn trusts_only_the_certificate_on_the_error_card() {
         json!({ "id": id, "host": "panel.lan" }),
     );
     assert!(config["services"][0].get("trustedCertificates").is_none());
+}
+
+#[test]
+fn launches_at_login_and_reports_updates() {
+    let h = harness();
+    let settings = |launch: bool, check: bool| {
+        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null,
+                "launchAtLogin": launch, "checkUpdates": check })
+    };
+    let entry = h.dir.join("autostart").join(crate::autostart::ENTRY_FILE);
+    let config = h.ok("update_settings", settings(true, false));
+    assert_eq!(config["launchAtLogin"], true);
+    assert_eq!(config["checkUpdates"], false);
+    #[cfg(target_os = "linux")]
+    assert!(std::fs::read_to_string(&entry)
+        .unwrap()
+        .contains("--hidden"));
+    let config = h.ok("update_settings", settings(false, true));
+    assert!(config.get("launchAtLogin").is_none());
+    assert!(config.get("checkUpdates").is_none());
+    assert!(!entry.exists());
+
+    // Without the updater configuration (any build but a release), updates
+    // are not available.
+    let state = h.ok("get_state", json!({}));
+    assert_eq!(state["updates"]["supported"], false);
+    assert!(state["updates"]["currentVersion"].is_string());
+    assert_eq!(
+        h.error_code("check_for_updates", json!({})),
+        "updates_unsupported"
+    );
+    assert_eq!(
+        h.error_code("install_update", json!({})),
+        "updates_unsupported"
+    );
 }

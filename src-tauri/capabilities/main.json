@@ -51,6 +51,8 @@
     "allow-set-service-network",
     "allow-trust-certificate",
     "allow-remove-trusted-certificate",
+    "allow-check-for-updates",
+    "allow-install-update",
     "allow-navigate-service",
     "allow-move-service-to-workspace",
     "allow-reorder-workspaces"

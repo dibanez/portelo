@@ -12,6 +12,7 @@ use tauri::{AppHandle, Runtime, State, Webview};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
+    autostart::Autostart,
     config::{
         new_id, AppConfig, ConfigStore, MediaPermission, Service, Theme, Workspace, UNLOAD_MINUTES,
     },
@@ -22,6 +23,7 @@ use crate::{
     idle::{self, MemoryUsage},
     media::{self, MediaRequests, PermissionPrompt},
     network, routing, theme, tray,
+    updates::{self, UpdateInfo, UpdateStatus},
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
     zoom::{self, ZoomStep},
@@ -77,10 +79,12 @@ pub struct AppState {
     permission_prompts: Vec<PermissionPrompt>,
     /// `reason|backup_path` when the stored config could not be used.
     load_warning: Option<String>,
+    updates: UpdateStatus,
 }
 
 #[tauri::command]
 pub fn get_state<R: Runtime>(
+    app: AppHandle<R>,
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
     views: State<'_, ViewManager>,
@@ -111,6 +115,7 @@ pub fn get_state<R: Runtime>(
         downloads: downloads.list(),
         permission_prompts: media_requests.list(),
         load_warning: store.take_load_warning(),
+        updates: updates::status(&app),
     })
 }
 
@@ -806,14 +811,19 @@ pub fn set_keep_loaded<R: Runtime>(
 /// another service's site open in that service, and the language (`None`
 /// follows the desktop).
 #[tauri::command]
+// Each setting is a named argument of the IPC call.
+#[allow(clippy::too_many_arguments)]
 pub fn update_settings<R: Runtime>(
     app: AppHandle<R>,
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
+    autostart: State<'_, Autostart>,
     theme: Theme,
     unload_after_minutes: Option<u32>,
     route_links: bool,
     language: Option<Language>,
+    launch_at_login: bool,
+    check_updates: bool,
 ) -> AppResult<AppConfig> {
     ensure_main(&webview)?;
     if let Some(minutes) = unload_after_minutes {
@@ -824,7 +834,13 @@ pub fn update_settings<R: Runtime>(
             ));
         }
     }
+    // First, so a failure leaves the stored choice as it was.
+    if launch_at_login != store.snapshot().launch_at_login {
+        autostart.set(launch_at_login)?;
+    }
     let (_, config) = store.update(|c| {
+        c.launch_at_login = launch_at_login;
+        c.check_updates = check_updates;
         c.theme = theme;
         c.unload_after_minutes = unload_after_minutes;
         c.route_links = route_links;
@@ -1017,4 +1033,21 @@ pub fn remove_trusted_certificate<R: Runtime>(
         Ok(())
     })?;
     Ok(config)
+}
+
+/// Looks for a newer version now (the "check now" button).
+#[tauri::command]
+pub async fn check_for_updates<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> AppResult<Option<UpdateInfo>> {
+    ensure_main(&webview)?;
+    updates::check(&app).await
+}
+
+/// Downloads, verifies and installs the new version, then restarts Portelo.
+#[tauri::command]
+pub async fn install_update<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> AppResult<()> {
+    ensure_main(&webview)?;
+    updates::install(&app).await
 }

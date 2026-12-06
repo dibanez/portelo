@@ -60,6 +60,12 @@ pub enum AppError {
     UserAgentInvalid,
     #[error("no rejected certificate with that fingerprint is waiting for an answer")]
     CertificateNotPending,
+    #[error("cannot change the launch at login: {0}")]
+    Autostart(String),
+    #[error("this installation is updated by its package manager")]
+    UpdatesUnsupported,
+    #[error("update failed: {0}")]
+    Update(String),
     #[error("find in page is not available on this platform")]
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     Unsupported,
@@ -98,6 +104,9 @@ impl AppError {
             AppError::ProxyInvalid(_) => "proxy_invalid",
             AppError::UserAgentInvalid => "user_agent_invalid",
             AppError::CertificateNotPending => "certificate_not_pending",
+            AppError::Autostart(_) => "autostart_failed",
+            AppError::UpdatesUnsupported => "updates_unsupported",
+            AppError::Update(_) => "update_failed",
             AppError::Unsupported => "unsupported",
             AppError::Storage(_) => "storage_error",
         }
@@ -155,6 +164,9 @@ mod tests {
             AppError::ProxyInvalid(String::new()),
             AppError::UserAgentInvalid,
             AppError::CertificateNotPending,
+            AppError::Autostart(String::new()),
+            AppError::UpdatesUnsupported,
+            AppError::Update(String::new()),
             AppError::Unsupported,
             AppError::Storage(String::new()),
         ]

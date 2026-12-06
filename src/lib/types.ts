@@ -75,6 +75,10 @@ export interface AppConfig {
   routeLinks?: boolean;
   /** Language of the interface; absent follows the desktop. */
   language?: Language;
+  /** Portelo starts in the tray when the user logs in. */
+  launchAtLogin?: boolean;
+  /** Absent means true. */
+  checkUpdates?: boolean;
 }
 
 export type Language = "es" | "en";
@@ -88,6 +92,20 @@ export interface Settings {
   routeLinks: boolean;
   /** null follows the desktop. */
   language: Language | null;
+  launchAtLogin: boolean;
+  checkUpdates: boolean;
+}
+
+export interface UpdateInfo {
+  version: string;
+  notes?: string;
+}
+
+export interface UpdateStatus {
+  currentVersion: string;
+  /** This build updates itself (release AppImage, Windows, macOS). */
+  supported: boolean;
+  available?: UpdateInfo;
 }
 
 export interface MemoryUsage {
@@ -113,6 +131,7 @@ export interface AppState {
   downloads: Download[];
   permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;
+  updates?: UpdateStatus;
 }
 
 export interface Bounds {

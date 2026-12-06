@@ -11,6 +11,7 @@ import QuickSwitcher from "./components/QuickSwitcher.vue";
 import ServiceDialog from "./components/ServiceDialog.vue";
 import ServiceSidebar from "./components/ServiceSidebar.vue";
 import ServiceToolbar from "./components/ServiceToolbar.vue";
+import UpdateBar from "./components/UpdateBar.vue";
 import SettingsDialog from "./components/SettingsDialog.vue";
 import WorkspaceDialog from "./components/WorkspaceDialog.vue";
 import WorkspaceRail from "./components/WorkspaceRail.vue";
@@ -72,6 +73,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         </button>
       </div>
       <PermissionBar />
+      <UpdateBar />
       <DownloadsBar />
       <ContentStage @add="dialog = { kind: 'service', service: null }" />
     </main>

@@ -13,6 +13,7 @@ import type {
   Service,
   ServiceInput,
   Settings,
+  UpdateInfo,
   ViewStatus,
   ZoomStep,
 } from "./types";
@@ -77,6 +78,8 @@ export const api = {
   setServiceAudioMuted: (id: string, muted: boolean) => invoke<AppConfig>("set_service_audio_muted", { id, muted }),
   setServiceDisabled: (id: string, disabled: boolean) => invoke<AppConfig>("set_service_disabled", { id, disabled }),
   navigateService: (id: string, url: string) => invoke<void>("navigate_service", { id, url }),
+  checkForUpdates: () => invoke<UpdateInfo | null>("check_for_updates"),
+  installUpdate: () => invoke<void>("install_update"),
   setServiceNetwork: (id: string, proxy: string, userAgent: string) =>
     invoke<AppConfig>("set_service_network", { id, proxy, userAgent }),
   trustCertificate: (id: string, host: string, fingerprint: string) =>
@@ -156,6 +159,10 @@ export function onServiceNavigation(handler: (event: NavigationEvent) => void): 
 }
 
 /** A link clicked in a service belongs to another service's site. */
+export function onUpdateAvailable(handler: (update: UpdateInfo) => void): Promise<UnlistenFn> {
+  return listen<UpdateInfo>("update-available", (e) => handler(e.payload));
+}
+
 export function onOpenInService(handler: (payload: { serviceId: string; url: string }) => void): Promise<UnlistenFn> {
   return listen<{ serviceId: string; url: string }>("open-in-service", (e) => handler(e.payload));
 }

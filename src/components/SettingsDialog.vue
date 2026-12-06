@@ -33,6 +33,26 @@ const theme = ref<Theme>(config?.theme ?? "system");
 const language = ref<Language | null>(config?.language ?? null);
 const unloadAfter = ref<number | null>(config?.unloadAfterMinutes ?? null);
 const routeLinks = ref(config?.routeLinks ?? true);
+const launchAtLogin = ref(config?.launchAtLogin ?? false);
+const checkUpdates = ref(config?.checkUpdates ?? true);
+const updates = computed(() => store.state.updates);
+/** Result of "check now": a message, or null before checking. */
+const updateCheck = ref<string | null>(null);
+const checking = ref(false);
+
+async function checkNow() {
+  checking.value = true;
+  try {
+    const update = await store.checkForUpdates();
+    updateCheck.value = update
+      ? t("Portelo {version} está disponible.", { version: update.version })
+      : t("Tienes la última versión.");
+  } catch (e) {
+    updateCheck.value = errorMessage(e);
+  } finally {
+    checking.value = false;
+  }
+}
 // Keep a value stored by hand (or an older version) selectable.
 const unloadChoices = computed(() =>
   UNLOAD_CHOICES.value.some((c) => c.value === unloadAfter.value)
@@ -69,6 +89,8 @@ async function submit() {
       unloadAfterMinutes: unloadAfter.value,
       routeLinks: routeLinks.value,
       language: language.value,
+      launchAtLogin: launchAtLogin.value,
+      checkUpdates: checkUpdates.value,
     });
     emit("close");
   } catch (e) {
@@ -143,6 +165,49 @@ onMounted(refreshMemory);
         </span>
       </label>
 
+      <label class="flex items-start gap-3">
+        <input v-model="launchAtLogin" type="checkbox" data-field="autostart" class="mt-1 size-4 accent-sea-deep" />
+        <span>
+          <span class="block text-sm font-medium text-navy-800">{{ t("Abrir Portelo al iniciar sesión") }}</span>
+          <span class="block text-xs text-mist-400">{{ t("Arranca en la bandeja del sistema, si el escritorio la muestra.") }}</span>
+        </span>
+      </label>
+
+      <div class="space-y-2" data-updates>
+        <label class="flex items-start gap-3" :class="{ 'opacity-60': !updates.supported }">
+          <input
+            v-model="checkUpdates"
+            type="checkbox"
+            data-field="check-updates"
+            class="mt-1 size-4 accent-sea-deep"
+            :disabled="!updates.supported"
+          />
+          <span>
+            <span class="block text-sm font-medium text-navy-800">{{ t("Buscar actualizaciones automáticamente") }}</span>
+            <span class="block text-xs text-mist-400">
+              {{
+                updates.supported
+                  ? t("Una vez al día. Las actualizaciones van firmadas y se instalan cuando tú lo decides.")
+                  : t("Esta copia de Portelo se actualiza con su gestor de paquetes (o es una versión de desarrollo).")
+              }}
+            </span>
+          </span>
+        </label>
+        <div class="flex items-center justify-between gap-3 pl-7 text-xs text-navy-700">
+          <span>{{ t("Versión {version}", { version: updates.currentVersion }) }}</span>
+          <button
+            v-if="updates.supported"
+            type="button"
+            class="shrink-0 rounded-lg px-2.5 py-1 font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100 disabled:opacity-60"
+            :disabled="checking"
+            @click="checkNow"
+          >
+            {{ t("Buscar ahora") }}
+          </button>
+        </div>
+        <p v-if="updateCheck" class="pl-7 text-xs text-navy-700" role="status" data-update-check>{{ updateCheck }}</p>
+      </div>
+
       <div class="rounded-xl bg-mist-100 px-3 py-2.5 text-sm text-navy-800" data-memory>
         <div class="flex items-center justify-between gap-3">
           <span>
@@ -171,7 +236,8 @@ onMounted(refreshMemory);
       </div>
 
       <p v-if="error" class="text-sm text-clay" role="alert">{{ error }}</p>
-      <div class="flex justify-end gap-2 pt-1">
+      <!-- Stays in view while a long form scrolls. -->
+      <div class="sticky -bottom-6 -mx-6 -mb-6 flex justify-end gap-2 bg-surface px-6 pb-6 pt-3">
         <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">{{ t("Cancelar") }}</button>
         <button type="submit" class="primary rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper disabled:opacity-60" :disabled="busy">
           {{ t("Guardar") }}

@@ -171,6 +171,12 @@ pub struct AppConfig {
     /// Language of the interface; `None` follows the desktop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<Language>,
+    /// Portelo starts (in the tray) when the user logs in.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub launch_at_login: bool,
+    /// Look for new versions once a day (builds that update themselves).
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub check_updates: bool,
 }
 
 fn yes() -> bool {
@@ -218,6 +224,8 @@ impl Default for AppConfig {
             unload_after_minutes: None,
             route_links: true,
             language: None,
+            launch_at_login: false,
+            check_updates: true,
         }
     }
 }

@@ -1,3 +1,4 @@
+mod autostart;
 mod certificates;
 #[cfg(test)]
 mod command_tests;
@@ -17,6 +18,7 @@ mod routing;
 mod shortcuts;
 mod theme;
 mod tray;
+mod updates;
 mod validation;
 mod views;
 mod zoom;
@@ -39,7 +41,13 @@ const DATA_DIR_ENV: &str = "PORTELO_DATA_DIR";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Only release builds carry the updater endpoint and public key.
+    let updates_configured = context.config().plugins.0.contains_key("updater");
     let mut builder = tauri::Builder::default();
+    if updates_configured {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
     // Launching Portelo again brings back the running window (it may be
     // hidden in the tray) instead of opening a second copy. An instance with
     // its own data directory (tests) is independent of the real one.
@@ -62,7 +70,7 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             let data_dir = match std::env::var_os(DATA_DIR_ENV) {
                 Some(dir) => PathBuf::from(dir),
                 None => app.path().app_data_dir()?,
@@ -72,11 +80,14 @@ pub fn run() {
             app.manage(DownloadManager::default());
             app.manage(TrayState::default());
             app.manage(MediaRequests::default());
+            app.manage(autostart::Autostart::from_env());
+            app.manage(updates::Updates::new(updates_configured));
 
             // The main window hosts several webviews: the local Portelo UI,
             // which fills the window, and one child webview per loaded service.
             let window = tauri::window::WindowBuilder::new(app, MAIN_WINDOW)
                 .title("Portelo")
+                .visible(false)
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(820.0, 540.0)
                 .build()?;
@@ -102,6 +113,21 @@ pub fn run() {
             if let Err(e) = tray::install(app.handle()) {
                 log::warn!("no tray icon, closing the window will quit: {e}");
             }
+            // Launched at login, Portelo waits in the tray, if there is one.
+            let hidden = std::env::args().any(|a| a == autostart::HIDDEN_ARG)
+                && tray::hides_window_on_close(app.handle());
+            if !hidden {
+                window.show()?;
+            }
+
+            // Refresh the launch at login: the program may have moved (a new
+            // AppImage file, say).
+            if app.state::<ConfigStore>().snapshot().launch_at_login {
+                if let Err(e) = app.state::<autostart::Autostart>().set(true) {
+                    log::warn!("cannot refresh the launch at login: {e}");
+                }
+            }
+            updates::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -158,11 +184,13 @@ pub fn run() {
             commands::set_service_network,
             commands::trust_certificate,
             commands::remove_trusted_certificate,
+            commands::check_for_updates,
+            commands::install_update,
             commands::navigate_service,
             commands::move_service_to_workspace,
             commands::reorder_workspaces,
             commands::answer_permission_request,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Portelo");
 }

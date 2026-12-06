@@ -25,9 +25,10 @@ thiserror = "2"
 log = "0.4"
 reqwest = { version = "0.13", features = ["gzip"] }
 base64 = "0.22"
-tokio = { version = "1", features = ["net"] }
+tokio = { version = "1", features = ["net", "time"] }
 tauri-plugin-single-instance = "2"
 sha2 = "0.10"
+tauri-plugin-updater = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2.0", features = ["v2_40"] }

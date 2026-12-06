@@ -442,7 +442,8 @@ async function submit() {
         {{ t("Al moverlo de espacio conserva su sesión: el perfil de navegación no cambia.") }}
       </p>
       <p v-if="formError" class="text-sm text-clay" role="alert">{{ formError }}</p>
-      <div class="flex justify-end gap-2 pt-1">
+      <!-- Stays in view while a long form scrolls. -->
+      <div class="sticky -bottom-6 -mx-6 -mb-6 flex justify-end gap-2 bg-surface px-6 pb-6 pt-3">
         <button type="button" class="rounded-xl px-4 py-2 text-sm text-navy-700 hover:bg-mist-100" @click="emit('close')">{{ t("Cancelar") }}</button>
         <button type="submit" class="primary rounded-[10px] bg-sea-deep px-4 py-2 text-sm font-semibold text-white hover:bg-sea-deeper disabled:opacity-60" :disabled="busy">
           {{ editing ? t("Guardar cambios") : t("Añadir y abrir") }}

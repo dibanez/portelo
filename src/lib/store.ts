@@ -14,6 +14,7 @@ import {
   onServiceTitle,
   onShortcut,
   onTraySelectWorkspace,
+  onUpdateAvailable,
 } from "./api";
 import { catalogEntry } from "./catalog";
 import { configWarningMessage, errorMessage } from "./messages";
@@ -31,6 +32,7 @@ import type {
   ServiceInput,
   Language,
   Settings,
+  UpdateStatus,
   ViewStatus,
   ZoomStep,
 } from "./types";
@@ -54,6 +56,10 @@ const state = reactive({
   customIcons: {} as Record<string, string>,
   /** Desktop language, used while the config chooses none. */
   systemLanguage: "es" as Language,
+  updates: { currentVersion: "", supported: false } as UpdateStatus,
+  /** The user closed the bar announcing this version. */
+  dismissedUpdate: null as string | null,
+  installingUpdate: false,
   /** The quick switcher (Ctrl+K) is open. */
   quickSwitch: false,
   /** What is being dragged, shared by the rail and the service list. */
@@ -225,6 +231,9 @@ export const store = {
       state.navigation[serviceId] = { canGoBack, canGoForward };
     });
     await onOpenInService(({ serviceId, url }) => void store.openInService(serviceId, url));
+    await onUpdateAvailable((update) => {
+      state.updates.available = update;
+    });
     await onDoNotDisturbChanged((enabled) => {
       if (state.config) state.config.doNotDisturb = enabled;
     });
@@ -249,6 +258,7 @@ export const store = {
       state.workspaceLogos = initial.workspaceLogos;
       state.customIcons = initial.customIcons ?? {};
       state.systemLanguage = initial.systemLanguage ?? "es";
+      if (initial.updates) state.updates = initial.updates;
       state.downloads = initial.downloads ?? [];
       state.permissionPrompts = initial.permissionPrompts ?? [];
       if (initial.loadWarning) {
@@ -541,6 +551,25 @@ export const store = {
   async removeTrustedCertificate(id: string, host: string) {
     const config = await attempt(() => api.removeTrustedCertificate(id, host));
     if (config) state.config = config;
+  },
+
+  /** Looks for a new version now. Throws, so Settings can show why. */
+  async checkForUpdates() {
+    const update = await api.checkForUpdates();
+    if (update) state.updates.available = update;
+    else delete state.updates.available;
+    return update;
+  },
+
+  /** Installs the new version; Portelo restarts when it is done. */
+  async installUpdate() {
+    state.installingUpdate = true;
+    await attempt(() => api.installUpdate());
+    state.installingUpdate = false;
+  },
+
+  dismissUpdate() {
+    state.dismissedUpdate = state.updates.available?.version ?? null;
   },
 
   /** Shows a service at a page of its site (a link routed from another service). */
