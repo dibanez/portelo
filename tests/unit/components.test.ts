@@ -462,6 +462,21 @@ describe("ServiceSidebar", () => {
     return track(mount(ServiceSidebar, { attachTo: document.body }));
   }
 
+  it("opens the options menu above a row near the bottom of the window", async () => {
+    const sidebar = await open();
+    const row = sidebar.find("li");
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 80, right: 320, width: 240, height }) as DOMRect;
+    vi.spyOn(row.element, "getBoundingClientRect").mockReturnValue(rect(window.innerHeight - 60, 48));
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
+    await row.find("[data-service-menu]").trigger("click");
+    await flush();
+    const menu = sidebar.find('[role="menu"]').element as HTMLElement;
+    expect(menu.classList.contains("fixed")).toBe(true);
+    expect(menu.style.top).toBe(`${window.innerHeight - 60 - 300 - 4}px`);
+    expect(menu.style.left).toBe("80px");
+    height.mockRestore();
+  });
+
   it("lists the services of the workspace with unread counts and status", async () => {
     store.state.titles.b = "(12) Inbox";
     store.state.views.a = { state: "failed", code: "network", detail: "", url: "" };

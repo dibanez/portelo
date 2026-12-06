@@ -514,10 +514,9 @@ test("sends a service through its proxy with its own user agent", async () => {
   // This host only exists through the proxy (the test page server).
   await addService("Por proxy", "http://portelo-proxy.test/echo?instance=proxy");
   await session.waitForText("No se pudo cargar el servicio", 20000);
-  // The list is long by now: its menu may open below the window's edge.
+  // The list is long by now: the menu of its last row opens above it.
   await (await session.waitFor('[aria-label="Opciones de Por proxy"]')).click();
-  await session.waitFor("//button[@role='menuitem'][contains(., 'Editar')]", { using: "xpath" });
-  await session.execute("[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.includes('Editar')).click()");
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Editar')]", { using: "xpath" })).click();
   await (await session.waitFor('[data-field="network"]')).click();
   await (await session.waitFor('[data-field="proxy"]')).type(pageBase);
   await (await session.waitFor('[data-field="user-agent"]')).type("PorteloTest/1.0 (e2e)");

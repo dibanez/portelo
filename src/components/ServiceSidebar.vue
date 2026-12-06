@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from "../lib/i18n";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
 import { badgeText } from "../lib/unread";
 import type { Service } from "../lib/types";
@@ -18,9 +18,9 @@ const COLLAPSED_KEY = "portelo.sidebarCollapsed";
 
 const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) === "1");
 const menuFor = ref<string | null>(null);
-/** Fixed position of the menu when folded, so the scrolling list does not clip it. */
+/** Fixed position of the options menu, so the scrolling list does not clip it. */
 const menuPosition = ref<{ left: number; top: number } | null>(null);
-const MENU_HEIGHT = 430;
+const MENU_MARGIN = 8;
 const dragging = ref<string | null>(null);
 const dropTarget = ref<string | null>(null);
 
@@ -47,16 +47,31 @@ function toggleCollapsed() {
   localStorage.setItem(COLLAPSED_KEY, collapsed.value ? "1" : "0");
 }
 
-function toggleMenu(id: string, event?: MouseEvent) {
+/**
+ * Opens the options menu of a service next to its row: beside it when
+ * folded, below it otherwise, or above it when there is no room below.
+ */
+async function toggleMenu(id: string, event?: MouseEvent) {
   if (menuFor.value === id) {
     menuFor.value = null;
     return;
   }
-  const row = (event?.currentTarget as HTMLElement | undefined)?.getBoundingClientRect();
+  const row = (event?.currentTarget as HTMLElement | undefined)?.closest("li")?.getBoundingClientRect();
   menuPosition.value = row
-    ? { left: row.right + 8, top: Math.max(8, Math.min(row.top, window.innerHeight - MENU_HEIGHT)) }
+    ? collapsed.value
+      ? { left: row.right + MENU_MARGIN, top: row.top }
+      : { left: row.left, top: row.bottom + 4 }
     : null;
   menuFor.value = id;
+  await nextTick();
+  const menu = document.querySelector<HTMLElement>("[role=menu][data-service-menu]");
+  const position = menuPosition.value;
+  if (!menu || !row || !position) return;
+  const height = menu.offsetHeight;
+  const bottom = window.innerHeight - MENU_MARGIN;
+  if (position.top + height <= bottom) return;
+  const top = collapsed.value ? bottom - height : row.top - height - 4;
+  menuPosition.value = { left: position.left, top: Math.max(MENU_MARGIN, top) };
 }
 
 // When folded, the options menu sticks out over the content area, where the
@@ -133,7 +148,7 @@ onBeforeUnmount(() => {
       </button>
     </header>
 
-    <ul class="flex-1 space-y-0.5 overflow-y-auto pb-2" :class="collapsed ? 'px-1.5' : 'px-2'" :aria-label="t('Servicios')">
+    <ul class="flex-1 space-y-0.5 overflow-y-auto pb-2" @scroll="menuFor = null" :class="collapsed ? 'px-1.5' : 'px-2'" :aria-label="t('Servicios')">
       <li
         v-for="service in store.workspaceServices.value"
         :key="service.id"
@@ -226,7 +241,7 @@ onBeforeUnmount(() => {
             class="rounded-lg p-1 text-navy-300 opacity-0 transition hover:bg-navy-600 hover:text-white group-hover:opacity-100 focus:opacity-100"
             :class="{ 'opacity-100': menuFor === service.id }"
             :aria-label="t('Opciones de {name}', { name: service.name })"
-            @click="toggleMenu(service.id)"
+            @click="toggleMenu(service.id, $event)"
           >
             <AppIcon name="more" />
           </button>
@@ -236,8 +251,8 @@ onBeforeUnmount(() => {
           v-if="menuFor === service.id"
           data-service-menu
           class="z-20 w-60 overflow-hidden rounded-xl bg-surface surface py-1 text-sm text-ink shadow-xl ring-1 ring-navy-900/10"
-          :class="collapsed ? 'fixed' : 'absolute right-1 top-11'"
-          :style="collapsed && menuPosition ? { left: `${menuPosition.left}px`, top: `${menuPosition.top}px` } : undefined"
+          :class="menuPosition ? 'fixed' : 'absolute right-1 top-11'"
+          :style="menuPosition ? { left: `${menuPosition.left}px`, top: `${menuPosition.top}px` } : undefined"
           role="menu"
         >
           <div v-if="collapsed" class="border-b border-mist-200 px-3 pb-2 pt-1.5">
