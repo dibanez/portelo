@@ -1,0 +1,173 @@
+<p align="center">
+  <img src="assets/portelo-icon.svg" width="96" height="96" alt="Logotipo de Portelo">
+</p>
+
+<h1 align="center">Portelo</h1>
+
+<p align="center"><strong>Tus servicios web, en una sola ventana.</strong></p>
+
+<p align="center">
+  <a href="README.md">English</a> · Español
+</p>
+
+Portelo es una aplicación de escritorio de código abierto que reúne servicios web como Slack, Telegram, Grafana o tus paneles internos en una sola ventana. Los servicios se agrupan en espacios de trabajo y puedes tener abiertas varias cuentas del mismo servicio a la vez: cada una tiene su propio perfil de navegación, aislado y persistente.
+
+Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript + Vite + Tailwind CSS** (interfaz). La primera plataforma soportada es Linux (Ubuntu).
+
+> **Estado:** MVP inicial (0.1). Por ahora la interfaz solo está en español.
+
+## Funciones
+
+- **Espacios de trabajo.** Crear, renombrar, eliminar y cambiar de espacio; para editar uno, haz clic derecho sobre él en la barra izquierda. Al eliminar un espacio con servicios eliges si moverlos a otro espacio (conservan la sesión) o eliminarlos junto con sus perfiles. Cada espacio puede llevar su propio **logo** (PNG, SVG, JPEG, WebP, GIF o ICO, de hasta 512 KB).
+- **Catálogo de servicios.** Los servicios se añaden desde una lista con buscador (Telegram, WhatsApp, Slack, Teams, Gmail, Notion, GitHub, ChatGPT…), sin escribir la URL. Jira y Confluence solo piden el nombre de tu sitio de Atlassian, y las aplicaciones autoalojadas (Grafana, Dokploy, Portainer, Nextcloud…) piden la dirección de tu instalación. Cualquier otra web se añade con su URL. El catálogo es una lista local (`src/lib/catalog.ts`); no se descarga nada.
+- **Varias cuentas.** Cada servicio tiene un identificador estable y su propio perfil persistente (cookies, localStorage, IndexedDB, caché). La misma URL puede añadirse varias veces, y renombrar, mover o reiniciar nunca cambia el perfil.
+- **Iconos reales.** La mayoría de los servicios del catálogo muestran un logotipo incluido, de [Simple Icons](https://simpleicons.org) (CC0). El resto, y los servicios añadidos por URL, usan el icono que declara su propia web, que descarga y valida el backend en Rust. En Linux, si la web no deja descargarlo, se captura el favicon que carga WebKit.
+- **Carga bajo demanda.** Al arrancar solo se carga el servicio seleccionado; los demás se crean la primera vez que se abren y se mantienen en segundo plano. *Descargar vista* destruye la webview para liberar memoria y conserva la sesión en disco.
+- **Barra de herramientas.** Recargar, abrir en el navegador del sistema y descargar vista. Si la carga falla, aparece una tarjeta de error con *Reintentar* y *Abrir en el navegador*.
+- **Lista de servicios plegable**, que muestra solo los avatares, su estado y los no leídos. La preferencia se recuerda.
+- **Contador de no leídos** a partir de los títulos de página que empiezan por `(n)`, como hacen Slack, Telegram y otros.
+
+Fuera de alcance por ahora: sincronización entre dispositivos, catálogo público de integraciones y notificaciones unificadas.
+
+## Primeros pasos
+
+### Requisitos (Ubuntu)
+
+Probado en Ubuntu 26.04; en 22.04 o posterior debería funcionar igual.
+
+```bash
+# Dependencias del sistema para Tauri 2 (WebKitGTK 4.1)
+sudo apt update
+sudo apt install -y build-essential curl wget file pkg-config \
+  libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+  libssl-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+
+# Rust 1.88 o posterior
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup update stable
+
+# Node.js 20 o posterior (por ejemplo, con nvm)
+nvm install 22
+```
+
+### Compilar y ejecutar
+
+```bash
+npm install
+
+# Arranca Vite y la aplicación con recarga en caliente
+npm run tauri dev
+
+# Paquetes .deb y AppImage en src-tauri/target/release/bundle/
+npm run tauri build
+
+# Solo el binario, sin empaquetar (útil para probar)
+npm run tauri build -- --debug --no-bundle
+```
+
+### Comprobaciones
+
+```bash
+npm run typecheck                            # vue-tsc
+npm run build                                # vue-tsc + vite build
+cd src-tauri && cargo test                   # validación de URLs, configuración, políticas de navegación, iconos
+cd src-tauri && cargo clippy --all-targets   # sin avisos
+```
+
+Las pruebas manuales (aislamiento de perfiles, servicios reales, gestión de errores) están descritas, en inglés, en [docs/manual-testing.md](docs/manual-testing.md).
+
+## Dónde se guardan los datos
+
+| Ruta (Linux) | Contenido |
+| --- | --- |
+| `~/.local/share/app.portelo.desktop/config.json` | Configuración versionada (`"version": 1`): espacios, servicios, orden y selección |
+| `~/.local/share/app.portelo.desktop/profiles/<id>/` | Perfil de navegación de cada servicio |
+| `~/.local/share/app.portelo.desktop/icons/` | Iconos descargados de los servicios sin logotipo incluido |
+| `~/.local/share/app.portelo.desktop/workspace-logos/` | Logos elegidos para los espacios de trabajo |
+| `~/.local/share/app.portelo.desktop/ui/` | Almacenamiento web de la propia interfaz |
+| `~/.local/share/app.portelo.desktop/logs/` | Registro de la aplicación |
+
+- La configuración se escribe de forma atómica (fichero temporal + `rename`).
+- Si `config.json` está dañado o es de una versión más reciente, se aparta como `config.json.backup-<timestamp>`, se arranca con una configuración vacía y la interfaz lo avisa.
+- Al eliminar un servicio se borra su carpeta de perfil. Si no se puede (ficheros en uso), se reintenta en el siguiente arranque (`pendingProfileDeletions`).
+- `PORTELO_DATA_DIR=/otra/ruta` cambia el directorio de datos; sirve para probar sin tocar tus sesiones reales.
+
+## Arquitectura
+
+```
+src/                     Interfaz Vue (barra de espacios, lista de servicios, barra de herramientas, diálogos)
+  lib/api.ts             Llamadas tipadas a los comandos de Rust y eventos
+  lib/store.ts           Estado reactivo y acciones
+  lib/messages.ts        Textos de error para el usuario a partir de códigos estables
+  lib/catalog.ts         Catálogo local de servicios conocidos
+src-tauri/src/
+  lib.rs                 Ventana principal con varias webviews y registro de comandos
+  commands.rs            Comandos que puede invocar la interfaz
+  config.rs              Configuración JSON versionada, reparación, perfiles
+  validation.rs          Normalización y validación de URLs y nombres
+  views.rs               Ciclo de vida de las webviews de servicio
+  navigation.rs          Políticas de navegación y de ventanas nuevas
+  icons.rs               Descubrimiento, validación y caché de iconos; logos de espacios
+  linux_layout.rs        Colocación de las webviews hijas en GTK (ver más abajo)
+src-tauri/capabilities/  Permisos de Tauri (solo la interfaz local)
+tests/manual/            Página y servidor para la prueba de aislamiento
+docs/                    Documentación adicional
+```
+
+### Webviews hijas y perfiles
+
+La ventana principal se crea con `WindowBuilder` y aloja varias webviews (`Window::add_child`, feature `unstable` de Tauri 2):
+
+- `main`: la interfaz local de Portelo, que ocupa toda la ventana.
+- `service-<uuid>`: una por servicio cargado, colocada sobre el área de contenido que mide la interfaz (`ResizeObserver` → `set_content_bounds`).
+
+Cada servicio usa `WebviewBuilder::data_directory(profiles/<uuid>)`. En Linux, wry crea un `WebsiteDataManager` de WebKitGTK por directorio, con las cookies en `profiles/<uuid>/cookies`. Como la ruta depende del UUID y no del nombre, el espacio o el orden, la sesión sobrevive a renombrar, mover y reiniciar.
+
+**Colocación en Linux.** Tauri 2.12 mete todas las webviews hijas en el `GtkBox` vertical de la ventana, donde `Webview::set_bounds` no tiene efecto. `linux_layout.rs` envuelve la webview principal en un `GtkOverlay` y pasa a él cada webview de servicio, colocándola con la señal `get-child-position`. En Windows y macOS se usa `set_bounds` directamente.
+
+**Diálogos por encima de las vistas.** Las webviews de servicio son vistas nativas y se dibujan siempre por encima del HTML de la interfaz. Al abrir un diálogo, o un menú que se superpone al contenido, la interfaz llama a `set_overlay_open(true)` y el backend oculta la vista activa hasta que se cierra.
+
+### Modelo de seguridad
+
+- Los comandos se declaran en el `AppManifest` (`build.rs`), así que quedan sujetos a la ACL. La única capability (`capabilities/main.json`) se aplica solo a la webview `main` y no tiene entrada `remote`: las páginas remotas no casan con ninguna capability y no pueden invocar comandos. Además, cada comando comprueba que la llamada viene de la webview `main`, como segunda barrera.
+- Rust valida todas las URLs que recibe de la interfaz: solo `http`/`https`, con host, sin credenciales embebidas, de 2048 caracteres como máximo y fuera de los puertos que bloquean los navegadores. Si falta el esquema, se añade `https://` (`http://` para `localhost` y `127.x`).
+- *Abrir en el navegador* abre la URL guardada en la configuración, nunca una que envíe la interfaz. El plugin `opener` solo se usa desde Rust.
+- La interfaz funciona con una CSP estricta, sin recursos remotos. Las fuentes (Inter y Manrope, SIL OFL) van incluidas, y los iconos y logos llegan a la interfaz como `data:` URL.
+- **Descarga de iconos.** Para los servicios públicos, ninguna petición puede llegar a tu red (loopback, privadas, de enlace local, CGNAT, multicast, formas IPv6 que contienen una IPv4 interna como NAT64 o 6to4, nombres `.local`/`.lan`…). Las IP se filtran al resolver el DNS (lo que cubre redirecciones y *DNS rebinding*), las IP literales se comprueban en cada salto y no se usa el proxy del sistema. Un servicio cuenta como interno solo si su nombre es local o todas sus IP son internas, *y* el servidor que entregó la página tenía una dirección interna en la conexión real. Los iconos tienen un máximo de 512 KB y su formato se comprueba por el contenido.
+- **Logos de los espacios.** Se validan igual: límite de tamaño y formato detectado por el contenido, nunca por el nombre del fichero.
+- **Navegación dentro de un servicio.** Se permiten `http`, `https`, `about` y `blob`. Se bloquea `data:` en la navegación principal, porque permite pintar un formulario falso sin ningún origen que mostrar. `mailto:` y `tel:` se abren con la aplicación del sistema; el resto de esquemas se bloquea.
+- **Ventanas nuevas** (`target=_blank`, `window.open`):
+  - Los popups de inicio de sesión (`about:blank`, habitual en OAuth, y proveedores de identidad conocidos como `accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com` o `github.com`) se abren en una ventana de Portelo relacionada con la que los abre: comparten perfil y conservan `window.opener`. Estas ventanas no tienen acceso IPC, solo navegan a `http(s)` y se cierran al descargar o eliminar el servicio. Su título muestra siempre el dominio actual, para que una página no pueda hacerse pasar por un diálogo de Portelo o del proveedor. No se limitan a una lista fija de dominios porque los SSO corporativos (Okta, Keycloak, ADFS…) usan dominios propios y redirecciones encadenadas.
+  - Cualquier otro enlace `http(s)` se abre en el navegador del sistema. Los demás esquemas se deniegan.
+- **Permisos web:** las notificaciones se conceden (WebKitGTK las muestra como notificaciones de escritorio). Cámara, micrófono, ubicación y compartir pantalla se deniegan, que es lo que hace WebKitGTK por defecto.
+
+### Detección de fallos de carga
+
+En Linux se conectan las señales `load-failed` y `load-failed-with-tls-errors` de WebKitGTK (se ignoran las cancelaciones), y Portelo sustituye la página de error de WebKit por la suya, con el detalle técnico, *Reintentar* y *Abrir en el navegador*. Para no perder fallos instantáneos (como una conexión rechazada en `localhost`), cada webview se crea en `about:blank`, se conectan las señales y solo entonces navega a la URL del servicio. Los certificados no válidos o autofirmados se tratan como error.
+
+## Plataformas
+
+Linux es la plataforma soportada. Las versiones para Windows y macOS aún no se han verificado:
+
+| Tema | Windows (WebView2) | macOS (WKWebView) |
+| --- | --- | --- |
+| Aislamiento de perfiles | `data_directory` crea un entorno WebView2 por perfil (un proceso de navegador por perfil, más memoria). Falta comprobar que varias webviews de una ventana pueden usar directorios distintos. | Usa `data_store_identifier(uuid)`, que **requiere macOS 14 o posterior**. En versiones anteriores todas las vistas compartirían almacén, así que habría que bloquear o avisar de las cuentas múltiples. |
+| Borrado del perfil | Borrar la carpeta funciona cuando el entorno se ha cerrado; si no, se reintenta en el siguiente arranque. | Necesita `WKWebsiteDataStore.remove(forIdentifier:)`; aún no está implementado. |
+| Colocación de vistas | `set_bounds` nativo. | `set_bounds` nativo. |
+| Fallos de carga | Aún no se detectan (`NavigationCompleted` con `IsSuccess == false`). | Aún no se detectan (`didFailProvisionalNavigation`). |
+| Popups de inicio de sesión | `window_features` debe compartir el entorno WebView2 de la vista que lo abre. | Debe compartir la misma `WKWebViewConfiguration`. |
+| Arrastrar para reordenar | La webview principal desactiva el manejador de arrastre de Tauri (`disable_drag_drop_handler`) para que funcione el arrastre HTML5. | Sin cambios. |
+
+## Contribuir
+
+Las incidencias y los pull requests son bienvenidos. Antes de abrir un pull request:
+
+- pasa las comprobaciones de arriba (`npm run typecheck`, `cargo test`, `cargo clippy --all-targets`);
+- escribe el código, los comentarios, los identificadores y los mensajes de commit en inglés, con los commits en imperativo («Add…», «Fix…»);
+- de momento, los textos que ve el usuario van en español, en `src/lib/messages.ts` o junto al componente.
+
+## Licencia
+
+Portelo se publica con la [licencia MIT](LICENSE).
+
+Los logotipos de servicios proceden de [Simple Icons](https://simpleicons.org) (CC0). Todas las marcas y logotipos pertenecen a sus respectivos dueños; su uso no implica respaldo. Las fuentes incluidas, Inter y Manrope, tienen licencia SIL Open Font License 1.1.

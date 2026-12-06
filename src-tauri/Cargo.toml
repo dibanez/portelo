@@ -2,6 +2,7 @@
 name = "portelo"
 version = "0.1.0"
 description = "Portelo: your web services in a single window"
+license = "MIT"
 edition = "2021"
 rust-version = "1.88"
 
