@@ -19,8 +19,11 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use url::Url;
 
 const ICONS_DIR: &str = "icons";
+const LOGOS_DIR: &str = "workspace-logos";
 const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ICON_BYTES: usize = 512 * 1024;
+/// Largest workspace logo accepted, in bytes.
+pub const MAX_LOGO_BYTES: usize = MAX_ICON_BYTES;
 const MAX_CANDIDATES: usize = 5;
 /// Some sites only serve their real page (and icons) to browsers.
 const USER_AGENT: &str =
@@ -450,6 +453,10 @@ fn icons_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(ICONS_DIR)
 }
 
+fn logos_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join(LOGOS_DIR)
+}
+
 /// Stores a service icon, replacing any previous one, and returns its data URL.
 pub fn save(
     data_dir: &Path,
@@ -457,37 +464,79 @@ pub fn save(
     bytes: &[u8],
     format: IconFormat,
 ) -> std::io::Result<String> {
-    let dir = icons_dir(data_dir);
-    fs::create_dir_all(&dir)?;
-    remove(data_dir, service_id);
-    fs::write(
-        dir.join(format!("{service_id}.{}", format.extension())),
-        bytes,
-    )?;
-    Ok(data_url(bytes, format))
+    save_in(&icons_dir(data_dir), service_id, bytes, format)
 }
 
 pub fn remove(data_dir: &Path, service_id: &str) {
-    let Ok(entries) = fs::read_dir(icons_dir(data_dir)) else {
+    remove_in(&icons_dir(data_dir), service_id);
+}
+
+pub fn exists(data_dir: &Path, service_id: &str) -> bool {
+    load_in(&icons_dir(data_dir), service_id).is_some()
+}
+
+/// Data URLs of the stored icons of the given services.
+pub fn load_all<'a>(
+    data_dir: &Path,
+    service_ids: impl Iterator<Item = &'a str>,
+) -> HashMap<String, String> {
+    load_all_in(&icons_dir(data_dir), service_ids)
+}
+
+/// Validates and stores a logo chosen by the user for a workspace, replacing
+/// any previous one. The format is detected from the bytes, never from the
+/// file name. Returns the logo as a data URL.
+pub fn save_logo(data_dir: &Path, workspace_id: &str, bytes: &[u8]) -> Result<String, LogoError> {
+    if bytes.len() > MAX_LOGO_BYTES {
+        return Err(LogoError::TooLarge);
+    }
+    let format = IconFormat::sniff(bytes).ok_or(LogoError::Unsupported)?;
+    save_in(&logos_dir(data_dir), workspace_id, bytes, format).map_err(LogoError::Io)
+}
+
+pub fn remove_logo(data_dir: &Path, workspace_id: &str) {
+    remove_in(&logos_dir(data_dir), workspace_id);
+}
+
+/// Data URLs of the stored logos of the given workspaces.
+pub fn load_logos<'a>(
+    data_dir: &Path,
+    workspace_ids: impl Iterator<Item = &'a str>,
+) -> HashMap<String, String> {
+    load_all_in(&logos_dir(data_dir), workspace_ids)
+}
+
+#[derive(Debug)]
+pub enum LogoError {
+    TooLarge,
+    Unsupported,
+    Io(std::io::Error),
+}
+
+fn save_in(dir: &Path, id: &str, bytes: &[u8], format: IconFormat) -> std::io::Result<String> {
+    fs::create_dir_all(dir)?;
+    remove_in(dir, id);
+    fs::write(dir.join(format!("{id}.{}", format.extension())), bytes)?;
+    Ok(data_url(bytes, format))
+}
+
+fn remove_in(dir: &Path, id: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.file_stem().is_some_and(|stem| stem == service_id) {
+        if path.file_stem().is_some_and(|stem| stem == id) {
             let _ = fs::remove_file(path);
         }
     }
 }
 
-pub fn exists(data_dir: &Path, service_id: &str) -> bool {
-    load(data_dir, service_id).is_some()
-}
-
-fn load(data_dir: &Path, service_id: &str) -> Option<String> {
-    let entries = fs::read_dir(icons_dir(data_dir)).ok()?;
+fn load_in(dir: &Path, id: &str) -> Option<String> {
+    let entries = fs::read_dir(dir).ok()?;
     entries.flatten().find_map(|entry| {
         let path = entry.path();
-        if path.file_stem()? != service_id {
+        if path.file_stem()? != id {
             return None;
         }
         let format = IconFormat::from_extension(path.extension()?.to_str()?)?;
@@ -496,13 +545,8 @@ fn load(data_dir: &Path, service_id: &str) -> Option<String> {
     })
 }
 
-/// Data URLs of the stored icons of the given services.
-pub fn load_all<'a>(
-    data_dir: &Path,
-    service_ids: impl Iterator<Item = &'a str>,
-) -> HashMap<String, String> {
-    service_ids
-        .filter_map(|id| load(data_dir, id).map(|icon| (id.to_string(), icon)))
+fn load_all_in<'a>(dir: &Path, ids: impl Iterator<Item = &'a str>) -> HashMap<String, String> {
+    ids.filter_map(|id| load_in(dir, id).map(|data| (id.to_string(), data)))
         .collect()
 }
 
@@ -655,6 +699,29 @@ mod tests {
         assert_eq!(fs::read_dir(icons_dir(&dir)).unwrap().count(), 1);
         remove(&dir, "svc");
         assert!(!exists(&dir, "svc"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn validates_workspace_logos() {
+        let dir = std::env::temp_dir().join(format!("portelo-logos-{}", uuid::Uuid::new_v4()));
+        assert!(matches!(
+            save_logo(&dir, "ws", b"<html>not an image</html>"),
+            Err(LogoError::Unsupported)
+        ));
+        let mut huge = b"\x89PNG\r\n\x1a\n".to_vec();
+        huge.resize(MAX_ICON_BYTES + 1, 0);
+        assert!(matches!(
+            save_logo(&dir, "ws", &huge),
+            Err(LogoError::TooLarge)
+        ));
+        let url = save_logo(&dir, "ws", b"\x89PNG\r\n\x1a\nfake").unwrap();
+        assert!(url.starts_with("data:image/png;base64,"));
+        assert_eq!(load_logos(&dir, ["ws"].into_iter())["ws"], url);
+        // Workspace logos never mix with service icons.
+        assert!(load_all(&dir, ["ws"].into_iter()).is_empty());
+        remove_logo(&dir, "ws");
+        assert!(load_logos(&dir, ["ws"].into_iter()).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 }

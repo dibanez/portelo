@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime, State, Webview};
 use tauri_plugin_opener::OpenerExt;
@@ -56,6 +57,8 @@ pub struct AppState {
     views: HashMap<String, ViewStatus>,
     /// Cached service icons as data URLs, by service id.
     icons: HashMap<String, String>,
+    /// Logos chosen by the user as data URLs, by workspace id.
+    workspace_logos: HashMap<String, String>,
     /// `reason|backup_path` when the stored config could not be used.
     load_warning: Option<String>,
 }
@@ -72,10 +75,15 @@ pub fn get_state<R: Runtime>(
         store.data_dir(),
         config.services.iter().map(|s| s.id.as_str()),
     );
+    let workspace_logos = icons::load_logos(
+        store.data_dir(),
+        config.workspaces.iter().map(|w| w.id.as_str()),
+    );
     Ok(AppState {
         config,
         views: views.statuses(),
         icons,
+        workspace_logos,
         load_warning: store.take_load_warning(),
     })
 }
@@ -147,10 +155,47 @@ pub async fn delete_workspace<R: Runtime>(
         store.delete_profile(service_id)?;
         icons::remove(store.data_dir(), service_id);
     }
+    icons::remove_logo(store.data_dir(), &id);
     if !removed.is_empty() {
         config = store.snapshot();
     }
     Ok(config)
+}
+
+/// Stores the logo of a workspace. `data` is the image file encoded in
+/// base64; its format is checked from the bytes. Returns it as a data URL.
+#[tauri::command]
+pub fn set_workspace_logo<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    data: String,
+) -> AppResult<String> {
+    ensure_main(&webview)?;
+    store.snapshot().workspace(&id)?;
+    // Reject oversized payloads before decoding them.
+    if data.len() > icons::MAX_LOGO_BYTES.div_ceil(3) * 4 {
+        return Err(AppError::LogoTooLarge(icons::MAX_LOGO_BYTES / 1024));
+    }
+    let bytes = STANDARD
+        .decode(data.trim())
+        .map_err(|_| AppError::LogoEncoding)?;
+    icons::save_logo(store.data_dir(), &id, &bytes).map_err(|e| match e {
+        icons::LogoError::TooLarge => AppError::LogoTooLarge(icons::MAX_LOGO_BYTES / 1024),
+        icons::LogoError::Unsupported => AppError::LogoUnsupported,
+        icons::LogoError::Io(e) => AppError::Storage(format!("cannot store logo: {e}")),
+    })
+}
+
+#[tauri::command]
+pub fn remove_workspace_logo<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    icons::remove_logo(store.data_dir(), &id);
+    Ok(())
 }
 
 #[tauri::command]

@@ -4,16 +4,12 @@ import { store } from "../lib/store";
 import type { Workspace } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
 import BrandMark from "./BrandMark.vue";
+import WorkspaceTile from "./WorkspaceTile.vue";
 
 const emit = defineEmits<{ create: []; edit: [workspace: Workspace]; remove: [workspace: Workspace] }>();
 
 const menu = ref<{ workspace: Workspace; left: number; top: number } | null>(null);
 const MENU_HEIGHT = 110;
-
-function initials(name: string) {
-  const words = name.trim().split(/\s+/);
-  return (words.length > 1 ? (words[0]?.[0] ?? "") + (words[1]?.[0] ?? "") : name.slice(0, 2)).toUpperCase();
-}
 
 function openMenu(event: MouseEvent, workspace: Workspace) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -56,23 +52,28 @@ onBeforeUnmount(() => {
     <button
       v-for="ws in store.workspaces.value"
       :key="ws.id"
-      class="group relative flex size-11 items-center justify-center rounded-xl font-display text-[15px] font-bold transition"
-      :class="
-        ws.id === store.selectedWorkspaceId.value
-          ? 'bg-sea text-navy-950'
-          : 'bg-navy-700 text-white hover:bg-navy-600'
-      "
+      class="group relative rounded-xl"
       :title="`${ws.name} (clic derecho: editar o eliminar)`"
+      :aria-label="ws.name"
       :aria-current="ws.id === store.selectedWorkspaceId.value ? 'true' : undefined"
       @click="store.selectWorkspace(ws.id)"
       @contextmenu.prevent="openMenu($event, ws)"
     >
       <span
         v-if="ws.id === store.selectedWorkspaceId.value"
-        class="absolute -left-3.5 h-5 w-1 rounded-r-full bg-sea"
+        class="absolute -left-3.5 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-sea"
         aria-hidden="true"
       />
-      {{ initials(ws.name) }}
+      <WorkspaceTile
+        :name="ws.name"
+        :logo="store.state.workspaceLogos[ws.id]"
+        class="transition"
+        :class="
+          ws.id === store.selectedWorkspaceId.value
+            ? 'bg-sea text-navy-950 ring-2 ring-sea ring-offset-2 ring-offset-navy-900'
+            : 'bg-navy-700 text-white group-hover:bg-navy-600'
+        "
+      />
     </button>
     <button
       class="flex size-11 items-center justify-center rounded-xl text-navy-300 ring-[1.5px] ring-navy-600 ring-inset hover:text-sea hover:ring-sea"

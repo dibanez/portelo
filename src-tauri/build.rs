@@ -17,6 +17,8 @@ const APP_COMMANDS: &[&str] = &[
     "unload_service",
     "open_service_in_browser",
     "fetch_service_icon",
+    "set_workspace_logo",
+    "remove_workspace_logo",
 ];
 
 fn main() {

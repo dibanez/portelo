@@ -15,6 +15,9 @@ export const api = {
   deleteWorkspace: (id: string, moveServicesTo: string | null) =>
     invoke<AppConfig>("delete_workspace", { id, moveServicesTo }),
   selectWorkspace: (id: string) => invoke<AppConfig>("select_workspace", { id }),
+  /** `data` is the image file in base64. Returns the stored logo as a data URL. */
+  setWorkspaceLogo: (id: string, data: string) => invoke<string>("set_workspace_logo", { id, data }),
+  removeWorkspaceLogo: (id: string) => invoke<void>("remove_workspace_logo", { id }),
 
   addService: (input: ServiceInput) => invoke<Service>("add_service", { input }),
   updateService: (id: string, input: ServiceInput) => invoke<AppConfig>("update_service", { id, input }),

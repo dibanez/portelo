@@ -16,6 +16,8 @@ const state = reactive({
   titles: {} as Record<string, string>,
   /** Downloaded icons (data URLs) of services without a bundled logo. */
   icons: {} as Record<string, string>,
+  /** Logos (data URLs) chosen by the user, by workspace id. */
+  workspaceLogos: {} as Record<string, string>,
   notice: null as Notice | null,
   /** Content area in logical pixels; null until it has been measured. */
   bounds: null as Bounds | null,
@@ -41,6 +43,15 @@ const activeServiceId = computed(() => {
 const activeService = computed<Service | null>(
   () => workspaceServices.value.find((s) => s.id === activeServiceId.value) ?? null,
 );
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
 
 function servicesOf(workspaceId: string): Service[] {
   return (state.config?.services ?? []).filter((s) => s.workspaceId === workspaceId);
@@ -118,6 +129,7 @@ export const store = {
       state.config = initial.config;
       state.views = initial.views;
       state.icons = initial.icons;
+      state.workspaceLogos = initial.workspaceLogos;
       if (initial.loadWarning) {
         state.notice = { kind: "info", text: configWarningMessage(initial.loadWarning) };
       }
@@ -166,9 +178,21 @@ export const store = {
     await showService(activeServiceId.value);
   },
 
-  async createWorkspace(name: string) {
+  /** Creates a workspace and returns its id. */
+  async createWorkspace(name: string): Promise<string | null> {
     state.config = await api.createWorkspace(name);
     await showService(null);
+    return state.config.selectedWorkspaceId;
+  },
+
+  /** Stores `file` as the logo of a workspace (checked again in Rust). */
+  async setWorkspaceLogo(id: string, file: File) {
+    state.workspaceLogos[id] = await api.setWorkspaceLogo(id, await fileToBase64(file));
+  },
+
+  async removeWorkspaceLogo(id: string) {
+    await api.removeWorkspaceLogo(id);
+    delete state.workspaceLogos[id];
   },
 
   async renameWorkspace(id: string, name: string) {
@@ -178,6 +202,7 @@ export const store = {
   /** Deletes a workspace, moving its services to `moveTo` or deleting them. */
   async deleteWorkspace(id: string, moveTo: string | null) {
     state.config = await api.deleteWorkspace(id, moveTo);
+    delete state.workspaceLogos[id];
     await showService(activeServiceId.value);
   },
 

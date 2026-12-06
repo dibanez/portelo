@@ -36,6 +36,12 @@ pub enum AppError {
     Webview(String),
     #[error("could not open the external browser: {0}")]
     OpenExternal(String),
+    #[error("the logo is larger than {0} KB")]
+    LogoTooLarge(usize),
+    #[error("the logo is not a PNG, JPEG, GIF, WebP, SVG or ICO image")]
+    LogoUnsupported,
+    #[error("the logo data is not valid base64")]
+    LogoEncoding,
     #[error("configuration storage error: {0}")]
     Storage(String),
 }
@@ -59,6 +65,9 @@ impl AppError {
             AppError::ForbiddenCaller(_) => "forbidden_caller",
             AppError::Webview(_) => "webview_error",
             AppError::OpenExternal(_) => "open_external_failed",
+            AppError::LogoTooLarge(_) => "logo_too_large",
+            AppError::LogoUnsupported => "logo_unsupported",
+            AppError::LogoEncoding => "logo_encoding",
             AppError::Storage(_) => "storage_error",
         }
     }

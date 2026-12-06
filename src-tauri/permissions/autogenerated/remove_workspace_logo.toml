@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-workspace-logo"
+description = "Enables the remove_workspace_logo command without any pre-configured scope."
+commands.allow = ["remove_workspace_logo"]
+
+[[permission]]
+identifier = "deny-remove-workspace-logo"
+description = "Denies the remove_workspace_logo command without any pre-configured scope."
+commands.deny = ["remove_workspace_logo"]

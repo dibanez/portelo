@@ -108,6 +108,12 @@ onBeforeUnmount(() => {
         title="Renombrar espacio"
         @click="emit('renameWorkspace')"
       >
+        <img
+          v-if="store.selectedWorkspace.value && store.state.workspaceLogos[store.selectedWorkspace.value.id]"
+          :src="store.state.workspaceLogos[store.selectedWorkspace.value.id]"
+          alt=""
+          class="size-6 shrink-0 rounded-md bg-white object-contain p-0.5"
+        />
         <span class="truncate font-display text-base font-bold text-white">{{ store.selectedWorkspace.value?.name }}</span>
         <AppIcon name="edit" :size="14" class="shrink-0 text-navy-300 opacity-0 transition group-hover:opacity-100" />
       </button>

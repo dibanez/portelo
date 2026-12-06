@@ -18,6 +18,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   forbidden_caller: "Operación no permitida.",
   webview_error: "No se pudo mostrar el servicio.",
   open_external_failed: "No se pudo abrir el navegador del sistema.",
+  logo_too_large: "La imagen es demasiado grande (máximo 512 KB).",
+  logo_unsupported: "El logo debe ser una imagen PNG, JPEG, GIF, WebP, SVG o ICO.",
+  logo_encoding: "No se pudo leer la imagen.",
   storage_error: "No se pudo guardar la configuración en disco.",
 };
 

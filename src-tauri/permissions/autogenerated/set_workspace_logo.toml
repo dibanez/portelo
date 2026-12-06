@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-workspace-logo"
+description = "Enables the set_workspace_logo command without any pre-configured scope."
+commands.allow = ["set_workspace_logo"]
+
+[[permission]]
+identifier = "deny-set-workspace-logo"
+description = "Denies the set_workspace_logo command without any pre-configured scope."
+commands.deny = ["set_workspace_logo"]

@@ -81,6 +81,8 @@ pub fn run() {
             commands::unload_service,
             commands::open_service_in_browser,
             commands::fetch_service_icon,
+            commands::set_workspace_logo,
+            commands::remove_workspace_logo,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Portelo");

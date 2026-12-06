@@ -28,6 +28,7 @@ export interface AppState {
   config: AppConfig;
   views: Record<string, ViewStatus>;
   icons: Record<string, string>;
+  workspaceLogos: Record<string, string>;
   loadWarning: string | null;
 }
 
