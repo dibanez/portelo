@@ -867,6 +867,9 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
             use webkit2gtk::SettingsExt;
             settings.set_enable_media_stream(true);
             settings.set_enable_webrtc(true);
+            // New windows (and so links routed to another service) need a
+            // user gesture: a page cannot open them on its own.
+            settings.set_javascript_can_open_windows_automatically(false);
             // Fake devices, for the end-to-end tests.
             if std::env::var_os(MOCK_MEDIA_ENV).is_some() {
                 settings.set_enable_mock_capture_devices(true);

@@ -385,19 +385,33 @@ test("keeps chosen services loaded, unloads the other hidden ones and turns dark
   assert.equal(await session.execute("return document.documentElement.classList.contains('dark')"), true);
 });
 
+/** Screen position of the centre of the first element matching `selector`. */
+async function screenCenter(selector) {
+  const win = await session.cmd("GET", "/window/rect");
+  const [x, y] = await session.execute(
+    "const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];",
+    [selector],
+  );
+  return [Math.round(win.x + x), Math.round(win.y + y)];
+}
+
+/** Real pointer input through XTest: a click, or a drag when given an end point. */
+function xinput(...points) {
+  execFileSync("python3", [join(root, "tests/e2e/xclick.py"), ...points.map(String)]);
+}
+
+const needsX11 = () => !process.env.DISPLAY || process.env.WAYLAND_DISPLAY;
+
 test("opens a link to another service's site in that service", async (t) => {
   // The click has to happen inside the service page, out of WebDriver's reach.
-  if (!process.env.DISPLAY || process.env.WAYLAND_DISPLAY) return t.skip("needs an X11 display");
+  if (needsX11()) return t.skip("needs an X11 display");
   const other = pageBase.replace("127.0.0.1", "localhost");
   await addService("Destino", `${other}/history.html?instance=destination&step=9`);
   const to = encodeURIComponent(`${other}/history.html?instance=routed&step=7`);
   await addService("Enlaces", `${pageBase}/links.html?to=${to}`);
   await session.waitForText("Links test", 20000);
-  const win = await session.cmd("GET", "/window/rect");
-  const [x, y] = await session.execute(
-    "const r = document.querySelector('main').lastElementChild.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];",
-  );
-  execFileSync("python3", [join(root, "tests/e2e/xclick.py"), String(Math.round(win.x + x)), String(Math.round(win.y + y))]);
+  const [x, y] = await screenCenter("main > :last-child");
+  xinput(x, y);
   assert.equal(await waitForReport("links", "clicked"), "1");
   assert.equal(await waitForReport("routed", "step"), "7");
   await session.waitForText("History test");
@@ -409,4 +423,25 @@ test("switches to any service with Ctrl+K", async () => {
   await session.key("\uE007");
   const id = config().services.find((s) => s.name === "Historial").id;
   await waitUntil(() => config().selectedServiceByWorkspace[config().selectedWorkspaceId] === id, "Historial selected");
+});
+
+test("reorders workspaces and moves a service by dragging", async (t) => {
+  // WebDriver actions do not start HTML5 drags in WebKitGTK.
+  if (needsX11()) return t.skip("needs an X11 display");
+  const names = () => config().workspaces.map((w) => w.name);
+  const last = names().at(-1);
+  const first = names()[0];
+  const [fromX, fromY] = await screenCenter(`nav [aria-label="${last}"]`);
+  const [toX, toY] = await screenCenter(`nav [aria-label="${first}"]`);
+  xinput(fromX, fromY, toX, toY);
+  await waitUntil(() => names()[0] === last, "workspace moved to the top");
+
+  const service = config().services.find((s) => s.name === "Historial");
+  const target = config().workspaces.find((w) => w.id !== service.workspaceId);
+  await (await session.waitFor(`nav [aria-label="${config().workspaces.find((w) => w.id === service.workspaceId).name}"]`)).click();
+  const [sx, sy] = await screenCenter(`[aria-label="Opciones de Historial"]`);
+  const [wx, wy] = await screenCenter(`nav [aria-label="${target.name}"]`);
+  // Drag the row by its name, left of the options button.
+  xinput(sx - 120, sy, wx, wy);
+  await waitUntil(() => config().services.find((s) => s.id === service.id).workspaceId === target.id, "service moved");
 });

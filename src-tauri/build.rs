@@ -41,6 +41,8 @@ const APP_COMMANDS: &[&str] = &[
     "set_service_audio_muted",
     "set_service_disabled",
     "navigate_service",
+    "move_service_to_workspace",
+    "reorder_workspaces",
 ];
 
 fn main() {

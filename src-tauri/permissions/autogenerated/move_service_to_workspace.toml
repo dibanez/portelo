@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-move-service-to-workspace"
+description = "Enables the move_service_to_workspace command without any pre-configured scope."
+commands.allow = ["move_service_to_workspace"]
+
+[[permission]]
+identifier = "deny-move-service-to-workspace"
+description = "Denies the move_service_to_workspace command without any pre-configured scope."
+commands.deny = ["move_service_to_workspace"]

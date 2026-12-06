@@ -48,6 +48,8 @@
     "allow-get-memory-usage",
     "allow-set-service-audio-muted",
     "allow-set-service-disabled",
-    "allow-navigate-service"
+    "allow-navigate-service",
+    "allow-move-service-to-workspace",
+    "allow-reorder-workspaces"
   ]
 }

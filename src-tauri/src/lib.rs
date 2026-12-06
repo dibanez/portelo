@@ -153,6 +153,8 @@ pub fn run() {
             commands::set_service_audio_muted,
             commands::set_service_disabled,
             commands::navigate_service,
+            commands::move_service_to_workspace,
+            commands::reorder_workspaces,
             commands::answer_permission_request,
         ])
         .run(tauri::generate_context!())

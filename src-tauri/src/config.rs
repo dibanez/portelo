@@ -216,6 +216,54 @@ impl AppConfig {
 
     /// Reorders the services of one workspace. `ordered_ids` must contain
     /// exactly the ids of that workspace's services.
+    /// Moves a service to the end of another workspace; nothing happens if
+    /// it is already there.
+    pub fn move_service_to_workspace(&mut self, id: &str, workspace_id: &str) -> AppResult<()> {
+        self.workspace(workspace_id)?;
+        let previous_workspace = self.service(id)?.workspace_id.clone();
+        if previous_workspace == workspace_id {
+            return Ok(());
+        }
+        let index = self
+            .services
+            .iter()
+            .position(|s| s.id == id)
+            .expect("checked above");
+        let mut moved = self.services.remove(index);
+        moved.workspace_id = workspace_id.to_string();
+        self.services.push(moved);
+        if self
+            .selected_service_by_workspace
+            .get(&previous_workspace)
+            .map(String::as_str)
+            == Some(id)
+        {
+            self.selected_service_by_workspace
+                .remove(&previous_workspace);
+        }
+        Ok(())
+    }
+
+    /// Puts the workspaces in the given order, which must list each exactly once.
+    pub fn reorder_workspaces(&mut self, ordered_ids: &[String]) -> AppResult<()> {
+        let mut current: Vec<&str> = self.workspaces.iter().map(|w| w.id.as_str()).collect();
+        let mut requested: Vec<&str> = ordered_ids.iter().map(String::as_str).collect();
+        current.sort_unstable();
+        requested.sort_unstable();
+        if current != requested {
+            return Err(AppError::InvalidOrder(
+                "the list does not match the workspaces".to_string(),
+            ));
+        }
+        self.workspaces.sort_by_key(|w| {
+            ordered_ids
+                .iter()
+                .position(|id| *id == w.id)
+                .expect("checked above")
+        });
+        Ok(())
+    }
+
     pub fn reorder_workspace_services(
         &mut self,
         workspace_id: &str,

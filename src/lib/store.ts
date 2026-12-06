@@ -52,6 +52,8 @@ const state = reactive({
   customIcons: {} as Record<string, string>,
   /** The quick switcher (Ctrl+K) is open. */
   quickSwitch: false,
+  /** What is being dragged, shared by the rail and the service list. */
+  drag: null as { kind: "service" | "workspace"; id: string } | null,
   notice: null as Notice | null,
   /** Content area in logical pixels; null until it has been measured. */
   bounds: null as Bounds | null,
@@ -351,6 +353,33 @@ export const store = {
     if (!workspaceServices.value.some((s) => s.id === id) || activeServiceId.value === null) {
       await showService(activeServiceId.value);
     }
+  },
+
+  /** Moves a workspace up (-1) or down (1) in the rail. */
+  async moveWorkspace(id: string, offset: number) {
+    const ids = workspaces.value.map((w) => w.id);
+    const from = ids.indexOf(id);
+    const to = from + offset;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    await store.reorderWorkspaces(ids);
+  },
+
+  async reorderWorkspaces(orderedIds: string[]) {
+    const config = await attempt(() => api.reorderWorkspaces(orderedIds));
+    if (config) state.config = config;
+  },
+
+  /** Moves a service to another workspace (dropped on it), keeping its session. */
+  async moveServiceToWorkspace(id: string, workspaceId: string) {
+    const service = state.config?.services.find((s) => s.id === id);
+    if (!service || service.workspaceId === workspaceId) return;
+    const wasActive = activeServiceId.value === id;
+    const config = await attempt(() => api.moveServiceToWorkspace(id, workspaceId));
+    if (!config) return;
+    state.config = config;
+    // The service on screen went away: show the next one of this workspace.
+    if (wasActive) await showService(workspaceServices.value[0]?.id ?? null);
   },
 
   async moveService(id: string, offset: number) {

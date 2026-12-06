@@ -228,6 +228,18 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       return snapshot();
     },
     navigate_service: () => undefined,
+    reorder_workspaces: ({ orderedIds }) => {
+      c().workspaces = orderedIds.map((id: string) => c().workspaces.find((w) => w.id === id)!);
+      return snapshot();
+    },
+    move_service_to_workspace: ({ id, workspaceId }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s && s.workspaceId !== workspaceId) {
+        c().services = [...c().services.filter((x) => x.id !== id), { ...s, workspaceId }];
+        if (c().selectedServiceByWorkspace[s.workspaceId] === id) delete c().selectedServiceByWorkspace[s.workspaceId];
+      }
+      return snapshot();
+    },
     get_memory_usage: () => backend.memoryUsage,
     set_do_not_disturb: ({ enabled }) => {
       if (enabled) c().doNotDisturb = true;

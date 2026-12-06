@@ -76,6 +76,8 @@ fn harness() -> Harness {
             commands::retry_service,
             commands::show_service,
             commands::navigate_service,
+            commands::move_service_to_workspace,
+            commands::reorder_workspaces,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build mock app");
@@ -748,5 +750,51 @@ fn navigates_services_only_within_their_site() {
             json!({ "id": id, "url": "javascript:alert(1)" })
         ),
         "url_invalid"
+    );
+}
+
+#[test]
+fn reorders_workspaces_and_moves_services_between_them() {
+    let h = harness();
+    let first = h.first_workspace();
+    let second = h.ok("create_workspace", json!({ "name": "Casa" }))["workspaces"][1]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let config = h.ok(
+        "reorder_workspaces",
+        json!({ "orderedIds": [second, first] }),
+    );
+    assert_eq!(config["workspaces"][0]["id"], second);
+    assert_eq!(
+        h.error_code("reorder_workspaces", json!({ "orderedIds": [first] })),
+        "invalid_order"
+    );
+    assert_eq!(
+        h.error_code(
+            "reorder_workspaces",
+            json!({ "orderedIds": [first, first] })
+        ),
+        "invalid_order"
+    );
+
+    let service = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Chat", "url": "chat.example.com", "workspaceId": first } }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let config = h.ok(
+        "move_service_to_workspace",
+        json!({ "id": service, "workspaceId": second }),
+    );
+    assert_eq!(config["services"][0]["workspaceId"], second);
+    assert_eq!(
+        h.error_code(
+            "move_service_to_workspace",
+            json!({ "id": service, "workspaceId": "missing" })
+        ),
+        "workspace_not_found"
     );
 }

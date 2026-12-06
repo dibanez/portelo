@@ -1,7 +1,8 @@
-"""Clicks at screen position x y on the X11 display $DISPLAY through XTest.
+"""Clicks at x y, or drags from x y to x2 y2, on the X11 display $DISPLAY
+through XTest.
 
 The end-to-end tests use it where WebDriver cannot reach: inside the pages of
-services, which are native child webviews.
+services, which are native child webviews, and for real HTML5 drag and drop.
 """
 
 import ctypes
@@ -14,12 +15,31 @@ x11.XOpenDisplay.restype = ctypes.c_void_p
 display = ctypes.c_void_p(x11.XOpenDisplay(None))
 if not display:
     sys.exit("cannot open the X display")
-xtst.XTestFakeMotionEvent(display, -1, int(sys.argv[1]), int(sys.argv[2]), 0)
-x11.XFlush(display)
+
+
+def move(x, y):
+    xtst.XTestFakeMotionEvent(display, -1, int(x), int(y), 0)
+    x11.XFlush(display)
+
+
+def button(pressed):
+    xtst.XTestFakeButtonEvent(display, 1, 1 if pressed else 0, 0)
+    x11.XFlush(display)
+
+
+x, y = float(sys.argv[1]), float(sys.argv[2])
+move(x, y)
 time.sleep(0.2)
-xtst.XTestFakeButtonEvent(display, 1, 1, 0)
-x11.XFlush(display)
-time.sleep(0.1)
-xtst.XTestFakeButtonEvent(display, 1, 0, 0)
-x11.XFlush(display)
+button(True)
+if len(sys.argv) >= 5:
+    # Small steps, so GTK sees a drag start and the page gets dragover events.
+    x2, y2 = float(sys.argv[3]), float(sys.argv[4])
+    steps = 20
+    for i in range(1, steps + 1):
+        move(x + (x2 - x) * i / steps, y + (y2 - y) * i / steps)
+        time.sleep(0.03)
+    time.sleep(0.3)
+else:
+    time.sleep(0.1)
+button(False)
 x11.XCloseDisplay(display)

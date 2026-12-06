@@ -10,7 +10,47 @@ import WorkspaceTile from "./WorkspaceTile.vue";
 const emit = defineEmits<{ create: []; edit: [workspace: Workspace]; remove: [workspace: Workspace]; settings: [] }>();
 
 const menu = ref<{ workspace: Workspace; left: number; top: number } | null>(null);
-const MENU_HEIGHT = 110;
+const MENU_HEIGHT = 190;
+
+/** Workspace under the pointer while dragging a workspace or a service. */
+const dropTarget = ref<string | null>(null);
+
+function onDragStart(event: DragEvent, id: string) {
+  store.state.drag = { kind: "workspace", id };
+  event.dataTransfer?.setData("text/plain", id);
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+}
+
+function onDragOver(id: string) {
+  const drag = store.state.drag;
+  if (!drag || (drag.kind === "workspace" && drag.id === id)) return;
+  // A service already in this workspace has nowhere to go.
+  if (drag.kind === "service" && store.servicesOf(id).some((s) => s.id === drag.id)) return;
+  dropTarget.value = id;
+}
+
+async function onDrop(targetId: string) {
+  const drag = store.state.drag;
+  store.state.drag = null;
+  dropTarget.value = null;
+  if (!drag) return;
+  if (drag.kind === "service") {
+    await store.moveServiceToWorkspace(drag.id, targetId);
+    return;
+  }
+  if (drag.id === targetId) return;
+  const ids = store.workspaces.value.map((w) => w.id);
+  const from = ids.indexOf(drag.id);
+  const to = ids.indexOf(targetId);
+  ids.splice(to, 0, ...ids.splice(from, 1));
+  await store.reorderWorkspaces(ids);
+}
+
+function moveFromMenu(offset: number) {
+  const workspace = menu.value?.workspace;
+  menu.value = null;
+  if (workspace) void store.moveWorkspace(workspace.id, offset);
+}
 
 function openMenu(event: MouseEvent, workspace: Workspace) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -55,11 +95,18 @@ onBeforeUnmount(() => {
       v-for="ws in store.workspaces.value"
       :key="ws.id"
       class="group relative rounded-xl"
-      :title="`${ws.name} (clic derecho: editar o eliminar)`"
+      :title="`${ws.name} (arrastra para ordenar; clic derecho: más opciones)`"
       :aria-label="ws.name"
       :aria-current="ws.id === store.selectedWorkspaceId.value ? 'true' : undefined"
+      :data-drop-target="dropTarget === ws.id ? 'true' : undefined"
+      draggable="true"
       @click="store.selectWorkspace(ws.id)"
       @contextmenu.prevent="openMenu($event, ws)"
+      @dragstart="onDragStart($event, ws.id)"
+      @dragover.prevent="onDragOver(ws.id)"
+      @dragleave="dropTarget = dropTarget === ws.id ? null : dropTarget"
+      @drop.prevent="onDrop(ws.id)"
+      @dragend="(store.state.drag = null), (dropTarget = null)"
     >
       <span
         v-if="ws.id === store.selectedWorkspaceId.value"
@@ -70,11 +117,13 @@ onBeforeUnmount(() => {
         :name="ws.name"
         :logo="store.state.workspaceLogos[ws.id]"
         class="transition"
-        :class="
+        :class="[
           ws.id === store.selectedWorkspaceId.value
             ? 'bg-sea text-navy-950 ring-2 ring-sea ring-offset-2 ring-offset-navy-900'
-            : 'bg-navy-700 text-white group-hover:bg-navy-600'
-        "
+            : 'bg-navy-700 text-white group-hover:bg-navy-600',
+          dropTarget === ws.id ? 'scale-110 !ring-2 !ring-sea-foam' : '',
+          store.state.drag?.kind === 'workspace' && store.state.drag.id === ws.id ? 'opacity-50' : '',
+        ]"
       />
       <span
         v-if="store.unreadOfWorkspace(ws.id) > 0"
@@ -120,6 +169,22 @@ onBeforeUnmount(() => {
     >
       <div class="truncate border-b border-mist-200 px-3 pb-2 pt-1.5 font-medium text-navy-900">{{ menu.workspace.name }}</div>
       <button class="menu-item" role="menuitem" @click="act('edit')"><AppIcon name="edit" :size="16" /> Editar</button>
+      <button
+        class="menu-item disabled:cursor-not-allowed disabled:text-mist-400"
+        role="menuitem"
+        :disabled="store.workspaces.value[0]?.id === menu.workspace.id"
+        @click="moveFromMenu(-1)"
+      >
+        <AppIcon name="up" :size="16" /> Subir
+      </button>
+      <button
+        class="menu-item disabled:cursor-not-allowed disabled:text-mist-400"
+        role="menuitem"
+        :disabled="store.workspaces.value.at(-1)?.id === menu.workspace.id"
+        @click="moveFromMenu(1)"
+      >
+        <AppIcon name="down" :size="16" /> Bajar
+      </button>
       <button
         class="menu-item text-clay disabled:cursor-not-allowed disabled:text-mist-400"
         role="menuitem"

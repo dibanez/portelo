@@ -81,6 +81,11 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 3. Choose *Desactivar servicio*: it greys out, its view is unloaded and it gives no notifications; opening it shows *Activar*, which loads it signed in.
 4. With Slack and Jira (or any two services) in Portelo, click a Jira link in Slack: Jira opens at that issue instead of the browser. With *Abrir en Portelo los enlaces a otros servicios* off in *Ajustes*, it opens in the browser again. Links to sites that are not services still open in the browser.
 
+## 10. Drag and drop
+
+1. Drag a workspace in the rail above another: the order changes, survives a restart, and the tray menu and `Ctrl+1…9` follow it. *Subir* / *Bajar* in its right-click menu do the same.
+2. Drag a service from the list onto another workspace in the rail: the tile grows while it is over it, and on release the service moves there, still signed in. Its own workspace does not react.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

@@ -510,9 +510,11 @@ describe("ServiceSidebar", () => {
     const [first, second] = sidebar.findAll("li");
     await first?.trigger("dragstart", { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
     await second?.trigger("dragover");
+    expect(store.state.drag).toEqual({ kind: "service", id: "a" });
     await second?.trigger("drop");
     await flush();
     expect(backend.callsTo("reorder_services")).toEqual([{ workspaceId: "w1", orderedIds: ["b", "a"] }]);
+    expect(store.state.drag).toBeNull();
   });
 
   it("shows the workspace logo next to its name", async () => {
@@ -554,7 +556,7 @@ describe("WorkspaceRail", () => {
     await rail.findAll('[role="menuitem"]')[0]?.trigger("click");
     expect(rail.emitted("edit")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
     await rail.find('[aria-label="Home"]').trigger("contextmenu");
-    await rail.findAll('[role="menuitem"]')[1]?.trigger("click");
+    await rail.findAll('[role="menuitem"]').find((b) => b.text().includes("Eliminar"))?.trigger("click");
     expect(rail.emitted("remove")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
     await flush();
     expect(store.state.overlays).toBe(0);
@@ -585,7 +587,48 @@ describe("WorkspaceRail", () => {
     await start((b) => (b.config.workspaces = [{ id: "w1", name: "Work" }]));
     const rail = await open();
     await rail.find('[aria-label="Work"]').trigger("contextmenu");
-    expect(rail.findAll('[role="menuitem"]')[1]?.attributes("disabled")).toBeDefined();
+    const item = (text: string) => rail.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
+    expect(item("Eliminar")?.attributes("disabled")).toBeDefined();
+    // Nowhere to move a single workspace either.
+    expect(item("Subir")?.attributes("disabled")).toBeDefined();
+    expect(item("Bajar")?.attributes("disabled")).toBeDefined();
+  });
+
+  it("moves workspaces from the menu", async () => {
+    const rail = await open();
+    await rail.find('[aria-label="Home"]').trigger("contextmenu");
+    await rail.findAll('[role="menuitem"]').find((b) => b.text().includes("Subir"))?.trigger("click");
+    await flush();
+    expect(backend.callsTo("reorder_workspaces")).toEqual([{ orderedIds: ["w2", "w1"] }]);
+    expect(rail.findAll("nav > button[aria-label]")[0]?.attributes("aria-label")).toBe("Home");
+  });
+
+  it("reorders workspaces by dragging", async () => {
+    const rail = await open();
+    const transfer = { dataTransfer: { setData: vi.fn(), effectAllowed: "" } };
+    await rail.find('[aria-label="Home"]').trigger("dragstart", transfer);
+    await rail.find('[aria-label="Work"]').trigger("dragover");
+    expect(rail.find('[aria-label="Work"]').attributes("data-drop-target")).toBe("true");
+    await rail.find('[aria-label="Work"]').trigger("drop");
+    await flush();
+    expect(backend.callsTo("reorder_workspaces")).toEqual([{ orderedIds: ["w2", "w1"] }]);
+    expect(store.state.drag).toBeNull();
+  });
+
+  it("moves a dragged service to the workspace it is dropped on", async () => {
+    const rail = await open();
+    store.state.drag = { kind: "service", id: "a" };
+    // Its own workspace is not a target.
+    await rail.find('[aria-label="Work"]').trigger("dragover");
+    expect(rail.find('[aria-label="Work"]').attributes("data-drop-target")).toBeUndefined();
+    await rail.find('[aria-label="Home"]').trigger("dragover");
+    await rail.find('[aria-label="Home"]').trigger("drop");
+    await flush();
+    expect(backend.callsTo("move_service_to_workspace")).toEqual([{ id: "a", workspaceId: "w2" }]);
+    expect(store.servicesOf("w2").map((s) => s.id)).toEqual(["c", "a"]);
+    // "a" was on screen: the workspace now shows its next service.
+    expect(store.activeServiceId.value).toBe("b");
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("b");
   });
 });
 

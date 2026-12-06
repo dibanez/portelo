@@ -338,22 +338,7 @@ pub fn update_service<R: Runtime>(
     let name = normalize_name(&name)?;
     let url = normalize_service_url(&url)?;
     let (url_changed, config) = store.update(|c| {
-        c.workspace(&workspace_id)?;
-        let previous_workspace = c.service(&id)?.workspace_id.clone();
-        if previous_workspace != workspace_id {
-            // Move to the end of the target workspace.
-            let index = c
-                .services
-                .iter()
-                .position(|s| s.id == id)
-                .expect("checked above");
-            let mut moved = c.services.remove(index);
-            moved.workspace_id = workspace_id.clone();
-            c.services.push(moved);
-            if c.selected_service_by_workspace.get(&previous_workspace) == Some(&id) {
-                c.selected_service_by_workspace.remove(&previous_workspace);
-            }
-        }
+        c.move_service_to_workspace(&id, &workspace_id)?;
         let service = c.service_mut(&id)?;
         let url_changed = service.url != url.as_str();
         service.name = name;
@@ -916,4 +901,33 @@ pub fn navigate_service<R: Runtime>(
         ));
     }
     views.navigate_if_loaded(&app, &id, url)
+}
+
+/// Moves a service to the end of another workspace (dragged onto it). Its
+/// session is kept.
+#[tauri::command]
+pub fn move_service_to_workspace<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    workspace_id: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| c.move_service_to_workspace(&id, &workspace_id))?;
+    Ok(config)
+}
+
+/// Stores a new order of the workspaces (dragged in the rail).
+#[tauri::command]
+pub fn reorder_workspaces<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    ordered_ids: Vec<String>,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| c.reorder_workspaces(&ordered_ids))?;
+    // The tray lists the workspaces with their Ctrl+N shortcuts.
+    tray::refresh(&app);
+    Ok(config)
 }

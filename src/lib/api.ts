@@ -78,6 +78,9 @@ export const api = {
   setServiceAudioMuted: (id: string, muted: boolean) => invoke<AppConfig>("set_service_audio_muted", { id, muted }),
   setServiceDisabled: (id: string, disabled: boolean) => invoke<AppConfig>("set_service_disabled", { id, disabled }),
   navigateService: (id: string, url: string) => invoke<void>("navigate_service", { id, url }),
+  reorderWorkspaces: (orderedIds: string[]) => invoke<AppConfig>("reorder_workspaces", { orderedIds }),
+  moveServiceToWorkspace: (id: string, workspaceId: string) =>
+    invoke<AppConfig>("move_service_to_workspace", { id, workspaceId }),
 };
 
 export interface StatusEvent {

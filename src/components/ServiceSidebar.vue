@@ -75,6 +75,7 @@ async function menuAction(action: () => unknown) {
 
 function onDragStart(event: DragEvent, id: string) {
   dragging.value = id;
+  store.state.drag = { kind: "service", id };
   event.dataTransfer?.setData("text/plain", id);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
 }
@@ -82,6 +83,7 @@ function onDragStart(event: DragEvent, id: string) {
 async function onDrop(targetId: string) {
   const source = dragging.value;
   dragging.value = dropTarget.value = null;
+  store.state.drag = null;
   if (!source || source === targetId) return;
   const ids = store.workspaceServices.value.map((s) => s.id);
   const from = ids.indexOf(source);
@@ -140,7 +142,7 @@ onBeforeUnmount(() => {
         @dragover.prevent="dropTarget = service.id"
         @dragleave="dropTarget = dropTarget === service.id ? null : dropTarget"
         @drop.prevent="onDrop(service.id)"
-        @dragend="dragging = dropTarget = null"
+        @dragend="(dragging = dropTarget = null), (store.state.drag = null)"
         @contextmenu.prevent="toggleMenu(service.id, $event)"
       >
         <div
