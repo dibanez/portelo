@@ -9,7 +9,7 @@
 use std::{
     collections::HashMap,
     fs,
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -217,17 +217,35 @@ fn parse_attributes(tag: &str) -> HashMap<String, String> {
 pub fn is_internal_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_internal_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_internal_v4(v4);
-            }
-            let first = v6.segments()[0];
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || (first & 0xfe00) == 0xfc00 // unique local fc00::/7
-                || (first & 0xffc0) == 0xfe80 // link-local fe80::/10
-        }
+        IpAddr::V6(v6) => is_internal_v6(v6),
     }
+}
+
+fn is_internal_v6(ip: Ipv6Addr) -> bool {
+    let seg = ip.segments();
+    let v4_from =
+        |hi: u16, lo: u16| Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8);
+    // Embedded IPv4: mapped ::ffff:a.b.c.d, compatible ::a.b.c.d (::/96),
+    // NAT64 64:ff9b::/96 and 6to4 2002:AABB:CCDD::/16.
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_internal_v4(v4);
+    }
+    if seg[..6] == [0; 6] && !ip.is_loopback() && !ip.is_unspecified() {
+        return is_internal_v4(v4_from(seg[6], seg[7]));
+    }
+    if seg[0] == 0x64 && seg[1] == 0xff9b && seg[2..6] == [0; 4] {
+        return is_internal_v4(v4_from(seg[6], seg[7]));
+    }
+    if seg[0] == 0x2002 {
+        return is_internal_v4(v4_from(seg[1], seg[2]));
+    }
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || (seg[0] == 0x64 && seg[1] == 0xff9b && seg[2] == 1) // local-use NAT64 64:ff9b:1::/48
+        || (seg[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
+        || (seg[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+        || (seg[0] & 0xffc0) == 0xfec0 // site-local fec0::/10 (deprecated)
 }
 
 fn is_internal_v4(ip: Ipv4Addr) -> bool {
@@ -237,6 +255,7 @@ fn is_internal_v4(ip: Ipv4Addr) -> bool {
         || ip.is_link_local()
         || ip.is_unspecified()
         || ip.is_broadcast()
+        || ip.is_multicast()
         || a == 0
         || (a == 100 && (64..128).contains(&b)) // carrier-grade NAT 100.64/10
 }
@@ -257,13 +276,45 @@ async fn page_is_internal(page: &Url) -> bool {
         Some(url::Host::Ipv4(ip)) => is_internal_ip(IpAddr::V4(ip)),
         Some(url::Host::Ipv6(ip)) => is_internal_ip(IpAddr::V6(ip)),
         Some(url::Host::Domain(name)) => {
-            is_internal_name(name)
-                || tokio::net::lookup_host((name, 0))
-                    .await
-                    .is_ok_and(|mut addrs| addrs.any(|a| is_internal_ip(a.ip())))
+            if is_internal_name(name) {
+                return true;
+            }
+            // Internal only if every address is: a public name that also
+            // publishes one private address must not unlock the network.
+            let Ok(addrs) = tokio::net::lookup_host((name, 0)).await else {
+                return false;
+            };
+            let addrs: Vec<_> = addrs.collect();
+            !addrs.is_empty() && addrs.iter().all(|a| is_internal_ip(a.ip()))
         }
         None => false,
     }
+}
+
+/// HTTP client for icon discovery. Without `allow_internal`, internal
+/// addresses are unreachable: filtered at DNS resolution (covering redirects
+/// and DNS rebinding), refused as IP literals or local names on every
+/// redirect hop, and no proxy is used (a proxy would resolve names itself,
+/// bypassing the filter).
+fn build_client(allow_internal: bool) -> Option<reqwest::Client> {
+    let mut builder = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 5 {
+                attempt.stop()
+            } else if !allow_internal && targets_internal_host(attempt.url()) {
+                attempt.error("redirect to an internal address")
+            } else {
+                attempt.follow()
+            }
+        }));
+    if !allow_internal {
+        builder = builder
+            .dns_resolver(Arc::new(PublicOnlyResolver))
+            .no_proxy();
+    }
+    builder.build().ok()
 }
 
 /// True if a request to `url` must be refused for a public service: an IP
@@ -306,23 +357,8 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
 /// network. A service that itself runs on the local network keeps access
 /// to internal hosts, since its icons usually live there too.
 pub async fn discover(page: &Url) -> Option<(Vec<u8>, IconFormat)> {
-    let allow_internal = page_is_internal(page).await;
-    let mut builder = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.stop()
-            } else if !allow_internal && targets_internal_host(attempt.url()) {
-                attempt.error("redirect to an internal address")
-            } else {
-                attempt.follow()
-            }
-        }));
-    if !allow_internal {
-        builder = builder.dns_resolver(Arc::new(PublicOnlyResolver));
-    }
-    let client = builder.build().ok()?;
+    let page_internal = page_is_internal(page).await;
+    let client = build_client(page_internal)?;
 
     let mut candidates = Vec::new();
     let mut final_url = page.clone();
@@ -340,6 +376,15 @@ pub async fn discover(page: &Url) -> Option<(Vec<u8>, IconFormat)> {
         }
         Err(e) => log::info!("icon discovery: cannot load page: {e}"),
     }
+    // Icons may only reach internal hosts if the page that declared them is
+    // internal too: an internal service redirecting to a public page must
+    // not let that page point at the local network.
+    let allow_internal = page_internal && page_is_internal(&final_url).await;
+    let client = if allow_internal == page_internal {
+        client
+    } else {
+        build_client(allow_internal)?
+    };
     let mut urls: Vec<Url> = candidates
         .into_iter()
         .map(|c| c.url)
@@ -528,7 +573,30 @@ mod tests {
                 "{ip} should be internal"
             );
         }
-        for ip in ["8.8.8.8", "151.101.1.1", "2606:4700::1111", "100.128.0.1"] {
+        // IPv6 forms that embed an internal IPv4, and other non-public ranges.
+        for ip in [
+            "::127.0.0.1",
+            "::a00:1",
+            "64:ff9b::a00:1",
+            "64:ff9b:1::1",
+            "2002:c0a8:101::1",
+            "fec0::1",
+            "ff02::1",
+            "224.0.0.1",
+        ] {
+            assert!(
+                is_internal_ip(ip.parse().unwrap()),
+                "{ip} should be internal"
+            );
+        }
+        for ip in [
+            "8.8.8.8",
+            "151.101.1.1",
+            "2606:4700::1111",
+            "100.128.0.1",
+            "64:ff9b::808:808",
+            "2002:808:808::1",
+        ] {
             assert!(
                 !is_internal_ip(ip.parse().unwrap()),
                 "{ip} should be public"
