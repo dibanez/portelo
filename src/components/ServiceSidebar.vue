@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
 import type { Service } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
@@ -12,7 +12,13 @@ const emit = defineEmits<{
   renameWorkspace: [];
 }>();
 
+const COLLAPSED_KEY = "portelo.sidebarCollapsed";
+
+const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) === "1");
 const menuFor = ref<string | null>(null);
+/** Fixed position of the menu when folded, so the scrolling list does not clip it. */
+const menuPosition = ref<{ left: number; top: number } | null>(null);
+const MENU_HEIGHT = 280;
 const dragging = ref<string | null>(null);
 const dropTarget = ref<string | null>(null);
 
@@ -33,9 +39,28 @@ function statusOf(id: string) {
   return store.state.views[id]?.state ?? null;
 }
 
-function toggleMenu(id: string) {
-  menuFor.value = menuFor.value === id ? null : id;
+function toggleCollapsed() {
+  menuFor.value = null;
+  collapsed.value = !collapsed.value;
+  localStorage.setItem(COLLAPSED_KEY, collapsed.value ? "1" : "0");
 }
+
+function toggleMenu(id: string, event?: MouseEvent) {
+  if (menuFor.value === id) {
+    menuFor.value = null;
+    return;
+  }
+  const row = (event?.currentTarget as HTMLElement | undefined)?.getBoundingClientRect();
+  menuPosition.value = row
+    ? { left: row.right + 8, top: Math.max(8, Math.min(row.top, window.innerHeight - MENU_HEIGHT)) }
+    : null;
+  menuFor.value = id;
+}
+
+// When folded, the options menu sticks out over the content area, where the
+// native service webview would cover it: hide the webview while it is open.
+const menuOverContent = computed(() => collapsed.value && menuFor.value !== null);
+watch(menuOverContent, (open) => void (open ? store.pushOverlay() : store.popOverlay()));
 
 function closeMenu(event: MouseEvent) {
   if (!(event.target as HTMLElement).closest("[data-service-menu]")) menuFor.value = null;
@@ -64,13 +89,21 @@ async function onDrop(targetId: string) {
 }
 
 onMounted(() => window.addEventListener("mousedown", closeMenu));
-onBeforeUnmount(() => window.removeEventListener("mousedown", closeMenu));
+onBeforeUnmount(() => {
+  window.removeEventListener("mousedown", closeMenu);
+  if (menuOverContent.value) void store.popOverlay();
+});
 </script>
 
 <template>
-  <aside class="flex w-[256px] shrink-0 flex-col bg-pine-900 text-pine-200">
-    <header class="flex h-14 items-center justify-between px-4">
+  <aside
+    class="flex shrink-0 flex-col bg-pine-900 text-pine-200"
+    :class="collapsed ? 'w-[64px]' : 'w-[256px]'"
+    :aria-label="collapsed ? 'Servicios (plegado)' : 'Servicios'"
+  >
+    <header class="flex h-14 items-center" :class="collapsed ? 'justify-center' : 'justify-between gap-2 pl-4 pr-2'">
       <button
+        v-if="!collapsed"
         class="group flex min-w-0 items-center gap-2 rounded-lg py-1 text-left"
         title="Renombrar espacio"
         @click="emit('renameWorkspace')"
@@ -78,9 +111,18 @@ onBeforeUnmount(() => window.removeEventListener("mousedown", closeMenu));
         <span class="truncate text-[15px] font-semibold text-sand-50">{{ store.selectedWorkspace.value?.name }}</span>
         <AppIcon name="edit" :size="14" class="shrink-0 text-pine-300 opacity-0 transition group-hover:opacity-100" />
       </button>
+      <button
+        class="shrink-0 rounded-lg p-1.5 text-pine-300 hover:bg-pine-800 hover:text-sand-50"
+        :title="collapsed ? 'Desplegar servicios' : 'Plegar servicios'"
+        :aria-label="collapsed ? 'Desplegar servicios' : 'Plegar servicios'"
+        :aria-expanded="!collapsed"
+        @click="toggleCollapsed"
+      >
+        <AppIcon :name="collapsed ? 'expand' : 'collapse'" :size="16" />
+      </button>
     </header>
 
-    <ul class="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2" aria-label="Servicios">
+    <ul class="flex-1 space-y-0.5 overflow-y-auto pb-2" :class="collapsed ? 'px-1.5' : 'px-2'" aria-label="Servicios">
       <li
         v-for="service in store.workspaceServices.value"
         :key="service.id"
@@ -91,16 +133,24 @@ onBeforeUnmount(() => window.removeEventListener("mousedown", closeMenu));
         @dragleave="dropTarget = dropTarget === service.id ? null : dropTarget"
         @drop.prevent="onDrop(service.id)"
         @dragend="dragging = dropTarget = null"
+        @contextmenu.prevent="toggleMenu(service.id, $event)"
       >
         <div
-          class="group flex items-center gap-3 rounded-xl px-2 py-2 transition"
+          class="group flex items-center rounded-xl py-2 transition"
           :class="[
+            collapsed ? 'justify-center px-0' : 'gap-3 px-2',
             service.id === store.activeServiceId.value ? 'bg-pine-700 text-sand-50' : 'hover:bg-pine-800',
             dropTarget === service.id && dragging !== service.id ? 'ring-2 ring-amber/70' : '',
             dragging === service.id ? 'opacity-50' : '',
           ]"
         >
-          <button class="flex min-w-0 flex-1 items-center gap-3 text-left" @click="store.selectService(service.id)">
+          <button
+            class="flex min-w-0 items-center gap-3 text-left"
+            :class="collapsed ? '' : 'flex-1'"
+            :title="collapsed ? `${service.name} · ${host(service.url)} (clic derecho: opciones)` : undefined"
+            :aria-label="collapsed ? service.name : undefined"
+            @click="store.selectService(service.id)"
+          >
             <span class="relative">
               <ServiceAvatar :id="service.id" :name="service.name" />
               <span
@@ -119,20 +169,29 @@ onBeforeUnmount(() => window.removeEventListener("mousedown", closeMenu));
                       : 'Cargado en memoria'
                 "
               />
+              <span
+                v-if="collapsed && unreadCount(service.id)"
+                class="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-amber px-1 text-center text-[9px] font-bold leading-4 text-pine-950 ring-2 ring-pine-900"
+              >
+                {{ unreadCount(service.id) }}
+              </span>
             </span>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm font-medium">{{ service.name }}</span>
-              <span class="block truncate text-xs text-pine-300">{{ host(service.url) }}</span>
-            </span>
-            <span
-              v-if="unreadCount(service.id)"
-              class="rounded-full bg-amber px-1.5 py-0.5 text-[10px] font-bold text-pine-950"
-              :title="`${unreadCount(service.id)} sin leer`"
-            >
-              {{ unreadCount(service.id) }}
-            </span>
+            <template v-if="!collapsed">
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-medium">{{ service.name }}</span>
+                <span class="block truncate text-xs text-pine-300">{{ host(service.url) }}</span>
+              </span>
+              <span
+                v-if="unreadCount(service.id)"
+                class="rounded-full bg-amber px-1.5 py-0.5 text-[10px] font-bold text-pine-950"
+                :title="`${unreadCount(service.id)} sin leer`"
+              >
+                {{ unreadCount(service.id) }}
+              </span>
+            </template>
           </button>
           <button
+            v-if="!collapsed"
             data-service-menu
             class="rounded-lg p-1 text-pine-300 opacity-0 transition hover:bg-pine-600 hover:text-sand-50 group-hover:opacity-100 focus:opacity-100"
             :class="{ 'opacity-100': menuFor === service.id }"
@@ -146,9 +205,15 @@ onBeforeUnmount(() => window.removeEventListener("mousedown", closeMenu));
         <div
           v-if="menuFor === service.id"
           data-service-menu
-          class="absolute right-1 top-11 z-20 w-52 overflow-hidden rounded-xl bg-sand-50 py-1 text-sm text-ink shadow-xl ring-1 ring-pine-900/10"
+          class="z-20 w-52 overflow-hidden rounded-xl bg-sand-50 py-1 text-sm text-ink shadow-xl ring-1 ring-pine-900/10"
+          :class="collapsed ? 'fixed' : 'absolute right-1 top-11'"
+          :style="collapsed && menuPosition ? { left: `${menuPosition.left}px`, top: `${menuPosition.top}px` } : undefined"
           role="menu"
         >
+          <div v-if="collapsed" class="border-b border-sand-200 px-3 pb-2 pt-1.5">
+            <div class="truncate font-medium text-pine-900">{{ service.name }}</div>
+            <div class="truncate text-xs text-sand-400">{{ host(service.url) }}</div>
+          </div>
           <button class="menu-item" role="menuitem" @click="menuAction(() => emit('edit', service))">
             <AppIcon name="edit" :size="16" /> Editar
           </button>
@@ -173,12 +238,14 @@ onBeforeUnmount(() => window.removeEventListener("mousedown", closeMenu));
       </li>
     </ul>
 
-    <div class="p-3">
+    <div :class="collapsed ? 'p-2' : 'p-3'">
       <button
         class="flex w-full items-center justify-center gap-2 rounded-xl bg-pine-800 py-2.5 text-sm font-medium text-sand-50 hover:bg-pine-700"
+        :title="collapsed ? 'Añadir servicio' : undefined"
+        :aria-label="collapsed ? 'Añadir servicio' : undefined"
         @click="emit('add')"
       >
-        <AppIcon name="plus" :size="16" /> Añadir servicio
+        <AppIcon name="plus" :size="16" /><span v-if="!collapsed">Añadir servicio</span>
       </button>
     </div>
   </aside>

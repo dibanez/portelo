@@ -11,6 +11,7 @@ Está hecho con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript +
 - **Varias cuentas**: cada servicio tiene un identificador estable (UUID) y su propio perfil persistente de navegación (cookies, localStorage, IndexedDB, caché). La misma URL puede añadirse varias veces. Renombrar, mover o reiniciar no cambian el perfil.
 - **Carga bajo demanda**: al arrancar solo se crea la vista del servicio seleccionado. Las demás se crean la primera vez que se abren y se conservan ocultas al cambiar de servicio. *Descargar vista* destruye la webview para liberar memoria y conserva la sesión en disco.
 - **Barra de herramientas**: recargar, abrir en el navegador y descargar vista. Si la carga falla, se muestra un aviso con *Reintentar* y *Abrir en el navegador*.
+- **Columna de servicios plegable** (botón `«`/`»` junto al nombre del espacio): plegada, solo muestra los avatares con su estado y los no leídos, y las opciones se abren con clic derecho. La preferencia se recuerda entre sesiones.
 - **Contador de no leídos** cuando el título de la página empieza por `(n)` (Slack, Telegram y otros lo hacen).
 
 Queda fuera de esta versión: sincronización, catálogo público de integraciones y notificaciones unificadas.
