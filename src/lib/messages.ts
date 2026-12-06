@@ -1,5 +1,6 @@
 import { isCommandError } from "./api";
 import { N_, t } from "./i18n";
+import type { CertificateProblem } from "./types";
 
 /** User-facing text for the error codes returned by Rust, translated where shown. */
 const ERROR_MESSAGES: Record<string, string> = {
@@ -28,6 +29,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   service_disabled: N_("Ese servicio está desactivado. Actívalo para abrirlo."),
   invalid_idle_time: N_("Elige entre 5 minutos y 24 horas."),
   permission_request_not_found: N_("Esa petición de permiso ya no está pendiente."),
+  proxy_invalid: N_("El proxy debe ser una dirección como http://proxy.lan:3128 o socks5://127.0.0.1:1080, sin usuario ni contraseña."),
+  user_agent_invalid: N_("El user agent solo puede tener caracteres ASCII imprimibles, hasta 512."),
+  certificate_not_pending: N_("Ese certificado ya no es el que rechazó el servicio. Vuelve a intentarlo."),
   unsupported: N_("Esta función no está disponible en este sistema."),
   storage_error: N_("No se pudo guardar la configuración en disco."),
 };
@@ -46,7 +50,21 @@ export function loadFailureTitle(code: string): string {
     : t("No se pudo cargar el servicio");
 }
 
-export function loadFailureHint(code: string): string {
+/** Why a certificate was rejected, in the user's words. */
+export const CERTIFICATE_PROBLEMS: Record<CertificateProblem, string> = {
+  unknownAuthority: N_("No lo firma una autoridad conocida (autofirmado o de una autoridad privada)."),
+  otherName: N_("Está emitido para otro nombre."),
+  notYetValid: N_("Todavía no es válido."),
+  expired: N_("Ha caducado."),
+  revoked: N_("Ha sido revocado: no se puede aceptar."),
+  insecure: N_("Usa un algoritmo o una clave inseguros."),
+  other: N_("Tiene otro problema."),
+};
+
+export function loadFailureHint(code: string, certificateShown = false): string {
+  if (code === "tls_error" && certificateShown) {
+    return t("Si conoces el servidor (un panel de tu red, por ejemplo), compara esta huella con la de su certificado. Si coinciden, puedes confiar en él solo para este servicio.");
+  }
   return code === "tls_error"
     ? t("Portelo no acepta certificados caducados, autofirmados o de otro dominio. Si es un panel interno, ábrelo en el navegador o instala un certificado válido.")
     : t("Comprueba la conexión y que la dirección sea correcta. Si el servicio está en tu red interna, revisa que el servidor esté encendido.");

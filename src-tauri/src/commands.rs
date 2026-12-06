@@ -21,7 +21,7 @@ use crate::{
     icons,
     idle::{self, MemoryUsage},
     media::{self, MediaRequests, PermissionPrompt},
-    routing, theme, tray,
+    network, routing, theme, tray,
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
     zoom::{self, ZoomStep},
@@ -313,6 +313,9 @@ pub fn add_service<R: Runtime>(
             keep_loaded: false,
             audio_muted: false,
             disabled: false,
+            trusted_certificates: Vec::new(),
+            proxy: None,
+            user_agent: None,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -937,5 +940,81 @@ pub fn reorder_workspaces<R: Runtime>(
     let (_, config) = store.update(|c| c.reorder_workspaces(&ordered_ids))?;
     // The tray lists the workspaces with their Ctrl+N shortcuts.
     tray::refresh(&app);
+    Ok(config)
+}
+
+/// Sets the proxy and user agent of a service; empty texts mean the
+/// system's proxy and the engine's user agent. A loaded service reloads.
+#[tauri::command]
+pub fn set_service_network<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    proxy: String,
+    user_agent: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let proxy = network::normalize_proxy(&proxy)?;
+    let user_agent = network::normalize_user_agent(&user_agent)?;
+    let (changed, config) = store.update(|c| {
+        let service = c.service_mut(&id)?;
+        let changed = service.proxy != proxy || service.user_agent != user_agent;
+        service.proxy = proxy.clone();
+        service.user_agent = user_agent.clone();
+        Ok(changed)
+    })?;
+    if changed {
+        views.set_network(&app, &id, proxy, user_agent)?;
+    }
+    Ok(config)
+}
+
+/// Trusts, for this service only, the certificate its server presented and
+/// the engine rejected, then loads the page again. Only the certificate on
+/// the error card can be trusted: same host and fingerprint.
+#[tauri::command]
+pub fn trust_certificate<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    host: String,
+    fingerprint: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (certificate, page) = views
+        .rejected_certificate(&id)
+        .filter(|(c, _)| c.host == host && c.fingerprint == fingerprint && c.can_be_trusted())
+        .ok_or(AppError::CertificateNotPending)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?
+            .trust_certificate(&certificate.host, &certificate.fingerprint);
+        Ok(())
+    })?;
+    log::info!("service {id}: certificate of {host} trusted");
+    let page = url::Url::parse(&page).map_err(|e| AppError::UrlInvalid(e.to_string()))?;
+    views.navigate_if_loaded(&app, &id, page)?;
+    Ok(config)
+}
+
+/// Stops trusting the certificate of `host` for a service. WebKitGTK keeps
+/// certificates it was told to accept until Portelo restarts.
+#[tauri::command]
+pub fn remove_trusted_certificate<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    host: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?
+            .trusted_certificates
+            .retain(|t| t.host != host);
+        Ok(())
+    })?;
     Ok(config)
 }

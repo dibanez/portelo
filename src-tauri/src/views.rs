@@ -23,6 +23,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::{
+    certificates::CertificateInfo,
     config::ConfigStore,
     error::{AppError, AppResult},
     navigation::{
@@ -44,6 +45,9 @@ pub const NAVIGATION_EVENT: &str = "service-navigation";
 /// Gives service webviews fake microphones and cameras (end-to-end tests).
 #[cfg(target_os = "linux")]
 const MOCK_MEDIA_ENV: &str = "PORTELO_MOCK_MEDIA";
+/// Loads retried with a certificate the user trusts before giving up.
+#[cfg(target_os = "linux")]
+const MAX_TRUSTED_RELOADS: u32 = 3;
 /// Matches counted by find in page; the UI shows "1000+" beyond it.
 #[cfg(target_os = "linux")]
 const MAX_FIND_MATCHES: u32 = 1000;
@@ -66,6 +70,9 @@ pub enum ViewStatus {
         code: String,
         detail: String,
         url: String,
+        /// The rejected certificate, for `tls_error`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        certificate: Option<Box<CertificateInfo>>,
     },
 }
 
@@ -172,14 +179,7 @@ impl ViewManager {
         };
         if needs_webview {
             let url = Url::parse(&service.url).map_err(|e| AppError::UrlInvalid(e.to_string()))?;
-            if let Err(err) = self.create_webview(
-                app,
-                service_id,
-                url,
-                service.zoom,
-                service.audio_muted,
-                bounds,
-            ) {
+            if let Err(err) = self.create_webview(app, &service, url, bounds) {
                 self.lock().views.remove(service_id);
                 emit_status(app, service_id, None);
                 return Err(err);
@@ -284,6 +284,58 @@ impl ViewManager {
         }
     }
 
+    /// Applies a new proxy and user agent to a loaded service and reloads it;
+    /// others get them when created.
+    pub fn set_network<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        proxy: Option<String>,
+        user_agent: Option<String>,
+    ) -> AppResult<()> {
+        let Some(webview) = app.get_webview(&service_label(service_id)) else {
+            return Ok(());
+        };
+        #[cfg(target_os = "linux")]
+        apply_network(&webview, proxy, user_agent)?;
+        // TODO(windows, macos): the proxy and user agent are only set when
+        // the webview is created; unload the view to apply them.
+        #[cfg(not(target_os = "linux"))]
+        let _ = (proxy, user_agent);
+        // A page that failed to load (perhaps for lack of the proxy) is
+        // loaded again; otherwise the current page reloads.
+        let failed_url = match self.lock().views.get(service_id) {
+            Some(ViewStatus::Failed { url, .. }) => Url::parse(url).ok(),
+            _ => None,
+        };
+        self.set_status(app, service_id, ViewStatus::Loading);
+        match failed_url {
+            Some(url) => webview.navigate(url)?,
+            None => webview.reload()?,
+        }
+        self.sync_layout(app);
+        Ok(())
+    }
+
+    /// The certificate a service failed to load with, and the page it was
+    /// loading, while its error is on screen.
+    pub fn rejected_certificate(&self, service_id: &str) -> Option<(CertificateInfo, String)> {
+        match self.lock().views.get(service_id) {
+            Some(ViewStatus::Failed {
+                certificate: Some(certificate),
+                url,
+                ..
+            }) => Some((certificate.as_ref().clone(), url.clone())),
+            _ => None,
+        }
+    }
+
+    /// Records a load failure, as the platform handlers do (tests).
+    #[cfg(test)]
+    pub fn record_failure(&self, service_id: &str, status: ViewStatus) {
+        self.lock().views.insert(service_id.to_string(), status);
+    }
+
     /// Finds `query` in the page of a loaded service. `again` moves to the
     /// next (or previous) match of the current search. The match count
     /// arrives as a `find-result` event; an empty query ends the search.
@@ -386,12 +438,11 @@ impl ViewManager {
     fn create_webview<R: Runtime>(
         &self,
         app: &AppHandle<R>,
-        service_id: &str,
+        service: &crate::config::Service,
         url: Url,
-        zoom: Option<f64>,
-        audio_muted: bool,
         bounds: Bounds,
     ) -> AppResult<()> {
+        let service_id = service.id.as_str();
         let window = app
             .get_window(MAIN_WINDOW)
             .ok_or_else(|| AppError::Webview("main window not found".to_string()))?;
@@ -443,6 +494,19 @@ impl ViewManager {
             Err(_) => builder,
         };
 
+        // On Linux the proxy and user agent are set below, on the profile's
+        // web context, which outlives the webview.
+        #[cfg(not(target_os = "linux"))]
+        let builder = match &service.user_agent {
+            Some(agent) => builder.user_agent(agent),
+            None => builder,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let builder = match service.proxy.as_deref().and_then(|p| Url::parse(p).ok()) {
+            Some(proxy) => builder.proxy_url(proxy),
+            None => builder,
+        };
+
         let webview = window.add_child(
             builder,
             LogicalPosition::new(bounds.x, bounds.y),
@@ -451,10 +515,12 @@ impl ViewManager {
         #[cfg(target_os = "linux")]
         crate::linux_layout::adopt(&webview)?;
         attach_platform_handlers(&webview);
-        if let Some(level) = zoom {
+        #[cfg(target_os = "linux")]
+        apply_network(&webview, service.proxy.clone(), service.user_agent.clone())?;
+        if let Some(level) = service.zoom {
             webview.set_zoom(crate::zoom::sanitize(level))?;
         }
-        if audio_muted {
+        if service.audio_muted {
             if let Err(e) = set_audio_muted(&webview, true) {
                 log::warn!("cannot mute service {service_id}: {e}");
             }
@@ -692,48 +758,58 @@ fn new_window_handler<R: Runtime>(
                 .unwrap_or_else(|| crate::i18n::texts(language).a_service.to_string());
             // `window_features` relates the popup to its opener, so it shares
             // the service profile (cookies, storage) and `window.opener`.
-            let built = tauri::WebviewWindowBuilder::new(
+            let user_agent = config
+                .service(&service_id)
+                .ok()
+                .and_then(|s| s.user_agent.clone());
+            let builder = tauri::WebviewWindowBuilder::new(
                 &app,
                 label,
                 WebviewUrl::External("about:blank".parse().expect("valid url")),
-            )
-            .window_features(features)
-            .title(popup_title(None, None, &opener_host, language))
-            .on_navigation(policy_handler(app.clone(), popup_navigation_decision))
-            .on_new_window({
-                let app = app.clone();
-                move |url, _| {
-                    if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
-                        open_externally(&app, &url);
+            );
+            // Sign-in pages check the user agent too.
+            let builder = match &user_agent {
+                Some(agent) => builder.user_agent(agent),
+                None => builder,
+            };
+            let built = builder
+                .window_features(features)
+                .title(popup_title(None, None, &opener_host, language))
+                .on_navigation(policy_handler(app.clone(), popup_navigation_decision))
+                .on_new_window({
+                    let app = app.clone();
+                    move |url, _| {
+                        if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
+                            open_externally(&app, &url);
+                        }
+                        NewWindowResponse::Deny
                     }
-                    NewWindowResponse::Deny
-                }
-            })
-            // The title always names the origin being shown (see popup_title).
-            .on_page_load({
-                let opener_host = opener_host.clone();
-                move |window, payload| {
-                    let _ = window.set_title(&popup_title(
-                        Some(payload.url()),
-                        None,
-                        &opener_host,
-                        language,
-                    ));
-                }
-            })
-            .on_document_title_changed({
-                let opener_host = opener_host.clone();
-                move |window, title| {
-                    let url = window.url().ok();
-                    let _ = window.set_title(&popup_title(
-                        url.as_ref(),
-                        Some(&title),
-                        &opener_host,
-                        language,
-                    ));
-                }
-            })
-            .build();
+                })
+                // The title always names the origin being shown (see popup_title).
+                .on_page_load({
+                    let opener_host = opener_host.clone();
+                    move |window, payload| {
+                        let _ = window.set_title(&popup_title(
+                            Some(payload.url()),
+                            None,
+                            &opener_host,
+                            language,
+                        ));
+                    }
+                })
+                .on_document_title_changed({
+                    let opener_host = opener_host.clone();
+                    move |window, title| {
+                        let url = window.url().ok();
+                        let _ = window.set_title(&popup_title(
+                            url.as_ref(),
+                            Some(&title),
+                            &opener_host,
+                            language,
+                        ));
+                    }
+                })
+                .build();
             match built {
                 Ok(window) => NewWindowResponse::Create { window },
                 Err(e) => {
@@ -781,6 +857,83 @@ fn close_popups<R: Runtime>(app: &AppHandle<R>, service_id: &str) {
     }
 }
 
+/// What the user needs to decide about a certificate the engine rejected.
+#[cfg(target_os = "linux")]
+fn certificate_info(
+    uri: &str,
+    cert: &gio::TlsCertificate,
+    flags: gio::TlsCertificateFlags,
+    service: Option<&crate::config::Service>,
+) -> Option<CertificateInfo> {
+    use crate::certificates::{fingerprint, CertificateProblem};
+    use gio::prelude::TlsCertificateExt;
+    use gio::TlsCertificateFlags as F;
+    let host = match Url::parse(uri).ok()?.host()? {
+        url::Host::Ipv6(address) => address.to_string(),
+        host => host.to_string(),
+    };
+    let fingerprint = fingerprint(cert.certificate()?.as_ref());
+    let problems = [
+        (F::UNKNOWN_CA, CertificateProblem::UnknownAuthority),
+        (F::BAD_IDENTITY, CertificateProblem::OtherName),
+        (F::NOT_ACTIVATED, CertificateProblem::NotYetValid),
+        (F::EXPIRED, CertificateProblem::Expired),
+        (F::REVOKED, CertificateProblem::Revoked),
+        (F::INSECURE, CertificateProblem::Insecure),
+        (F::GENERIC_ERROR, CertificateProblem::Other),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| flags.contains(*flag))
+    .map(|(_, problem)| problem)
+    .collect();
+    Some(CertificateInfo {
+        changed: service.is_some_and(|s| s.trusts_other_certificate(&host, &fingerprint)),
+        subject: cert.subject_name().map(|s| s.to_string()),
+        issuer: cert.issuer_name().map(|s| s.to_string()),
+        expires: cert
+            .not_valid_after()
+            .and_then(|d| d.format_iso8601().ok())
+            .map(|s| s.to_string()),
+        problems,
+        host,
+        fingerprint,
+    })
+}
+
+/// Sets the proxy and user agent of a service. The proxy belongs to the web
+/// context of its profile, which WebKitGTK keeps for the whole session, so it
+/// is set (or reset to the system's) every time.
+#[cfg(target_os = "linux")]
+fn apply_network<R: Runtime>(
+    webview: &Webview<R>,
+    proxy: Option<String>,
+    user_agent: Option<String>,
+) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        use webkit2gtk::{
+            NetworkProxyMode, NetworkProxySettings, SettingsExt, WebContextExt, WebViewExt,
+            WebsiteDataManagerExt,
+        };
+        let view = platform.inner();
+        if let Some(settings) = WebViewExt::settings(&view) {
+            settings.set_user_agent(user_agent.as_deref());
+        }
+        let Some(manager) = view.context().and_then(|c| c.website_data_manager()) else {
+            log::warn!("cannot set the proxy: no website data manager");
+            return;
+        };
+        match proxy.as_deref() {
+            Some(uri) => {
+                let mut settings =
+                    NetworkProxySettings::new(Some(uri), crate::network::PROXY_IGNORED_HOSTS);
+                manager.set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut settings));
+            }
+            None => manager.set_network_proxy_settings(NetworkProxyMode::Default, None),
+        }
+    })?;
+    Ok(())
+}
+
 /// Hooks platform-specific signals that Tauri does not expose.
 #[cfg(target_os = "linux")]
 fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
@@ -813,6 +966,7 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
                 code: "load_failed".to_string(),
                 detail: error.message().to_string(),
                 url: uri.to_string(),
+                certificate: None,
             };
             app_failed
                 .state::<ViewManager>()
@@ -821,12 +975,44 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
             true
         });
 
+        // A certificate the user trusts for this service is let through
+        // (for its host, in the service's web context) and the page loaded
+        // again; any other one shows Portelo's error card.
         let (app_tls, id_tls) = (app.clone(), service_id.clone());
-        view.connect_load_failed_with_tls_errors(move |_view, uri, _cert, flags| {
+        // Attempts per fingerprint. WebKit passes the allowed certificate to
+        // its network process on another channel than the load, so a reload
+        // can still fail once; a certificate that keeps failing must not
+        // reload the page forever.
+        let attempts = std::cell::RefCell::new(HashMap::<String, u32>::new());
+        view.connect_load_failed_with_tls_errors(move |view, uri, cert, flags| {
+            use webkit2gtk::WebContextExt;
+            let config = app_tls.state::<ConfigStore>().snapshot();
+            let service = config.service(&id_tls).ok();
+            let info = certificate_info(uri, cert, flags, service);
+            if let (Some(info), Some(service), Some(context)) = (&info, service, view.context()) {
+                let attempt = {
+                    let mut attempts = attempts.borrow_mut();
+                    let count = attempts.entry(info.fingerprint.clone()).or_default();
+                    *count += 1;
+                    *count
+                };
+                if info.can_be_trusted()
+                    && service.trusts_certificate(&info.host, &info.fingerprint)
+                    && attempt <= MAX_TRUSTED_RELOADS
+                {
+                    log::info!("service {id_tls}: trusted certificate of {}", info.host);
+                    context.allow_tls_certificate_for_host(cert, &info.host);
+                    let (view, uri) = (view.clone(), uri.to_string());
+                    let delay = std::time::Duration::from_millis(200 * u64::from(attempt - 1));
+                    gtk::glib::timeout_add_local_once(delay, move || view.load_uri(&uri));
+                    return true;
+                }
+            }
             let status = ViewStatus::Failed {
                 code: "tls_error".to_string(),
                 detail: format!("{flags:?}"),
                 url: uri.to_string(),
+                certificate: info.map(Box::new),
             };
             app_tls
                 .state::<ViewManager>()
@@ -1098,6 +1284,7 @@ mod tests {
             code: "tls_error".into(),
             detail: "bad cert".into(),
             url: "https://a.b/".into(),
+            certificate: None,
         };
         assert_eq!(
             serde_json::to_value(failed).unwrap(),

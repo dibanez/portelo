@@ -54,6 +54,12 @@ pub enum AppError {
     InvalidIdleTime(u32, u32),
     #[error("permission request not found: {0}")]
     PermissionRequestNotFound(u64),
+    #[error("invalid proxy address: {0}")]
+    ProxyInvalid(String),
+    #[error("the user agent must be printable ASCII of at most 512 characters")]
+    UserAgentInvalid,
+    #[error("no rejected certificate with that fingerprint is waiting for an answer")]
+    CertificateNotPending,
     #[error("find in page is not available on this platform")]
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     Unsupported,
@@ -89,6 +95,9 @@ impl AppError {
             AppError::DownloadUnsafe => "download_unsafe",
             AppError::InvalidIdleTime(..) => "invalid_idle_time",
             AppError::PermissionRequestNotFound(_) => "permission_request_not_found",
+            AppError::ProxyInvalid(_) => "proxy_invalid",
+            AppError::UserAgentInvalid => "user_agent_invalid",
+            AppError::CertificateNotPending => "certificate_not_pending",
             AppError::Unsupported => "unsupported",
             AppError::Storage(_) => "storage_error",
         }
@@ -143,6 +152,9 @@ mod tests {
             AppError::DownloadUnsafe,
             AppError::InvalidIdleTime(5, 1440),
             AppError::PermissionRequestNotFound(1),
+            AppError::ProxyInvalid(String::new()),
+            AppError::UserAgentInvalid,
+            AppError::CertificateNotPending,
             AppError::Unsupported,
             AppError::Storage(String::new()),
         ]

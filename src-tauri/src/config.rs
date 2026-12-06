@@ -1,5 +1,6 @@
 //! Versioned JSON configuration stored in the app data directory.
 
+use crate::certificates::TrustedCertificate;
 use crate::i18n::Language;
 use std::{
     collections::HashMap,
@@ -62,9 +63,42 @@ pub struct Service {
     /// Kept with its session but never loaded, so it shows and notifies nothing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub disabled: bool,
+    /// Certificates the engine rejects that the user trusts for this service.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_certificates: Vec<TrustedCertificate>,
+    /// Proxy for its pages (`scheme://host:port`); `None` is the system's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+    /// User agent its pages announce; `None` is the engine's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
 }
 
 impl Service {
+    /// Whether the user trusts this exact certificate for `host`.
+    pub fn trusts_certificate(&self, host: &str, fingerprint: &str) -> bool {
+        self.trusted_certificates
+            .iter()
+            .any(|c| c.host == host && c.fingerprint == fingerprint)
+    }
+
+    /// Whether another certificate is trusted for `host`.
+    pub fn trusts_other_certificate(&self, host: &str, fingerprint: &str) -> bool {
+        self.trusted_certificates
+            .iter()
+            .any(|c| c.host == host && c.fingerprint != fingerprint)
+    }
+
+    /// Trusts a certificate for `host`, replacing any other one for that host
+    /// (a renewed certificate replaces the old one).
+    pub fn trust_certificate(&mut self, host: &str, fingerprint: &str) {
+        self.trusted_certificates.retain(|c| c.host != host);
+        self.trusted_certificates.push(TrustedCertificate {
+            host: host.to_string(),
+            fingerprint: fingerprint.to_string(),
+        });
+    }
+
     /// Stored microphone and camera answer for a page of `origin`.
     pub fn media_permission_for(&self, origin: &str) -> MediaPermission {
         let applies_to = self.media_origin.clone().or_else(|| web_origin(&self.url));
@@ -560,6 +594,9 @@ mod tests {
             keep_loaded: false,
             audio_muted: false,
             disabled: false,
+            trusted_certificates: Vec::new(),
+            proxy: None,
+            user_agent: None,
         }
     }
 

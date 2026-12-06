@@ -527,6 +527,22 @@ export const store = {
     else if (activeServiceId.value === id) await showService(id);
   },
 
+  /** Sets the proxy and user agent of a service (empty: the defaults). Throws, so the form can show why. */
+  async setNetwork(id: string, proxy: string, userAgent: string) {
+    state.config = await api.setServiceNetwork(id, proxy, userAgent);
+  },
+
+  /** Trusts the certificate a service was rejected for, and loads it again. */
+  async trustCertificate(id: string, host: string, fingerprint: string) {
+    const config = await attempt(() => api.trustCertificate(id, host, fingerprint));
+    if (config) state.config = config;
+  },
+
+  async removeTrustedCertificate(id: string, host: string) {
+    const config = await attempt(() => api.removeTrustedCertificate(id, host));
+    if (config) state.config = config;
+  },
+
   /** Shows a service at a page of its site (a link routed from another service). */
   async openInService(id: string, url: string) {
     const service = state.config?.services.find((s) => s.id === id);

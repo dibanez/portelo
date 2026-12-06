@@ -48,6 +48,9 @@
     "allow-get-memory-usage",
     "allow-set-service-audio-muted",
     "allow-set-service-disabled",
+    "allow-set-service-network",
+    "allow-trust-certificate",
+    "allow-remove-trusted-certificate",
     "allow-navigate-service",
     "allow-move-service-to-workspace",
     "allow-reorder-workspaces"

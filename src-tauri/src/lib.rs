@@ -1,3 +1,4 @@
+mod certificates;
 #[cfg(test)]
 mod command_tests;
 mod commands;
@@ -11,6 +12,7 @@ mod idle;
 mod linux_layout;
 mod media;
 mod navigation;
+mod network;
 mod routing;
 mod shortcuts;
 mod theme;
@@ -153,6 +155,9 @@ pub fn run() {
             commands::get_memory_usage,
             commands::set_service_audio_muted,
             commands::set_service_disabled,
+            commands::set_service_network,
+            commands::trust_certificate,
+            commands::remove_trusted_certificate,
             commands::navigate_service,
             commands::move_service_to_workspace,
             commands::reorder_workspaces,

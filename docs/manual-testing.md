@@ -91,6 +91,19 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 1. With the system in Spanish (`LANGUAGE=es`), the interface, the tray menu and the title of a popup that is still loading (*Ventana emergente de …*) are in Spanish; start Portelo with `LANGUAGE=en` and they are in English.
 2. In *Settings*, choose *English*: the interface changes at once, and so does the tray menu (*Show Portelo*, *Do not disturb*, *Quit*, unread count). Choose *Como el sistema* / *System default* again to follow the system.
 
+## 12. Certificates
+
+1. Serve a page over HTTPS with a self-signed certificate (`python3 tests/manual/serve.py 8443 --tls cert.pem key.pem`) and add `https://localhost:8443/isolation.html` as a service: the error card lists the problem, subject, issuer, expiry and the fingerprint `openssl x509 -in cert.pem -noout -fingerprint -sha256` prints.
+2. *Trust this certificate*: the page loads, and loads again after restarting Portelo. A second service for the same address still shows the card.
+3. Replace the certificate and restart: the card warns that it changed since you trusted it.
+4. *Edit service* → *Advanced network* lists it; *Remove* it and restart: the card is back.
+
+## 13. Proxy and user agent
+
+1. Run `python3 tests/manual/serve.py 8765` and add `http://portelo-proxy.test/echo?instance=p`: it fails to load. In *Edit service* → *Advanced network* set the proxy `http://127.0.0.1:8765` and a user agent: the page loads and the server prints `proxied=1` and that user agent.
+2. Clear both fields: the service goes back to the system proxy and the engine's user agent.
+3. A sign-in popup of the service announces the same user agent.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

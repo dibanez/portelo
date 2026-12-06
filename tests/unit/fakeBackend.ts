@@ -223,6 +223,35 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       }
       return snapshot();
     },
+    set_service_network: ({ id, proxy, userAgent }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (!s) throw { code: "service_not_found", message: "" };
+      if (proxy && !/^(https?|socks[45]?a?):\/\/[^/\s:]+:\d+$/.test(proxy)) throw { code: "proxy_invalid", message: "" };
+      if (proxy) s.proxy = proxy;
+      else delete s.proxy;
+      if (userAgent) s.userAgent = userAgent.trim();
+      else delete s.userAgent;
+      return snapshot();
+    },
+    trust_certificate: ({ id, host, fingerprint }) => {
+      const view = backend.views[id];
+      const certificate = view?.state === "failed" ? view.certificate : undefined;
+      if (!certificate || certificate.host !== host || certificate.fingerprint !== fingerprint) {
+        throw { code: "certificate_not_pending", message: "" };
+      }
+      const s = c().services.find((x) => x.id === id)!;
+      s.trustedCertificates = [...(s.trustedCertificates ?? []).filter((t) => t.host !== host), { host, fingerprint }];
+      backend.views[id] = { state: "loading" };
+      return snapshot();
+    },
+    remove_trusted_certificate: ({ id, host }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) {
+        s.trustedCertificates = (s.trustedCertificates ?? []).filter((t) => t.host !== host);
+        if (!s.trustedCertificates.length) delete s.trustedCertificates;
+      }
+      return snapshot();
+    },
     set_service_disabled: ({ id, disabled }) => {
       const s = c().services.find((x) => x.id === id);
       if (s) {

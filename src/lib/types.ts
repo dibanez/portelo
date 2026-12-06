@@ -23,6 +23,38 @@ export interface Service {
   audioMuted?: boolean;
   /** Kept with its session but never loaded. */
   disabled?: boolean;
+  /** Certificates the engine rejects that the user trusts for this service. */
+  trustedCertificates?: TrustedCertificate[];
+  /** Proxy (`scheme://host:port`); absent means the system's. */
+  proxy?: string;
+  /** User agent its pages announce; absent means the engine's. */
+  userAgent?: string;
+}
+
+export interface TrustedCertificate {
+  host: string;
+  /** SHA-256, upper-case hex pairs joined by ":". */
+  fingerprint: string;
+}
+
+export type CertificateProblem =
+  | "unknownAuthority"
+  | "otherName"
+  | "notYetValid"
+  | "expired"
+  | "revoked"
+  | "insecure"
+  | "other";
+
+/** A certificate the engine rejected, shown so the user can decide. */
+export interface CertificateInfo extends TrustedCertificate {
+  subject?: string;
+  issuer?: string;
+  /** ISO 8601 end of validity. */
+  expires?: string;
+  problems: CertificateProblem[];
+  /** Another certificate is trusted for this host. */
+  changed: boolean;
 }
 
 export type MediaPermission = "ask" | "allow" | "deny";
@@ -67,7 +99,7 @@ export interface MemoryUsage {
 export type ViewStatus =
   | { state: "loading" }
   | { state: "loaded" }
-  | { state: "failed"; code: string; detail: string; url: string };
+  | { state: "failed"; code: string; detail: string; url: string; certificate?: CertificateInfo };
 
 export interface AppState {
   config: AppConfig;

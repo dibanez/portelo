@@ -73,6 +73,21 @@ function clearIcon() {
   removeIcon.value = true;
 }
 
+/** Proxy and user agent (editing only); empty means the defaults. */
+const proxy = ref(props.service?.proxy ?? "");
+const userAgent = ref(props.service?.userAgent ?? "");
+const proxyError = ref<string | null>(null);
+const userAgentError = ref<string | null>(null);
+const networkOpen = ref(!!(props.service?.proxy || props.service?.userAgent || props.service?.trustedCertificates?.length));
+const trustedCertificates = computed(
+  () => store.state.config?.services.find((s) => s.id === props.service?.id)?.trustedCertificates ?? [],
+);
+/** A current desktop browser, for services that turn away unknown ones. */
+const CHROME_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+watch(proxy, () => (proxyError.value = null));
+watch(userAgent, () => (userAgentError.value = null));
+
 /** Microphone and camera answer, only editable for an existing service. */
 const mediaPermission = ref<MediaPermission>(props.service?.mediaPermission ?? "ask");
 const moving = computed(() => !!props.service && props.service.workspaceId !== workspaceId.value);
@@ -143,7 +158,7 @@ async function checkUrl() {
 }
 
 async function submit() {
-  nameError.value = urlError.value = formError.value = null;
+  nameError.value = urlError.value = formError.value = proxyError.value = userAgentError.value = null;
   if (urlMode.value === "site" && !site.value.trim()) {
     urlError.value = t("Escribe el nombre del sitio ({example}).", { example: t(entry.value?.site?.placeholder ?? "") });
     return;
@@ -157,6 +172,10 @@ async function submit() {
   };
   try {
     if (props.service) {
+      // First, so an invalid proxy stops the save before anything changes.
+      if (proxy.value.trim() !== (props.service.proxy ?? "") || userAgent.value.trim() !== (props.service.userAgent ?? "")) {
+        await store.setNetwork(props.service.id, proxy.value, userAgent.value);
+      }
       await store.updateService(props.service.id, input);
       if (mediaPermission.value !== (props.service.mediaPermission ?? "ask")) {
         await store.setMediaPermission(props.service.id, mediaPermission.value);
@@ -169,6 +188,13 @@ async function submit() {
     const code = isCommandError(e) ? e.code : "";
     if (code.startsWith("url_")) urlError.value = errorMessage(e);
     else if (code.startsWith("name_")) nameError.value = errorMessage(e);
+    else if (code === "proxy_invalid") {
+      proxyError.value = errorMessage(e);
+      networkOpen.value = true;
+    } else if (code === "user_agent_invalid") {
+      userAgentError.value = errorMessage(e);
+      networkOpen.value = true;
+    }
     else formError.value = errorMessage(e);
   } finally {
     busy.value = false;
@@ -357,6 +383,60 @@ async function submit() {
           {{ t("Solo para la propia web del servicio: cualquier otra web que se abra en él vuelve a preguntar. Compartir la pantalla no está disponible.") }}
         </span>
       </label>
+
+      <details v-if="editing && service" :open="networkOpen" class="rounded-xl border border-mist-200 px-3 py-2" @toggle="networkOpen = ($event.target as HTMLDetailsElement).open">
+        <summary class="cursor-pointer text-sm font-medium text-navy-800" data-field="network">{{ t("Red avanzada") }}</summary>
+        <div class="mt-3 space-y-4 pb-1">
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Proxy") }}</span>
+            <input
+              v-model="proxy"
+              data-field="proxy"
+              spellcheck="false"
+              :placeholder="t('El del sistema')"
+              class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+            />
+            <span v-if="proxyError" class="mt-1 block text-sm text-clay" role="alert">{{ proxyError }}</span>
+            <span v-else class="mt-1 block text-xs text-mist-400">
+              {{ t("Por ejemplo http://proxy.lan:3128 o socks5://127.0.0.1:1080. Las direcciones de este equipo no pasan por él.") }}
+            </span>
+          </label>
+          <label class="block">
+            <span class="mb-1.5 flex items-center justify-between gap-2 text-sm font-medium text-navy-800">
+              {{ t("User agent") }}
+              <button type="button" class="text-xs font-normal text-navy-600 underline-offset-2 hover:underline" @click="userAgent = CHROME_USER_AGENT">
+                {{ t("Usar uno de Chrome") }}
+              </button>
+            </span>
+            <input
+              v-model="userAgent"
+              data-field="user-agent"
+              spellcheck="false"
+              :placeholder="t('El del motor web')"
+              class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 font-mono text-[12px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+            />
+            <span v-if="userAgentError" class="mt-1 block text-sm text-clay" role="alert">{{ userAgentError }}</span>
+            <span v-else class="mt-1 block text-xs text-mist-400">
+              {{ t("Para servicios que no admiten este navegador. Cambiarlo puede hacer que la web funcione peor.") }}
+            </span>
+          </label>
+          <div v-if="trustedCertificates.length" data-trusted-certificates>
+            <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Certificados de confianza") }}</span>
+            <ul class="space-y-1.5">
+              <li v-for="cert in trustedCertificates" :key="cert.host" class="flex items-start gap-2 rounded-lg bg-mist-100 px-3 py-2 text-xs">
+                <span class="min-w-0 flex-1">
+                  <span class="block font-medium text-navy-900">{{ cert.host }}</span>
+                  <span class="block break-all font-mono text-[11px] text-navy-600">{{ cert.fingerprint }}</span>
+                </span>
+                <button type="button" class="shrink-0 rounded-md px-2 py-1 text-clay hover:bg-clay/5" @click="store.removeTrustedCertificate(service.id, cert.host)">
+                  {{ t("Quitar") }}
+                </button>
+              </li>
+            </ul>
+            <span class="mt-1 block text-xs text-mist-400">{{ t("Al quitar uno, deja de aceptarse cuando reinicies Portelo.") }}</span>
+          </div>
+        </div>
+      </details>
 
       <p v-if="moving" class="rounded-xl bg-mist-100 px-3 py-2 text-xs leading-relaxed text-navy-700">
         {{ t("Al moverlo de espacio conserva su sesión: el perfil de navegación no cambia.") }}

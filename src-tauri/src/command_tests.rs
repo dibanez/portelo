@@ -73,6 +73,9 @@ fn harness() -> Harness {
             commands::get_memory_usage,
             commands::set_service_audio_muted,
             commands::set_service_disabled,
+            commands::set_service_network,
+            commands::trust_certificate,
+            commands::remove_trusted_certificate,
             commands::retry_service,
             commands::show_service,
             commands::navigate_service,
@@ -801,4 +804,109 @@ fn reorders_workspaces_and_moves_services_between_them() {
         ),
         "workspace_not_found"
     );
+}
+
+#[test]
+fn sets_the_proxy_and_user_agent_of_a_service() {
+    let h = harness();
+    let id = add(&h, "Intranet");
+    let config = h.ok(
+        "set_service_network",
+        json!({ "id": id, "proxy": "socks5://127.0.0.1:1080", "userAgent": " Mozilla/5.0 Test " }),
+    );
+    assert_eq!(config["services"][0]["proxy"], "socks5://127.0.0.1:1080");
+    assert_eq!(config["services"][0]["userAgent"], "Mozilla/5.0 Test");
+    assert_eq!(
+        h.error_code(
+            "set_service_network",
+            json!({ "id": id, "proxy": "ftp://proxy:21", "userAgent": "" })
+        ),
+        "proxy_invalid"
+    );
+    assert_eq!(
+        h.error_code(
+            "set_service_network",
+            json!({ "id": id, "proxy": "", "userAgent": "a\nb" })
+        ),
+        "user_agent_invalid"
+    );
+    let config = h.ok(
+        "set_service_network",
+        json!({ "id": id, "proxy": "", "userAgent": "" }),
+    );
+    assert!(config["services"][0].get("proxy").is_none());
+    assert!(config["services"][0].get("userAgent").is_none());
+}
+
+#[test]
+fn trusts_only_the_certificate_on_the_error_card() {
+    use crate::certificates::{CertificateInfo, CertificateProblem};
+    use crate::views::ViewStatus;
+    let h = harness();
+    let id = add(&h, "Panel");
+    let trust =
+        |fingerprint: &str| json!({ "id": id, "host": "panel.lan", "fingerprint": fingerprint });
+    // Nothing was rejected yet.
+    assert_eq!(
+        h.error_code("trust_certificate", trust("AA:BB")),
+        "certificate_not_pending"
+    );
+    let failure = |problems: Vec<CertificateProblem>| ViewStatus::Failed {
+        code: "tls_error".into(),
+        detail: String::new(),
+        url: "https://panel.lan/login".into(),
+        certificate: Some(Box::new(CertificateInfo {
+            host: "panel.lan".into(),
+            fingerprint: "AA:BB".into(),
+            subject: None,
+            issuer: None,
+            expires: None,
+            problems,
+            changed: false,
+        })),
+    };
+    let views = h.app.state::<ViewManager>();
+    views.record_failure(&id, failure(vec![CertificateProblem::UnknownAuthority]));
+    assert_eq!(
+        h.error_code("trust_certificate", trust("CC:DD")),
+        "certificate_not_pending"
+    );
+    let config = h.ok("trust_certificate", trust("AA:BB"));
+    assert_eq!(
+        config["services"][0]["trustedCertificates"],
+        json!([{ "host": "panel.lan", "fingerprint": "AA:BB" }])
+    );
+    // A renewed certificate replaces the old one for that host.
+    views.record_failure(&id, {
+        let ViewStatus::Failed {
+            certificate: Some(mut c),
+            ..
+        } = failure(vec![])
+        else {
+            unreachable!()
+        };
+        c.fingerprint = "EE:FF".into();
+        ViewStatus::Failed {
+            code: "tls_error".into(),
+            detail: String::new(),
+            url: "https://panel.lan/".into(),
+            certificate: Some(c),
+        }
+    });
+    let config = h.ok("trust_certificate", trust("EE:FF"));
+    assert_eq!(
+        config["services"][0]["trustedCertificates"],
+        json!([{ "host": "panel.lan", "fingerprint": "EE:FF" }])
+    );
+    // Revoked certificates are never trusted.
+    views.record_failure(&id, failure(vec![CertificateProblem::Revoked]));
+    assert_eq!(
+        h.error_code("trust_certificate", trust("AA:BB")),
+        "certificate_not_pending"
+    );
+    let config = h.ok(
+        "remove_trusted_certificate",
+        json!({ "id": id, "host": "panel.lan" }),
+    );
+    assert!(config["services"][0].get("trustedCertificates").is_none());
 }

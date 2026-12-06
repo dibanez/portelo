@@ -303,6 +303,47 @@ describe("ServiceDialog", () => {
     expect(backend.callsTo("set_media_permission")).toEqual([]);
   });
 
+  it("sets the proxy and user agent before anything else", async () => {
+    const dialog = await open(store.servicesOf("w1")[0]);
+    await dialog.find('[data-field="proxy"]').setValue("socks5://127.0.0.1:1080");
+    await dialog.findAll("button").find((b) => b.text() === "Usar uno de Chrome")?.trigger("click");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_service_network")).toEqual([
+      { id: "a", proxy: "socks5://127.0.0.1:1080", userAgent: expect.stringContaining("Chrome/") },
+    ]);
+    expect(backend.calls.findIndex((c) => c.command === "set_service_network")).toBeLessThan(
+      backend.calls.findIndex((c) => c.command === "update_service"),
+    );
+    expect(store.servicesOf("w1")[0]?.proxy).toBe("socks5://127.0.0.1:1080");
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+
+  it("shows why a proxy is not valid and saves nothing", async () => {
+    const dialog = await open(store.servicesOf("w1")[0]);
+    await dialog.find('[data-field="proxy"]').setValue("ftp://proxy");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[data-field="proxy"] + [role="alert"]').text()).toContain("socks5://");
+    expect(backend.callsTo("update_service")).toEqual([]);
+    expect(dialog.emitted("close")).toBeUndefined();
+  });
+
+  it("lists trusted certificates and removes them", async () => {
+    await start((b) => (b.config.services[0]!.trustedCertificates = [{ host: "panel.lan", fingerprint: "AA:BB" }]));
+    const dialog = await open(store.servicesOf("w1")[0]);
+    expect((dialog.find("details").element as HTMLDetailsElement).open).toBe(true);
+    expect(dialog.find("[data-trusted-certificates]").text()).toContain("AA:BB");
+    await dialog.find("[data-trusted-certificates] button").trigger("click");
+    await flush();
+    expect(backend.callsTo("remove_trusted_certificate")).toEqual([{ id: "a", host: "panel.lan" }]);
+    expect(dialog.find("[data-trusted-certificates]").exists()).toBe(false);
+    // Saving without network changes does not touch them.
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_service_network")).toEqual([]);
+  });
+
   it("sets how microphone and camera requests are answered", async () => {
     const dialog = await open(store.servicesOf("w1")[0]);
     await dialog.find('[data-field="media"]').setValue("allow");
@@ -1013,6 +1054,37 @@ describe("ContentStage", () => {
     await flush();
     expect(backend.callsTo("open_service_in_browser")).toEqual([{ id: "a" }]);
     expect(backend.callsTo("retry_service")[0]?.id).toBe("a");
+  });
+
+  it("shows a rejected certificate and trusts it for the service", async () => {
+    const certificate = {
+      host: "panel.lan",
+      fingerprint: "AA:BB:CC",
+      subject: "CN=panel.lan",
+      issuer: "CN=panel.lan",
+      expires: "2030-01-31T00:00:00Z",
+      problems: ["unknownAuthority" as const],
+      changed: false,
+    };
+    backend.views.a = { state: "failed", code: "tls_error", detail: "", url: "https://panel.lan/login", certificate };
+    store.state.views.a = backend.views.a;
+    const stage = await open();
+    expect(stage.find("[data-fingerprint]").text()).toBe("AA:BB:CC");
+    expect(stage.text()).toContain("autofirmado");
+    expect(stage.text()).toContain("2030");
+    await stage.find('[data-action="trust-certificate"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("trust_certificate")).toEqual([{ id: "a", host: "panel.lan", fingerprint: "AA:BB:CC" }]);
+    expect(store.state.config?.services[0]?.trustedCertificates).toEqual([{ host: "panel.lan", fingerprint: "AA:BB:CC" }]);
+  });
+
+  it("warns when a trusted certificate changed, and never trusts a revoked one", async () => {
+    const certificate = { host: "panel.lan", fingerprint: "DD", problems: ["revoked" as const], changed: true };
+    store.state.views.a = { state: "failed", code: "tls_error", detail: "", url: "https://panel.lan/", certificate };
+    const stage = await open();
+    expect(stage.text()).toContain("ha cambiado desde que confiaste");
+    expect(stage.text()).toContain("revocado");
+    expect(stage.find('[data-action="trust-certificate"]').exists()).toBe(false);
   });
 
   it("offers to enable a disabled service", async () => {

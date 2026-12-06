@@ -25,6 +25,8 @@ const reports = [];
 let session;
 let driverUrl;
 let pageBase;
+let tlsBase;
+let tlsFingerprint;
 
 function freePort() {
   return new Promise((done, fail) => {
@@ -56,6 +58,9 @@ async function quit() {
 }
 
 /** Last value reported by the isolation page for an instance and field. */
+/** Reports of an instance so far. */
+const reportsOf = (instance) => reports.filter((r) => r.instance === instance);
+
 function reported(instance, field) {
   const line = reports.findLast((r) => r.instance === instance && r[field] !== undefined);
   return line?.[field];
@@ -83,14 +88,30 @@ async function addService(name, url) {
 before(async () => {
   const pagePort = await freePort();
   pageBase = `http://127.0.0.1:${pagePort}`;
-  const server = start("python3", ["-u", join(root, "tests/manual/serve.py"), String(pagePort)]);
-  server.stdout.setEncoding("utf8").on("data", (chunk) => {
-    for (const line of chunk.split("\n")) {
-      if (!line.startsWith("REPORT ")) continue;
-      reports.push(Object.fromEntries(line.slice(7).split(" ").map((pair) => pair.split("="))));
-    }
-  });
+  const collect = (server) =>
+    server.stdout.setEncoding("utf8").on("data", (chunk) => {
+      for (const line of chunk.split("\n")) {
+        if (!line.startsWith("REPORT ")) continue;
+        reports.push(Object.fromEntries(line.slice(7).split(" ").map((pair) => pair.split("="))));
+      }
+    });
+  collect(start("python3", ["-u", join(root, "tests/manual/serve.py"), String(pagePort)]));
   await waitUntil(() => fetch(`${pageBase}/isolation.html`).then((r) => r.ok), "test page server");
+
+  // The same pages over HTTPS, with a self-signed certificate.
+  const cert = join(homeDir, "cert.pem");
+  const key = join(homeDir, "key.pem");
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+    "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", cert,
+  ], { stdio: "ignore" });
+  tlsFingerprint = execFileSync("openssl", ["x509", "-in", cert, "-noout", "-fingerprint", "-sha256"], { encoding: "utf8" })
+    .trim()
+    .split("=")[1];
+  const tlsPort = await freePort();
+  tlsBase = `https://localhost:${tlsPort}`;
+  collect(start("python3", ["-u", join(root, "tests/manual/serve.py"), String(tlsPort), "--tls", cert, key]));
+  await sleep(500);
 
   const port = await freePort();
   const nativePort = await freePort();
@@ -463,3 +484,48 @@ test("switches the interface to English and back", async () => {
   await session.waitForText("Añadir servicio");
 });
 
+test("trusts a self-signed certificate for one service, also after a restart", async () => {
+  await addService("Panel TLS", `${tlsBase}/echo?instance=tls`);
+  const shown = await session.waitFor("[data-fingerprint]", { timeout: 20000 });
+  assert.equal(await shown.text(), tlsFingerprint);
+  assert.equal(reportsOf("tls").length, 0);
+  await (await session.waitFor('[data-action="trust-certificate"]')).click();
+  await waitForReport("tls", "host");
+  const service = config().services.find((s) => s.name === "Panel TLS");
+  assert.deepEqual(service.trustedCertificates, [{ host: "localhost", fingerprint: tlsFingerprint }]);
+
+  // After a restart the trusted certificate is accepted without asking.
+  const before = reportsOf("tls").length;
+  await quit();
+  await launch();
+  await session.execute(
+    "[...document.querySelectorAll('aside li button')].find((b) => b.textContent.includes('Panel TLS')).click()",
+  );
+  await waitUntil(() => reportsOf("tls").length > before, "page loaded again over TLS");
+  assert.equal((await session.findAll("[data-fingerprint]")).length, 0);
+
+  // Trust belongs to that service: another one for the same server asks again.
+  await addService("Panel TLS 2", `${tlsBase}/echo?instance=tls-other`);
+  assert.equal(await (await session.waitFor("[data-fingerprint]", { timeout: 20000 })).text(), tlsFingerprint);
+  assert.equal(reportsOf("tls-other").length, 0);
+});
+
+test("sends a service through its proxy with its own user agent", async () => {
+  // This host only exists through the proxy (the test page server).
+  await addService("Por proxy", "http://portelo-proxy.test/echo?instance=proxy");
+  await session.waitForText("No se pudo cargar el servicio", 20000);
+  // The list is long by now: its menu may open below the window's edge.
+  await (await session.waitFor('[aria-label="Opciones de Por proxy"]')).click();
+  await session.waitFor("//button[@role='menuitem'][contains(., 'Editar')]", { using: "xpath" });
+  await session.execute("[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.includes('Editar')).click()");
+  await (await session.waitFor('[data-field="network"]')).click();
+  await (await session.waitFor('[data-field="proxy"]')).type(pageBase);
+  await (await session.waitFor('[data-field="user-agent"]')).type("PorteloTest/1.0 (e2e)");
+  await (await session.button("Guardar cambios")).click();
+  const ua = await waitForReport("proxy", "proxied", (v) => v === "1").then(() => reported("proxy", "ua"));
+  assert.equal(decodeURIComponent(ua), "PorteloTest/1.0 (e2e)");
+  assert.equal(reported("proxy", "host"), "portelo-proxy.test");
+  const service = config().services.find((s) => s.name === "Por proxy");
+  assert.equal(service.proxy, pageBase);
+  assert.equal(service.userAgent, "PorteloTest/1.0 (e2e)");
+});

@@ -2,10 +2,14 @@
 """Serves the test pages on 127.0.0.1 and prints what each instance reports.
 
 /files/<name> answers with a small attachment, to test downloads.
+/echo?instance=<name> reports the User-Agent and Host headers it got, and
+whether it came through a proxy: the server is also a plain HTTP proxy for
+any host, answering every proxied request itself.
 
-Usage: python3 tests/manual/serve.py [port]   (default 8765)
+Usage: python3 tests/manual/serve.py [port] [--tls CERT KEY]   (default 8765)
 """
 import http.server
+import ssl
 import sys
 import urllib.parse
 from pathlib import Path
@@ -26,6 +30,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        if parsed.path == "/echo":
+            query = dict(urllib.parse.parse_qsl(parsed.query))
+            ua = urllib.parse.quote(self.headers.get("User-Agent", ""), safe="")
+            host = self.headers.get("Host", "")
+            proxied = "1" if self.path.startswith("http://") else "0"
+            print(f"REPORT instance={query.get('instance')} ua={ua} host={host} proxied={proxied}", flush=True)
+            body = b"<!doctype html><title>Echo</title><p>Echo</p>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if parsed.path.startswith("/files/"):
             name = Path(urllib.parse.unquote(parsed.path[len("/files/"):])).name or "file.bin"
             body = f"Portelo download test: {name}\n".encode()
@@ -43,6 +60,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-    print(f"Serving on http://127.0.0.1:{port}/isolation.html", flush=True)
-    http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    args = sys.argv[1:]
+    tls = None
+    if "--tls" in args:
+        at = args.index("--tls")
+        tls = args[at + 1 : at + 3]
+        del args[at : at + 3]
+    port = int(args[0]) if args else 8765
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    scheme = "http"
+    if tls:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(*tls)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        scheme = "https"
+    print(f"Serving on {scheme}://127.0.0.1:{port}/isolation.html", flush=True)
+    server.serve_forever()

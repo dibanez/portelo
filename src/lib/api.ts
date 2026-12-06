@@ -77,6 +77,11 @@ export const api = {
   setServiceAudioMuted: (id: string, muted: boolean) => invoke<AppConfig>("set_service_audio_muted", { id, muted }),
   setServiceDisabled: (id: string, disabled: boolean) => invoke<AppConfig>("set_service_disabled", { id, disabled }),
   navigateService: (id: string, url: string) => invoke<void>("navigate_service", { id, url }),
+  setServiceNetwork: (id: string, proxy: string, userAgent: string) =>
+    invoke<AppConfig>("set_service_network", { id, proxy, userAgent }),
+  trustCertificate: (id: string, host: string, fingerprint: string) =>
+    invoke<AppConfig>("trust_certificate", { id, host, fingerprint }),
+  removeTrustedCertificate: (id: string, host: string) => invoke<AppConfig>("remove_trusted_certificate", { id, host }),
   reorderWorkspaces: (orderedIds: string[]) => invoke<AppConfig>("reorder_workspaces", { orderedIds }),
   moveServiceToWorkspace: (id: string, workspaceId: string) =>
     invoke<AppConfig>("move_service_to_workspace", { id, workspaceId }),

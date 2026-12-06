@@ -41,7 +41,7 @@ onBeforeUnmount(() => {
           <AppIcon name="close" />
         </button>
       </header>
-      <div class="px-6 pb-6 pt-4">
+      <div class="max-h-[calc(100vh-7rem)] overflow-y-auto px-6 pb-6 pt-4">
         <slot />
       </div>
     </section>
