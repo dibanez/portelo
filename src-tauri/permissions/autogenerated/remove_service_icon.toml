@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-service-icon"
+description = "Enables the remove_service_icon command without any pre-configured scope."
+commands.allow = ["remove_service_icon"]
+
+[[permission]]
+identifier = "deny-remove-service-icon"
+description = "Denies the remove_service_icon command without any pre-configured scope."
+commands.deny = ["remove_service_icon"]

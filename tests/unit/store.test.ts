@@ -447,3 +447,53 @@ describe("history", () => {
     expect(store.state.navigation.a).toBeUndefined();
   });
 });
+
+describe("custom icons", () => {
+  it("stores, removes and forgets the icon chosen for a service", async () => {
+    const file = new File([new Uint8Array([0x89, 0x50])], "icon.png", { type: "image/png" });
+    await store.setServiceIcon("a", file);
+    expect(store.state.customIcons.a).toMatch(/^data:image\/png;base64,/);
+    await store.removeServiceIcon("a");
+    expect(store.state.customIcons.a).toBeUndefined();
+
+    await store.setServiceIcon("b", file);
+    await store.deleteService("b");
+    expect(store.state.customIcons.b).toBeUndefined();
+    await store.setServiceIcon("c", file);
+    await store.deleteWorkspace("w2", null);
+    expect(store.state.customIcons.c).toBeUndefined();
+  });
+
+  it("loads the chosen icons at startup", async () => {
+    await start((b) => (b.customIcons = { a: "data:image/png;base64,AA" }));
+    expect(store.state.customIcons).toEqual({ a: "data:image/png;base64,AA" });
+  });
+});
+
+describe("settings", () => {
+  it("stores the theme and the idle time, and applies the theme", async () => {
+    await store.updateSettings("dark", 30);
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30 }]);
+    expect(store.state.config?.theme).toBe("dark");
+    await flush();
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    await store.updateSettings("light", null);
+    await flush();
+    expect(store.state.config?.unloadAfterMinutes).toBeUndefined();
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
+  it("rejects, so the form can show why", async () => {
+    backend.failures.update_settings = { code: "invalid_idle_time", message: "" };
+    await expect(store.updateSettings("system", 1)).rejects.toMatchObject({ code: "invalid_idle_time" });
+  });
+
+  it("keeps a service loaded and unloads hidden ones on demand", async () => {
+    await store.setKeepLoaded("a", true);
+    expect(store.activeService.value?.keepLoaded).toBe(true);
+    await store.setKeepLoaded("a", false);
+    expect(store.activeService.value?.keepLoaded).toBeUndefined();
+    backend.idleUnloaded = 2;
+    expect(await store.unloadIdleNow()).toBe(2);
+  });
+});

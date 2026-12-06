@@ -32,6 +32,12 @@ const APP_COMMANDS: &[&str] = &[
     "set_do_not_disturb",
     "set_media_permission",
     "answer_permission_request",
+    "set_service_icon",
+    "remove_service_icon",
+    "set_keep_loaded",
+    "update_settings",
+    "unload_idle_now",
+    "get_memory_usage",
 ];
 
 fn main() {

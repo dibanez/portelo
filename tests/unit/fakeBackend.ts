@@ -11,6 +11,11 @@ export interface FakeBackend {
   views: Record<string, ViewStatus>;
   icons: Record<string, string>;
   workspaceLogos: Record<string, string>;
+  customIcons: Record<string, string>;
+  /** Hidden services that `unload_idle_now` reports as unloaded. */
+  idleUnloaded: number;
+  /** What `get_memory_usage` returns; null where it cannot be measured. */
+  memoryUsage: { totalBytes: number; processes: number } | null;
   downloads: Download[];
   permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;
@@ -47,6 +52,9 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     views: {},
     icons: {},
     workspaceLogos: {},
+    customIcons: {},
+    idleUnloaded: 0,
+    memoryUsage: { totalBytes: 512 * 1024 * 1024, processes: 3 },
     downloads: [],
     permissionPrompts: [],
     loadWarning: null,
@@ -72,6 +80,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       views: { ...backend.views },
       icons: { ...backend.icons },
       workspaceLogos: { ...backend.workspaceLogos },
+      customIcons: { ...backend.customIcons },
       downloads: structuredClone(backend.downloads),
       permissionPrompts: structuredClone(backend.permissionPrompts),
       loadWarning: backend.loadWarning,
@@ -176,6 +185,30 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       }
       return snapshot();
     },
+    set_service_icon: ({ id, data }) => {
+      backend.customIcons[id] = `data:image/png;base64,${data}`;
+      return backend.customIcons[id];
+    },
+    remove_service_icon: ({ id }) => {
+      delete backend.customIcons[id];
+    },
+    set_keep_loaded: ({ id, keep }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s) {
+        if (keep) s.keepLoaded = true;
+        else delete s.keepLoaded;
+      }
+      return snapshot();
+    },
+    update_settings: ({ theme, unloadAfterMinutes }) => {
+      if (theme === "system") delete c().theme;
+      else c().theme = theme;
+      if (unloadAfterMinutes == null) delete c().unloadAfterMinutes;
+      else c().unloadAfterMinutes = unloadAfterMinutes;
+      return snapshot();
+    },
+    unload_idle_now: () => backend.idleUnloaded,
+    get_memory_usage: () => backend.memoryUsage,
     set_do_not_disturb: ({ enabled }) => {
       if (enabled) c().doNotDisturb = true;
       else delete c().doNotDisturb;

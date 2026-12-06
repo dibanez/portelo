@@ -16,7 +16,7 @@ const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100))
 </script>
 
 <template>
-  <header class="flex h-14 shrink-0 items-center gap-3 border-b border-mist-200 bg-white px-4">
+  <header class="flex h-14 shrink-0 items-center gap-3 border-b border-mist-200 bg-surface px-4">
     <template v-if="service">
       <div class="-ml-1 flex items-center">
         <button class="toolbar-btn" :disabled="!canGoBack" title="Atrás (Alt+←)" aria-label="Atrás" @click="store.goBack(service.id)">

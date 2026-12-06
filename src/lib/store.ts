@@ -17,6 +17,7 @@ import {
 import { catalogEntry } from "./catalog";
 import { configWarningMessage, errorMessage } from "./messages";
 import type { ShortcutAction } from "./shortcuts";
+import { applyTheme } from "./theme";
 import type {
   AppConfig,
   Bounds,
@@ -26,6 +27,7 @@ import type {
   PermissionPrompt,
   Service,
   ServiceInput,
+  Theme,
   ViewStatus,
   ZoomStep,
 } from "./types";
@@ -45,6 +47,8 @@ const state = reactive({
   icons: {} as Record<string, string>,
   /** Logos (data URLs) chosen by the user, by workspace id. */
   workspaceLogos: {} as Record<string, string>,
+  /** Icons chosen by the user, by service id. */
+  customIcons: {} as Record<string, string>,
   notice: null as Notice | null,
   /** Content area in logical pixels; null until it has been measured. */
   bounds: null as Bounds | null,
@@ -232,6 +236,7 @@ export const store = {
       state.views = initial.views;
       state.icons = initial.icons;
       state.workspaceLogos = initial.workspaceLogos;
+      state.customIcons = initial.customIcons ?? {};
       state.downloads = initial.downloads ?? [];
       state.permissionPrompts = initial.permissionPrompts ?? [];
       if (initial.loadWarning) {
@@ -244,6 +249,7 @@ export const store = {
     watch(totalUnread, (count) => void api.setUnreadCount(count).catch(() => undefined), {
       immediate: true,
     });
+    watch(() => state.config?.theme, applyTheme, { immediate: true });
     // The find bar belongs to one service: switching closes it.
     watch(activeServiceId, () => {
       if (state.find.open) resetFind();
@@ -314,8 +320,12 @@ export const store = {
 
   /** Deletes a workspace, moving its services to `moveTo` or deleting them. */
   async deleteWorkspace(id: string, moveTo: string | null) {
-    state.config = await api.deleteWorkspace(id, moveTo);
+    const config = await api.deleteWorkspace(id, moveTo);
+    state.config = config;
     delete state.workspaceLogos[id];
+    for (const serviceId of Object.keys(state.customIcons)) {
+      if (!config.services.some((s) => s.id === serviceId)) delete state.customIcons[serviceId];
+    }
     await showService(activeServiceId.value);
   },
 
@@ -359,6 +369,7 @@ export const store = {
     state.config = await api.deleteService(id);
     delete state.titles[id];
     delete state.icons[id];
+    delete state.customIcons[id];
     if (wasActive) await showService(null);
   },
 
@@ -437,6 +448,31 @@ export const store = {
   async setDoNotDisturb(enabled: boolean) {
     const config = await attempt(() => api.setDoNotDisturb(enabled));
     if (config) state.config = config;
+  },
+
+  /** Throws, so the service form can show the error. */
+  async setServiceIcon(id: string, file: File) {
+    state.customIcons[id] = await api.setServiceIcon(id, await fileToBase64(file));
+  },
+
+  async removeServiceIcon(id: string) {
+    await api.removeServiceIcon(id);
+    delete state.customIcons[id];
+  },
+
+  async setKeepLoaded(id: string, keep: boolean) {
+    const config = await attempt(() => api.setKeepLoaded(id, keep));
+    if (config) state.config = config;
+  },
+
+  /** Throws, so the settings form can show the error. */
+  async updateSettings(theme: Theme, unloadAfterMinutes: number | null) {
+    state.config = await api.updateSettings(theme, unloadAfterMinutes);
+  },
+
+  /** Unloads every hidden service now; returns how many. */
+  async unloadIdleNow(): Promise<number> {
+    return (await attempt(() => api.unloadIdleNow())) ?? 0;
   },
 
   /** Throws, so the service form can show the error. */

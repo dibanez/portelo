@@ -19,7 +19,7 @@ const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) === "1");
 const menuFor = ref<string | null>(null);
 /** Fixed position of the menu when folded, so the scrolling list does not clip it. */
 const menuPosition = ref<{ left: number; top: number } | null>(null);
-const MENU_HEIGHT = 320;
+const MENU_HEIGHT = 360;
 const dragging = ref<string | null>(null);
 const dropTarget = ref<string | null>(null);
 
@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
         <div
           v-if="menuFor === service.id"
           data-service-menu
-          class="z-20 w-52 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl ring-1 ring-navy-900/10"
+          class="z-20 w-60 overflow-hidden rounded-xl bg-surface surface py-1 text-sm text-ink shadow-xl ring-1 ring-navy-900/10"
           :class="collapsed ? 'fixed' : 'absolute right-1 top-11'"
           :style="collapsed && menuPosition ? { left: `${menuPosition.left}px`, top: `${menuPosition.top}px` } : undefined"
           role="menu"
@@ -244,6 +244,17 @@ onBeforeUnmount(() => {
           <button class="menu-item" role="menuitem" @click="menuAction(() => store.setMuted(service.id, !service.muted))">
             <AppIcon :name="service.muted ? 'bell' : 'bellOff'" :size="16" />
             {{ service.muted ? "Activar notificaciones" : "Silenciar notificaciones" }}
+          </button>
+          <button
+            class="menu-item"
+            role="menuitemcheckbox"
+            :aria-checked="service.keepLoaded ? 'true' : 'false'"
+            title="No se descarga aunque pase tiempo sin usarlo, así sigue avisando"
+            @click="menuAction(() => store.setKeepLoaded(service.id, !service.keepLoaded))"
+          >
+            <AppIcon name="pin" :size="16" />
+            <span class="flex-1 text-left">Mantener siempre cargado</span>
+            <AppIcon v-if="service.keepLoaded" name="check" :size="14" class="text-sea-deep" />
           </button>
           <button
             v-if="statusOf(service.id)"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { ACCEPTED_IMAGES as ACCEPTED, MAX_IMAGE_BYTES as MAX_LOGO_BYTES, readAsDataUrl } from "../lib/imageFile";
 import { errorMessage } from "../lib/messages";
 import { store } from "../lib/store";
 import type { Workspace } from "../lib/types";
@@ -9,9 +10,6 @@ import WorkspaceTile from "./WorkspaceTile.vue";
 
 const props = defineProps<{ workspace?: Workspace | null }>();
 const emit = defineEmits<{ close: []; remove: [workspace: Workspace] }>();
-
-const MAX_LOGO_BYTES = 512 * 1024;
-const ACCEPTED = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/x-icon,image/vnd.microsoft.icon";
 
 const name = ref(props.workspace?.name ?? "");
 const error = ref<string | null>(null);
@@ -33,16 +31,6 @@ const currentLogo = computed(() => {
   return id ? store.state.workspaceLogos[id] : undefined;
 });
 const previewLogo = computed(() => pendingPreview.value ?? (removeLogo.value ? null : (currentLogo.value ?? null)));
-
-// Previews use data URLs: the CSP does not allow blob: images.
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
 
 async function pick(file: File | undefined) {
   if (!file) return;
@@ -104,7 +92,7 @@ async function submit() {
           v-model="name"
           maxlength="60"
           placeholder="Personal, Trabajo, Proyectos…"
-          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
       </label>
 
@@ -117,7 +105,7 @@ async function submit() {
           @dragleave="dragOver = false"
           @drop.prevent="onDrop"
         >
-          <WorkspaceTile :name="name || '?'" :logo="previewLogo" class="bg-navy-700 text-white" />
+          <WorkspaceTile :name="name || '?'" :logo="previewLogo" class="no-theme bg-navy-700 text-white" />
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap gap-2">
               <button

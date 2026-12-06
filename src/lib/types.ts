@@ -17,6 +17,8 @@ export interface Service {
   mediaPermission?: MediaPermission;
   /** Origin the stored answer applies to; absent means the service URL's own. */
   mediaOrigin?: string;
+  /** Never unloaded automatically, so it keeps notifying. */
+  keepLoaded?: boolean;
 }
 
 export type MediaPermission = "ask" | "allow" | "deny";
@@ -29,6 +31,18 @@ export interface AppConfig {
   selectedServiceByWorkspace: Record<string, string>;
   /** Silences the notifications of every service. */
   doNotDisturb?: boolean;
+  /** Colour scheme; absent means "system". */
+  theme?: Theme;
+  /** Hidden services are unloaded after this many minutes; absent means never. */
+  unloadAfterMinutes?: number;
+}
+
+export type Theme = "system" | "light" | "dark";
+
+export interface MemoryUsage {
+  /** Proportional memory of Portelo and its web engine processes. */
+  totalBytes: number;
+  processes: number;
 }
 
 export type ViewStatus =
@@ -41,6 +55,8 @@ export interface AppState {
   views: Record<string, ViewStatus>;
   icons: Record<string, string>;
   workspaceLogos: Record<string, string>;
+  /** Icons chosen by the user, by service id. */
+  customIcons: Record<string, string>;
   downloads: Download[];
   permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;

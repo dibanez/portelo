@@ -52,6 +52,9 @@ pub struct Service {
     /// elsewhere) are always asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_origin: Option<String>,
+    /// Never unload this view automatically (it keeps notifying).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_loaded: bool,
 }
 
 impl Service {
@@ -113,7 +116,33 @@ pub struct AppConfig {
     /// Silences the desktop notifications of every service.
     #[serde(default, skip_serializing_if = "is_false")]
     pub do_not_disturb: bool,
+    /// Colour scheme of the interface (and the window and service pages).
+    #[serde(default, skip_serializing_if = "Theme::is_system")]
+    pub theme: Theme,
+    /// Unload views that have not been shown for this many minutes; `None`
+    /// keeps them loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unload_after_minutes: Option<u32>,
 }
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    /// Follow the desktop.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    fn is_system(&self) -> bool {
+        *self == Theme::System
+    }
+}
+
+/// Accepted range for `unload_after_minutes`.
+pub const UNLOAD_MINUTES: std::ops::RangeInclusive<u32> = 5..=24 * 60;
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -129,6 +158,8 @@ impl Default for AppConfig {
             selected_service_by_workspace: HashMap::new(),
             pending_profile_deletions: Vec::new(),
             do_not_disturb: false,
+            theme: Theme::System,
+            unload_after_minutes: None,
         }
     }
 }
@@ -449,6 +480,7 @@ mod tests {
             muted: false,
             media_permission: MediaPermission::Ask,
             media_origin: None,
+            keep_loaded: false,
         }
     }
 

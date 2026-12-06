@@ -31,7 +31,7 @@ onBeforeUnmount(() => {
       role="dialog"
       aria-modal="true"
       :aria-label="title"
-      class="w-full rounded-2xl bg-white shadow-2xl ring-1 ring-navy-900/10"
+      class="w-full surface rounded-2xl bg-surface shadow-2xl ring-1 ring-navy-900/10"
       :class="{ md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-2xl' }[size ?? 'md']"
     >
       <header class="flex items-center justify-between px-6 pt-5">

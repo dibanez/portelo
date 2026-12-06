@@ -20,6 +20,8 @@ use url::Url;
 
 const ICONS_DIR: &str = "icons";
 const LOGOS_DIR: &str = "workspace-logos";
+/// Icons chosen by the user for services; they win over downloaded ones.
+const CUSTOM_ICONS_DIR: &str = "custom-icons";
 const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ICON_BYTES: usize = 512 * 1024;
 /// Largest workspace logo accepted, in bytes.
@@ -487,11 +489,33 @@ pub fn load_all<'a>(
 /// any previous one. The format is detected from the bytes, never from the
 /// file name. Returns the logo as a data URL.
 pub fn save_logo(data_dir: &Path, workspace_id: &str, bytes: &[u8]) -> Result<String, LogoError> {
+    save_user_image(&logos_dir(data_dir), workspace_id, bytes)
+}
+
+/// Validates and stores an icon chosen by the user for a service (same
+/// rules as workspace logos). Returns it as a data URL.
+pub fn save_custom(data_dir: &Path, service_id: &str, bytes: &[u8]) -> Result<String, LogoError> {
+    save_user_image(&data_dir.join(CUSTOM_ICONS_DIR), service_id, bytes)
+}
+
+pub fn remove_custom(data_dir: &Path, service_id: &str) {
+    remove_in(&data_dir.join(CUSTOM_ICONS_DIR), service_id);
+}
+
+/// Data URLs of the icons chosen for the given services.
+pub fn load_custom<'a>(
+    data_dir: &Path,
+    service_ids: impl Iterator<Item = &'a str>,
+) -> HashMap<String, String> {
+    load_all_in(&data_dir.join(CUSTOM_ICONS_DIR), service_ids)
+}
+
+fn save_user_image(dir: &Path, id: &str, bytes: &[u8]) -> Result<String, LogoError> {
     if bytes.len() > MAX_LOGO_BYTES {
         return Err(LogoError::TooLarge);
     }
     let format = IconFormat::sniff(bytes).ok_or(LogoError::Unsupported)?;
-    save_in(&logos_dir(data_dir), workspace_id, bytes, format).map_err(LogoError::Io)
+    save_in(dir, id, bytes, format).map_err(LogoError::Io)
 }
 
 pub fn remove_logo(data_dir: &Path, workspace_id: &str) {

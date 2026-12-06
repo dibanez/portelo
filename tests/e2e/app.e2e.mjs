@@ -361,3 +361,26 @@ test("asks again when a service moves on to another site", async () => {
   const salto = config().services.find((s) => s.name === "Salto");
   assert.equal(salto?.mediaOrigin, other);
 });
+
+test("keeps chosen services loaded, unloads the other hidden ones and turns dark", async () => {
+  await (await session.waitFor('[aria-label="Opciones de Historial"]')).click();
+  await (await session.waitFor("//button[@role='menuitemcheckbox'][contains(., 'Mantener siempre cargado')]", { using: "xpath" })).click();
+  await waitUntil(() => config().services.find((s) => s.name === "Historial")?.keepLoaded === true, "keepLoaded stored");
+  const loaded = (name) =>
+    session.findAll(`//li[.//span[@class='truncate' and normalize-space(.)='${name}']]//*[@title='Cargado en memoria']`, "xpath");
+
+  await (await session.waitFor('[aria-label="Ajustes"]')).click();
+  await session.waitForText("Portelo usa unos");
+  await (await session.button("Descargar ahora")).click();
+  await session.waitForText("Se descarg");
+  // The active service and the one kept loaded survive.
+  assert.equal((await loaded("Historial")).length, 1);
+  assert.equal((await loaded("Salto")).length, 1);
+  assert.equal((await loaded("Cuenta A")).length, 0);
+
+  await (await session.waitFor("//label[contains(., 'Oscuro')]", { using: "xpath" })).click();
+  await (await session.waitFor("//select[@data-field='unload']/option[contains(., '30 minutos')]", { using: "xpath" })).click();
+  await (await session.button("Guardar")).click();
+  await waitUntil(() => config().theme === "dark" && config().unloadAfterMinutes === 30, "settings stored");
+  assert.equal(await session.execute("return document.documentElement.classList.contains('dark')"), true);
+});

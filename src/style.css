@@ -27,6 +27,43 @@
   --color-sea-deeper: #0a6650;
   --color-sea-foam: #d3efe5;
   --color-clay: #b4412a;
+  /* Panels, inputs and menus of the light areas. */
+  --color-surface: #ffffff;
+}
+
+/*
+ * Dark theme. The rail and the sidebar are dark already; the light areas
+ * (marked .surface: content, dialogs, menus) remap their tokens, so the same
+ * utility classes work in both themes. Elements whose colours must not
+ * change (the initials avatars, the logo preview) are marked .no-theme.
+ */
+.dark {
+  color-scheme: dark;
+}
+
+.dark .surface {
+  --color-surface: #1b2638;
+  --color-mist-50: #18222f;
+  --color-mist-100: #121b28;
+  --color-mist-200: #2f3d52;
+  --color-mist-400: #93a1b3;
+  --color-navy-950: #f2f5f9;
+  --color-navy-900: #e6ebf1;
+  --color-navy-800: #d5dde7;
+  --color-navy-700: #b9c5d3;
+  --color-navy-600: #a3b3c5;
+  --color-navy-300: #5b6d85;
+  --color-navy-200: #46566c;
+  --color-ink: #e6ebf1;
+  --color-slate: #b9c5d3;
+  --color-sea-foam: #123a31;
+  --color-clay: #f08c75;
+  color: var(--color-ink);
+}
+
+.dark .surface .no-theme {
+  --color-navy-950: #0b1424;
+  --color-navy-700: #2e4060;
 }
 
 html,
@@ -59,4 +96,22 @@ h3 {
 :focus-visible {
   outline: 2px solid var(--color-sea);
   outline-offset: 2px;
+}
+
+.dark body {
+  background: #121b28;
+}
+
+/* Native selects ignore the palette in WebKitGTK: draw them like the inputs. */
+.surface select {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a6878' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem;
+}
+
+.dark .surface select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393a1b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }

@@ -7,7 +7,7 @@ import AppIcon from "./AppIcon.vue";
 import BrandMark from "./BrandMark.vue";
 import WorkspaceTile from "./WorkspaceTile.vue";
 
-const emit = defineEmits<{ create: []; edit: [workspace: Workspace]; remove: [workspace: Workspace] }>();
+const emit = defineEmits<{ create: []; edit: [workspace: Workspace]; remove: [workspace: Workspace]; settings: [] }>();
 
 const menu = ref<{ workspace: Workspace; left: number; top: number } | null>(null);
 const MENU_HEIGHT = 110;
@@ -102,11 +102,19 @@ onBeforeUnmount(() => {
     >
       <AppIcon :name="store.state.config?.doNotDisturb ? 'bellOff' : 'bell'" />
     </button>
+    <button
+      class="flex size-11 items-center justify-center rounded-xl text-navy-300 transition hover:bg-navy-700 hover:text-white"
+      title="Ajustes"
+      aria-label="Ajustes"
+      @click="emit('settings')"
+    >
+      <AppIcon name="settings" />
+    </button>
 
     <div
       v-if="menu"
       data-workspace-menu
-      class="fixed z-30 w-52 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl ring-1 ring-navy-900/10"
+      class="fixed z-30 w-52 overflow-hidden rounded-xl bg-surface surface py-1 text-sm text-ink shadow-xl ring-1 ring-navy-900/10"
       :style="{ left: `${menu.left}px`, top: `${menu.top}px` }"
       role="menu"
     >

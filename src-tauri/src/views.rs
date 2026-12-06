@@ -10,6 +10,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Mutex,
     },
+    time::Instant,
 };
 
 use serde::{Deserialize, Serialize};
@@ -90,6 +91,24 @@ struct ViewState {
     bounds: Option<Bounds>,
     /// A Portelo dialog is open over the content area, so webviews must hide.
     overlay_open: bool,
+    /// When each loaded service stopped being the visible one.
+    inactive_since: HashMap<String, Instant>,
+}
+
+impl ViewState {
+    /// Changes the visible service, recording when the previous one went idle.
+    fn set_active(&mut self, service_id: Option<&str>) {
+        if self.active.as_deref() == service_id {
+            return;
+        }
+        if let Some(previous) = self.active.take() {
+            self.inactive_since.insert(previous, Instant::now());
+        }
+        if let Some(id) = service_id {
+            self.inactive_since.remove(id);
+        }
+        self.active = service_id.map(str::to_string);
+    }
 }
 
 #[derive(Default)]
@@ -115,6 +134,18 @@ impl ViewManager {
         self.lock().views.clone()
     }
 
+    /// Loaded services that are not on screen, with the time they went idle.
+    pub fn inactive_since(&self) -> HashMap<String, Instant> {
+        let state = self.lock();
+        let now = Instant::now();
+        state
+            .views
+            .keys()
+            .filter(|id| state.active.as_deref() != Some(id.as_str()))
+            .map(|id| (id.clone(), *state.inactive_since.get(id).unwrap_or(&now)))
+            .collect()
+    }
+
     /// Makes `service_id` the visible service, creating its webview on first use.
     pub fn show<R: Runtime>(
         &self,
@@ -126,7 +157,7 @@ impl ViewManager {
         let service = store.snapshot().service(service_id)?.clone();
         let needs_webview = {
             let mut state = self.lock();
-            state.active = Some(service_id.to_string());
+            state.set_active(Some(service_id));
             state.bounds = Some(bounds);
             let exists = app.get_webview(&service_label(service_id)).is_some();
             if !exists {
@@ -161,7 +192,7 @@ impl ViewManager {
 
     /// Hides every service webview, e.g. when the selected workspace is empty.
     pub fn clear_active<R: Runtime>(&self, app: &AppHandle<R>) {
-        self.lock().active = None;
+        self.lock().set_active(None);
         self.sync_layout(app);
     }
 
@@ -194,7 +225,7 @@ impl ViewManager {
         self.set_status(app, service_id, ViewStatus::Loading);
         {
             let mut state = self.lock();
-            state.active = Some(service_id.to_string());
+            state.set_active(Some(service_id));
             state.bounds = Some(bounds);
         }
         webview.navigate(url)?;
@@ -265,7 +296,11 @@ impl ViewManager {
 
     /// Destroys the webview to free resources. The profile stays on disk.
     pub fn unload<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
-        self.lock().views.remove(service_id);
+        {
+            let mut state = self.lock();
+            state.views.remove(service_id);
+            state.inactive_since.remove(service_id);
+        }
         crate::media::cancel_service(app, service_id);
         close_popups(app, service_id);
         if let Some(webview) = app.get_webview(&service_label(service_id)) {
@@ -940,6 +975,25 @@ fn attach_platform_handlers<R: Runtime>(_webview: &Webview<R>) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn records_when_services_go_idle() {
+        let mut state = ViewState::default();
+        state.set_active(Some("a"));
+        assert!(state.inactive_since.is_empty());
+        state.set_active(Some("b"));
+        assert!(state.inactive_since.contains_key("a"));
+        let since = state.inactive_since["a"];
+        // Showing the same service again does not reset anything.
+        state.set_active(Some("b"));
+        assert_eq!(state.inactive_since["a"], since);
+        state.set_active(Some("a"));
+        assert!(!state.inactive_since.contains_key("a"));
+        assert!(state.inactive_since.contains_key("b"));
+        state.set_active(None);
+        assert!(state.inactive_since.contains_key("a"));
+        assert_eq!(state.active, None);
+    }
 
     #[test]
     fn labels_round_trip_service_ids() {

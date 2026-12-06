@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { api, isCommandError } from "../lib/api";
 import { CATEGORIES, catalogEntry, searchCatalog, siteUrl, type CatalogEntry } from "../lib/catalog";
+import { ACCEPTED_IMAGES, MAX_IMAGE_BYTES, readAsDataUrl } from "../lib/imageFile";
 import { errorMessage } from "../lib/messages";
 import { store } from "../lib/store";
 import type { MediaPermission, Service } from "../lib/types";
@@ -35,6 +36,41 @@ const form = ref<HTMLFormElement | null>(null);
 
 // Typing again clears a stale address error.
 watch([url, site], () => (urlError.value = null));
+
+/** Icon change applied on save (editing only): a new file, removal, or nothing. */
+const iconFile = ref<File | null>(null);
+const iconPreview = ref<string | null>(null);
+const removeIcon = ref(false);
+const iconError = ref<string | null>(null);
+const iconInput = ref<HTMLInputElement | null>(null);
+const currentIcon = computed(() => (props.service ? store.state.customIcons[props.service.id] : undefined));
+/** What the avatar preview shows: the new icon, none (removed), or the stored one. */
+const shownIcon = computed(() => iconPreview.value ?? (removeIcon.value ? null : (currentIcon.value ?? null)));
+
+async function pickIcon(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  iconError.value = null;
+  if (file.size > MAX_IMAGE_BYTES) {
+    iconError.value = errorMessage({ code: "logo_too_large", message: "" });
+    return;
+  }
+  try {
+    iconPreview.value = await readAsDataUrl(file);
+    iconFile.value = file;
+    removeIcon.value = false;
+  } catch {
+    iconError.value = errorMessage({ code: "logo_encoding", message: "" });
+  }
+}
+
+function clearIcon() {
+  iconFile.value = null;
+  iconPreview.value = null;
+  removeIcon.value = true;
+}
 
 /** Microphone and camera answer, only editable for an existing service. */
 const mediaPermission = ref<MediaPermission>(props.service?.mediaPermission ?? "ask");
@@ -124,6 +160,8 @@ async function submit() {
       if (mediaPermission.value !== (props.service.mediaPermission ?? "ask")) {
         await store.setMediaPermission(props.service.id, mediaPermission.value);
       }
+      if (iconFile.value) await store.setServiceIcon(props.service.id, iconFile.value);
+      else if (removeIcon.value && currentIcon.value) await store.removeServiceIcon(props.service.id);
     } else await store.addService(input);
     emit("close");
   } catch (e) {
@@ -150,7 +188,7 @@ async function submit() {
         type="search"
         placeholder="Buscar: Slack, correo, Grafana…"
         aria-label="Buscar servicio"
-        class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+        class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         @keydown.enter.prevent="pickFirst"
       />
       <div class="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
@@ -160,7 +198,7 @@ async function submit() {
             <button
               v-for="item in group.entries"
               :key="item.id"
-              class="flex items-center gap-2.5 rounded-xl border border-mist-200 bg-white px-2.5 py-2 text-left text-sm text-navy-900 hover:border-sea hover:bg-sea-foam/60"
+              class="flex items-center gap-2.5 rounded-xl border border-mist-200 bg-surface px-2.5 py-2 text-left text-sm text-navy-900 hover:border-sea hover:bg-sea-foam/60"
               @click="choose(item)"
             >
               <ServiceAvatar :id="item.id" :name="item.name" :catalog-id="item.id" size="sm" />
@@ -202,7 +240,7 @@ async function submit() {
           data-field="name"
           maxlength="60"
           placeholder="Slack del trabajo, Telegram personal…"
-          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
         <span v-if="nameError" class="mt-1 block text-sm text-clay" role="alert">{{ nameError }}</span>
         <span v-else-if="!editing" class="mt-1 block text-xs text-mist-400">
@@ -229,7 +267,7 @@ async function submit() {
           data-field="site"
           spellcheck="false"
           :placeholder="entry?.site?.placeholder"
-          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         />
         <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
         <span v-else class="mt-1 block truncate text-xs text-navy-600">
@@ -246,7 +284,7 @@ async function submit() {
           inputmode="url"
           spellcheck="false"
           :placeholder="urlPlaceholder"
-          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 font-mono text-[13px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
           @blur="checkUrl"
         />
         <span v-if="urlError" class="mt-1 block text-sm text-clay" role="alert">{{ urlError }}</span>
@@ -261,18 +299,43 @@ async function submit() {
         <span class="mb-1.5 block text-sm font-medium text-navy-800">Espacio de trabajo</span>
         <select
           v-model="workspaceId"
-          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         >
           <option v-for="ws in store.workspaces.value" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
         </select>
       </label>
+
+      <div v-if="editing && service">
+        <span class="mb-1.5 block text-sm font-medium text-navy-800">Icono <span class="font-normal text-mist-400">(opcional)</span></span>
+        <div class="flex items-center gap-3">
+          <ServiceAvatar :id="service.id" :name="name || service.name" :catalog-id="service.catalogId" :custom="shownIcon" size="lg" />
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-field="icon"
+                class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100"
+                @click="iconInput?.click()"
+              >
+                <AppIcon name="image" :size="16" /> {{ shownIcon ? "Cambiar imagen…" : "Elegir imagen…" }}
+              </button>
+              <button v-if="shownIcon" type="button" class="rounded-lg px-3 py-1.5 text-sm text-clay hover:bg-clay/5" @click="clearIcon">
+                Usar el de la web
+              </button>
+            </div>
+            <p class="mt-1.5 text-xs text-mist-400">Sustituye al icono de la web. PNG, SVG, JPEG, WebP, GIF o ICO de hasta 512 KB.</p>
+            <p v-if="iconError" class="mt-1 text-sm text-clay" role="alert">{{ iconError }}</p>
+          </div>
+          <input ref="iconInput" type="file" :accept="ACCEPTED_IMAGES" class="hidden" data-field="icon-file" @change="pickIcon" />
+        </div>
+      </div>
 
       <label v-if="editing" class="block">
         <span class="mb-1.5 block text-sm font-medium text-navy-800">Micrófono y cámara</span>
         <select
           v-model="mediaPermission"
           data-field="media"
-          class="w-full rounded-xl border border-mist-200 bg-white px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
         >
           <option value="ask">Preguntar cada vez</option>
           <option value="allow">Permitir siempre</option>

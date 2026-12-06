@@ -26,7 +26,7 @@ function stateText(download: Download) {
 </script>
 
 <template>
-  <section v-if="rows.length" class="border-b border-mist-200 bg-white" aria-label="Descargas">
+  <section v-if="rows.length" class="border-b border-mist-200 bg-surface" aria-label="Descargas">
     <ul>
       <li
         v-for="download in rows"

@@ -67,6 +67,13 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 3. Join a Google Meet or Teams call: the bar above the page asks for the microphone and camera, naming the service and the site. Deny it without *Recordar*: the call has no devices and the next attempt asks again. Allow it with *Recordar*: the call works, and *Editar servicio* shows "Permitir siempre".
 4. Browse inside a service: *Atrás* and *Adelante* in the toolbar, `Alt+←`/`Alt+→` and the mouse's side buttons move through its history, and the buttons are disabled when there is nowhere to go.
 
+## 8. Idle views, custom icons, dark mode
+
+1. Open several services, then *Ajustes* (gear at the bottom of the rail): it shows the memory Portelo uses and how many views are loaded. *Descargar ahora* unloads every hidden view except those marked *Mantener siempre cargado* in their menu; the memory figure drops and the unloaded services lose their green dot. Opening one again reloads it already signed in.
+2. Set *Descargar las vistas ocultas* to 15 minutes and leave a service hidden for that long: within a minute after that it is unloaded. A service with *Mantener siempre cargado* keeps its dot and still notifies.
+3. In *Editar servicio*, choose an image as its icon: the sidebar and the toolbar show it. *Usar el de la web* goes back to the site's icon.
+4. Choose *Oscuro* in *Ajustes*: the content area, dialogs and menus turn dark, the window's title bar too, and sites with their own dark mode (GitHub, Slack…) switch after a reload. *Como el sistema* follows the desktop setting live.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

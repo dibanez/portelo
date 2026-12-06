@@ -61,6 +61,19 @@ describe("ServiceAvatar", () => {
     expect(initials.text()).toBe("OM");
   });
 
+  it("puts the icon chosen by the user before any other", async () => {
+    const ServiceAvatar = await component("ServiceAvatar");
+    store.state.customIcons.x = "data:image/png;base64,CU";
+    const chosen = mount(ServiceAvatar, { props: { id: "x", name: "Telegram", catalogId: "telegram" } });
+    expect(chosen.find("img").attributes("src")).toBe("data:image/png;base64,CU");
+    expect(chosen.find("svg").exists()).toBe(false);
+    // A preview can replace it, or hide it to show what is underneath.
+    const preview = mount(ServiceAvatar, { props: { id: "x", name: "T", catalogId: "telegram", custom: "data:image/png;base64,PV" } });
+    expect(preview.find("img").attributes("src")).toBe("data:image/png;base64,PV");
+    const hidden = mount(ServiceAvatar, { props: { id: "x", name: "Telegram", catalogId: "telegram", custom: null } });
+    expect(hidden.find("svg").exists()).toBe(true);
+  });
+
   it("reuses the icon of another account of the same brand", async () => {
     await start((b) => {
       b.config.services.push(service("slack1", "w1", { catalogId: "slack" }));
@@ -300,6 +313,41 @@ describe("ServiceDialog", () => {
     expect(dialog.emitted("close")).toHaveLength(1);
   });
 
+  it("chooses and removes the icon of a service", async () => {
+    const dialog = await open(store.servicesOf("w1")[0]);
+    const input = dialog.find('[data-field="icon-file"]');
+    Object.defineProperty(input.element, "files", {
+      value: [new File([PNG], "icon.png", { type: "image/png" })],
+      configurable: true,
+    });
+    await input.trigger("change");
+    await flush();
+    await vi.waitFor(() => expect(dialog.find("img").exists()).toBe(true));
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_service_icon")).toHaveLength(1);
+    expect(store.state.customIcons.a).toMatch(/^data:image\/png;base64,/);
+
+    const again = await open(store.servicesOf("w1")[0]);
+    await again.findAll("button").find((b) => b.text() === "Usar el de la web")?.trigger("click");
+    await again.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("remove_service_icon")).toEqual([{ id: "a" }]);
+    expect(store.state.customIcons.a).toBeUndefined();
+  });
+
+  it("rejects icons that are too large", async () => {
+    const dialog = await open(store.servicesOf("w1")[0]);
+    const input = dialog.find('[data-field="icon-file"]');
+    Object.defineProperty(input.element, "files", {
+      value: [new File([new Uint8Array(512 * 1024 + 1)], "big.png", { type: "image/png" })],
+      configurable: true,
+    });
+    await input.trigger("change");
+    await flush();
+    expect(dialog.find('[role="alert"]').text()).toContain("512 KB");
+  });
+
   it("tells which site a remembered answer applies to", async () => {
     await start((b) => Object.assign(b.config.services[0]!, { mediaPermission: "allow", mediaOrigin: "https://calls.example.org" }));
     const dialog = await open(store.servicesOf("w1")[0]);
@@ -418,6 +466,18 @@ describe("ServiceSidebar", () => {
     expect(sidebar.emitted("remove")?.[0]?.[0]).toMatchObject({ id: "a" });
   });
 
+  it("keeps a service always loaded", async () => {
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    const keep = () => sidebar.find('[role="menuitemcheckbox"]');
+    expect(keep().attributes("aria-checked")).toBe("false");
+    await keep().trigger("click");
+    await flush();
+    expect(backend.callsTo("set_keep_loaded")).toEqual([{ id: "a", keep: true }]);
+    await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
+    expect(keep().attributes("aria-checked")).toBe("true");
+  });
+
   it("hides the webview while the folded menu sticks out over it", async () => {
     localStorage.setItem("portelo.sidebarCollapsed", "1");
     const sidebar = await open();
@@ -510,6 +570,54 @@ describe("WorkspaceRail", () => {
     const rail = await open();
     await rail.find('[aria-label="Work"]').trigger("contextmenu");
     expect(rail.findAll('[role="menuitem"]')[1]?.attributes("disabled")).toBeDefined();
+  });
+});
+
+describe("SettingsDialog", () => {
+  async function open() {
+    const SettingsDialog = await component("SettingsDialog");
+    const dialog = track(mount(SettingsDialog, { attachTo: document.body }));
+    await flush();
+    return dialog;
+  }
+
+  it("shows the memory in use and unloads hidden views", async () => {
+    store.state.views.a = { state: "loaded" };
+    store.state.views.b = { state: "loaded" };
+    backend.idleUnloaded = 1;
+    const dialog = await open();
+    expect(dialog.find("[data-memory]").text()).toContain("512 MB");
+    expect(dialog.find("[data-memory]").text()).toContain("2 vistas cargadas");
+    await dialog.findAll("button").find((b) => b.text() === "Descargar ahora")?.trigger("click");
+    await flush();
+    expect(dialog.find('[role="status"]').text()).toBe("Se descargó 1 vista.");
+  });
+
+  it("says when memory cannot be measured", async () => {
+    backend.memoryUsage = null;
+    const dialog = await open();
+    expect(dialog.text()).toContain("Uso de memoria no disponible");
+  });
+
+  it("saves the theme and the idle time", async () => {
+    const dialog = await open();
+    await dialog.find('input[value="dark"]').setValue(true);
+    await dialog.find('[data-field="unload"]').setValue("30");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30 }]);
+    expect(dialog.emitted("close")).toHaveLength(1);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    await store.updateSettings("system", null);
+  });
+
+  it("shows why the settings could not be saved", async () => {
+    backend.failures.update_settings = { code: "invalid_idle_time", message: "" };
+    const dialog = await open();
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[role="alert"]').text()).toBe("Elige entre 5 minutos y 24 horas.");
+    expect(dialog.emitted("close")).toBeUndefined();
   });
 });
 
@@ -890,6 +998,11 @@ describe("App", () => {
     app.findComponent(ServiceSidebar).vm.$emit("remove", svc);
     await flushPromises();
     expect(title()).toBe("Eliminar servicio");
+    await close();
+
+    await app.find('[aria-label="Ajustes"]').trigger("click");
+    await flushPromises();
+    expect(title()).toBe("Ajustes");
     await close();
     expect(app.findComponent(ModalDialog).exists()).toBe(false);
     vi.unstubAllGlobals();

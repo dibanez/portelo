@@ -65,6 +65,12 @@ fn harness() -> Harness {
             commands::set_do_not_disturb,
             commands::set_media_permission,
             commands::answer_permission_request,
+            commands::set_service_icon,
+            commands::remove_service_icon,
+            commands::set_keep_loaded,
+            commands::update_settings,
+            commands::unload_idle_now,
+            commands::get_memory_usage,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build mock app");
@@ -591,4 +597,83 @@ fn history_needs_a_loaded_service() {
         h.error_code("go_back", json!({ "id": "nope" })),
         "webview_error"
     );
+}
+
+#[test]
+fn stores_custom_service_icons() {
+    let h = harness();
+    let id = add(&h, "Chat");
+    let url = h.ok(
+        "set_service_icon",
+        json!({ "id": id, "data": "iVBORw0KGgo=" }),
+    );
+    assert_eq!(url, "data:image/png;base64,iVBORw0KGgo=");
+    assert_eq!(h.ok("get_state", json!({}))["customIcons"][&id], url);
+    assert_eq!(
+        h.error_code("set_service_icon", json!({ "id": id, "data": "aGVsbG8=" })),
+        "logo_unsupported"
+    );
+    assert_eq!(
+        h.error_code(
+            "set_service_icon",
+            json!({ "id": "missing", "data": "iVBORw0KGgo=" })
+        ),
+        "service_not_found"
+    );
+    h.ok("remove_service_icon", json!({ "id": id }));
+    assert_eq!(h.ok("get_state", json!({}))["customIcons"], json!({}));
+
+    // Deleting the service deletes its icon.
+    h.ok(
+        "set_service_icon",
+        json!({ "id": id, "data": "iVBORw0KGgo=" }),
+    );
+    h.ok("delete_service", json!({ "id": id }));
+    assert!(!h
+        .dir
+        .join("custom-icons")
+        .join(format!("{id}.png"))
+        .exists());
+}
+
+#[test]
+fn stores_settings_and_keep_loaded() {
+    let h = harness();
+    let config = h.ok(
+        "update_settings",
+        json!({ "theme": "dark", "unloadAfterMinutes": 30 }),
+    );
+    assert_eq!(config["theme"], "dark");
+    assert_eq!(config["unloadAfterMinutes"], 30);
+    assert_eq!(
+        h.error_code(
+            "update_settings",
+            json!({ "theme": "light", "unloadAfterMinutes": 1 })
+        ),
+        "invalid_idle_time"
+    );
+    let config = h.ok(
+        "update_settings",
+        json!({ "theme": "system", "unloadAfterMinutes": null }),
+    );
+    assert!(config.get("theme").is_none());
+    assert!(config.get("unloadAfterMinutes").is_none());
+
+    let id = add(&h, "Mail");
+    let config = h.ok("set_keep_loaded", json!({ "id": id, "keep": true }));
+    assert_eq!(config["services"][0]["keepLoaded"], true);
+    assert_eq!(
+        h.error_code("set_keep_loaded", json!({ "id": "missing", "keep": true })),
+        "service_not_found"
+    );
+    // Nothing is loaded in the mock runtime.
+    assert_eq!(h.ok("unload_idle_now", json!({})), 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reports_memory_usage() {
+    let h = harness();
+    let usage = h.ok("get_memory_usage", json!({}));
+    assert!(usage["totalBytes"].as_u64().unwrap() > 0);
 }

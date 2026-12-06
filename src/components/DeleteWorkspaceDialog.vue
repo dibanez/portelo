@@ -58,7 +58,7 @@ async function confirm() {
               <span class="block text-xs text-navy-600">Conservan su sesión iniciada.</span>
               <select
                 v-model="target"
-                class="mt-2 w-full rounded-lg border border-mist-200 bg-white px-2 py-1.5 text-sm outline-none focus:border-sea"
+                class="mt-2 w-full rounded-lg border border-mist-200 bg-surface px-2 py-1.5 text-sm outline-none focus:border-sea"
                 :disabled="mode !== 'move'"
                 @click="mode = 'move'"
               >

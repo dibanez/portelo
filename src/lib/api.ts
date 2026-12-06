@@ -7,10 +7,12 @@ import type {
   CommandError,
   Download,
   MediaPermission,
+  MemoryUsage,
   NavigationState,
   PermissionPrompt,
   Service,
   ServiceInput,
+  Theme,
   ViewStatus,
   ZoomStep,
 } from "./types";
@@ -65,6 +67,14 @@ export const api = {
     invoke<AppConfig>("set_media_permission", { id, permission }),
   answerPermissionRequest: (id: number, allow: boolean, remember: boolean) =>
     invoke<AppConfig>("answer_permission_request", { id, allow, remember }),
+
+  setServiceIcon: (id: string, data: string) => invoke<string>("set_service_icon", { id, data }),
+  removeServiceIcon: (id: string) => invoke<void>("remove_service_icon", { id }),
+  setKeepLoaded: (id: string, keep: boolean) => invoke<AppConfig>("set_keep_loaded", { id, keep }),
+  updateSettings: (theme: Theme, unloadAfterMinutes: number | null) =>
+    invoke<AppConfig>("update_settings", { theme, unloadAfterMinutes }),
+  unloadIdleNow: () => invoke<number>("unload_idle_now"),
+  getMemoryUsage: () => invoke<MemoryUsage | null>("get_memory_usage"),
 };
 
 export interface StatusEvent {

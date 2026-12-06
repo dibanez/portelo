@@ -3,16 +3,25 @@ import { computed } from "vue";
 import { catalogEntry } from "../lib/catalog";
 import { store } from "../lib/store";
 
-const props = defineProps<{ id: string; name: string; catalogId?: string | null; size?: "sm" | "md" | "lg" }>();
+const props = defineProps<{
+  id: string;
+  name: string;
+  catalogId?: string | null;
+  size?: "sm" | "md" | "lg";
+  /** Image to show instead of the chosen icon (a preview); null hides the chosen icon. */
+  custom?: string | null;
+}>();
 
 const COLORS = ["#f2a541", "#7fb7a4", "#e07a5f", "#8fa6d9", "#c9a0dc", "#d6c36a", "#6fb3c9", "#e3929b"];
 
 const entry = computed(() => catalogEntry(props.catalogId));
+/** Icon chosen by the user: it wins over everything else. */
+const chosen = computed(() => (props.custom === undefined ? store.state.customIcons[props.id] : props.custom) ?? undefined);
 /** Bundled logo of a catalog service. */
-const logo = computed(() => entry.value?.icon);
+const logo = computed(() => (chosen.value ? undefined : entry.value?.icon));
 /** Icon downloaded from the service's own site. */
 const downloaded = computed(() => {
-  if (logo.value) return undefined;
+  if (chosen.value || logo.value) return undefined;
   const own = store.state.icons[props.id];
   if (own || !props.catalogId) return own;
   // Catalog tiles (and new accounts) reuse the icon of a service of the same brand.
@@ -49,7 +58,10 @@ const imageClass = computed(() => ({ sm: "size-5", md: "size-7", lg: "size-11" }
 </script>
 
 <template>
-  <span v-if="logo" class="inline-flex shrink-0 items-center justify-center bg-white" :class="sizeClass">
+  <span v-if="chosen" class="inline-flex shrink-0 items-center justify-center overflow-hidden bg-white" :class="sizeClass">
+    <img :src="chosen" alt="" :class="imageClass" class="rounded-md object-contain" draggable="false" />
+  </span>
+  <span v-else-if="logo" class="inline-flex shrink-0 items-center justify-center bg-white" :class="sizeClass">
     <svg :class="glyphClass" viewBox="0 0 24 24" role="img" :aria-label="logo.title" :fill="`#${logo.hex}`">
       <path :d="logo.path" />
     </svg>
@@ -59,7 +71,7 @@ const imageClass = computed(() => ({ sm: "size-5", md: "size-7", lg: "size-11" }
   </span>
   <span
     v-else
-    class="inline-flex shrink-0 items-center justify-center font-semibold tracking-wide text-navy-950"
+    class="no-theme inline-flex shrink-0 items-center justify-center font-semibold tracking-wide text-navy-950"
     :class="sizeClass"
     :style="{ backgroundColor: color }"
   >

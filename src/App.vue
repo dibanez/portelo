@@ -9,6 +9,7 @@ import PermissionBar from "./components/PermissionBar.vue";
 import ServiceDialog from "./components/ServiceDialog.vue";
 import ServiceSidebar from "./components/ServiceSidebar.vue";
 import ServiceToolbar from "./components/ServiceToolbar.vue";
+import SettingsDialog from "./components/SettingsDialog.vue";
 import WorkspaceDialog from "./components/WorkspaceDialog.vue";
 import WorkspaceRail from "./components/WorkspaceRail.vue";
 import { shortcutFor } from "./lib/shortcuts";
@@ -19,7 +20,8 @@ type Dialog =
   | { kind: "workspace"; workspace: Workspace | null }
   | { kind: "deleteWorkspace"; workspace: Workspace }
   | { kind: "service"; service: Service | null }
-  | { kind: "delete"; service: Service };
+  | { kind: "delete"; service: Service }
+  | { kind: "settings" };
 
 const dialog = ref<Dialog | null>(null);
 
@@ -45,6 +47,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       @create="dialog = { kind: 'workspace', workspace: null }"
       @edit="(workspace) => (dialog = { kind: 'workspace', workspace })"
       @remove="(workspace) => (dialog = { kind: 'deleteWorkspace', workspace })"
+      @settings="dialog = { kind: 'settings' }"
     />
     <ServiceSidebar
       @add="dialog = { kind: 'service', service: null }"
@@ -52,7 +55,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       @remove="(service) => (dialog = { kind: 'delete', service })"
       @rename-workspace="dialog = { kind: 'workspace', workspace: store.selectedWorkspace.value }"
     />
-    <main class="flex min-w-0 flex-1 flex-col">
+    <main class="surface flex min-w-0 flex-1 flex-col bg-mist-100">
       <ServiceToolbar />
       <div
         v-if="store.state.notice"
@@ -79,6 +82,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     />
     <DeleteWorkspaceDialog v-if="dialog?.kind === 'deleteWorkspace'" :workspace="dialog.workspace" @close="dialog = null" />
     <ServiceDialog v-if="dialog?.kind === 'service'" :service="dialog.service" @close="dialog = null" />
+    <SettingsDialog v-if="dialog?.kind === 'settings'" @close="dialog = null" />
     <DeleteServiceDialog v-if="dialog?.kind === 'delete'" :service="dialog.service" @close="dialog = null" />
   </div>
 </template>

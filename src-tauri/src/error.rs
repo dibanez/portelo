@@ -48,6 +48,8 @@ pub enum AppError {
     DownloadMissing(String),
     #[error("this file type is not opened directly; open it from its folder")]
     DownloadUnsafe,
+    #[error("the idle time must be between {0} and {1} minutes")]
+    InvalidIdleTime(u32, u32),
     #[error("permission request not found: {0}")]
     PermissionRequestNotFound(u64),
     #[error("find in page is not available on this platform")]
@@ -82,6 +84,7 @@ impl AppError {
             AppError::DownloadNotFound(_) => "download_not_found",
             AppError::DownloadMissing(_) => "download_missing",
             AppError::DownloadUnsafe => "download_unsafe",
+            AppError::InvalidIdleTime(..) => "invalid_idle_time",
             AppError::PermissionRequestNotFound(_) => "permission_request_not_found",
             AppError::Unsupported => "unsupported",
             AppError::Storage(_) => "storage_error",
@@ -134,6 +137,7 @@ mod tests {
             AppError::DownloadNotFound(1),
             AppError::DownloadMissing(String::new()),
             AppError::DownloadUnsafe,
+            AppError::InvalidIdleTime(5, 1440),
             AppError::PermissionRequestNotFound(1),
             AppError::Unsupported,
             AppError::Storage(String::new()),

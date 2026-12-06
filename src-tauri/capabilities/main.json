@@ -39,6 +39,12 @@
     "allow-set-service-muted",
     "allow-set-do-not-disturb",
     "allow-set-media-permission",
-    "allow-answer-permission-request"
+    "allow-answer-permission-request",
+    "allow-set-service-icon",
+    "allow-remove-service-icon",
+    "allow-set-keep-loaded",
+    "allow-update-settings",
+    "allow-unload-idle-now",
+    "allow-get-memory-usage"
   ]
 }

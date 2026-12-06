@@ -52,7 +52,7 @@ function answer(prompt: PermissionPrompt, allow: boolean) {
         Recordar para este servicio
       </label>
       <div class="flex shrink-0 gap-2">
-        <button class="rounded-lg px-3 py-1.5 font-medium text-navy-700 hover:bg-white/70" @click="answer(prompt, false)">
+        <button class="rounded-lg px-3 py-1.5 font-medium text-navy-700 hover:bg-surface/70" @click="answer(prompt, false)">
           Denegar
         </button>
         <button class="rounded-lg bg-sea-deep px-3 py-1.5 font-semibold text-white hover:bg-sea-deeper" @click="answer(prompt, true)">

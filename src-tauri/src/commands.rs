@@ -12,12 +12,15 @@ use tauri::{AppHandle, Runtime, State, Webview};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
-    config::{new_id, AppConfig, ConfigStore, MediaPermission, Service, Workspace},
+    config::{
+        new_id, AppConfig, ConfigStore, MediaPermission, Service, Theme, Workspace, UNLOAD_MINUTES,
+    },
     downloads::{Download, DownloadManager},
     error::{AppError, AppResult},
     icons,
+    idle::{self, MemoryUsage},
     media::{self, MediaRequests, PermissionPrompt},
-    tray,
+    theme, tray,
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
     zoom::{self, ZoomStep},
@@ -63,6 +66,8 @@ pub struct AppState {
     icons: HashMap<String, String>,
     /// Logos chosen by the user as data URLs, by workspace id.
     workspace_logos: HashMap<String, String>,
+    /// Icons chosen by the user as data URLs, by service id.
+    custom_icons: HashMap<String, String>,
     /// Downloads of this session, oldest first.
     downloads: Vec<Download>,
     /// Microphone and camera requests waiting for an answer.
@@ -89,11 +94,16 @@ pub fn get_state<R: Runtime>(
         store.data_dir(),
         config.workspaces.iter().map(|w| w.id.as_str()),
     );
+    let custom_icons = icons::load_custom(
+        store.data_dir(),
+        config.services.iter().map(|s| s.id.as_str()),
+    );
     Ok(AppState {
         config,
         views: views.statuses(),
         icons,
         workspace_logos,
+        custom_icons,
         downloads: downloads.list(),
         permission_prompts: media_requests.list(),
         load_warning: store.take_load_warning(),
@@ -170,6 +180,7 @@ pub async fn delete_workspace<R: Runtime>(
         views.unload(&app, service_id)?;
         store.delete_profile(service_id)?;
         icons::remove(store.data_dir(), service_id);
+        icons::remove_custom(store.data_dir(), service_id);
     }
     icons::remove_logo(store.data_dir(), &id);
     if !removed.is_empty() {
@@ -190,18 +201,53 @@ pub fn set_workspace_logo<R: Runtime>(
 ) -> AppResult<String> {
     ensure_main(&webview)?;
     store.snapshot().workspace(&id)?;
-    // Reject oversized payloads before decoding them.
+    let bytes = decode_image(&data)?;
+    icons::save_logo(store.data_dir(), &id, &bytes).map_err(logo_error)
+}
+
+/// Decodes an image sent in base64, rejecting oversized payloads before
+/// decoding them.
+fn decode_image(data: &str) -> AppResult<Vec<u8>> {
     if data.len() > icons::MAX_LOGO_BYTES.div_ceil(3) * 4 {
         return Err(AppError::LogoTooLarge(icons::MAX_LOGO_BYTES / 1024));
     }
-    let bytes = STANDARD
+    STANDARD
         .decode(data.trim())
-        .map_err(|_| AppError::LogoEncoding)?;
-    icons::save_logo(store.data_dir(), &id, &bytes).map_err(|e| match e {
+        .map_err(|_| AppError::LogoEncoding)
+}
+
+fn logo_error(error: icons::LogoError) -> AppError {
+    match error {
         icons::LogoError::TooLarge => AppError::LogoTooLarge(icons::MAX_LOGO_BYTES / 1024),
         icons::LogoError::Unsupported => AppError::LogoUnsupported,
-        icons::LogoError::Io(e) => AppError::Storage(format!("cannot store logo: {e}")),
-    })
+        icons::LogoError::Io(e) => AppError::Storage(format!("cannot store image: {e}")),
+    }
+}
+
+/// Stores an icon chosen by the user for a service, shown instead of the
+/// one downloaded from the site. Same rules as workspace logos.
+#[tauri::command]
+pub fn set_service_icon<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    data: String,
+) -> AppResult<String> {
+    ensure_main(&webview)?;
+    store.snapshot().service(&id)?;
+    let bytes = decode_image(&data)?;
+    icons::save_custom(store.data_dir(), &id, &bytes).map_err(logo_error)
+}
+
+#[tauri::command]
+pub fn remove_service_icon<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    icons::remove_custom(store.data_dir(), &id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -260,6 +306,7 @@ pub fn add_service<R: Runtime>(
             muted: false,
             media_permission: MediaPermission::Ask,
             media_origin: None,
+            keep_loaded: false,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -348,6 +395,7 @@ pub async fn delete_service<R: Runtime>(
     })?;
     store.delete_profile(&id)?;
     icons::remove(store.data_dir(), &id);
+    icons::remove_custom(store.data_dir(), &id);
     Ok(config)
 }
 
@@ -734,4 +782,65 @@ mod tests {
         }
         assert_eq!(sanitize_catalog_id(None), None);
     }
+}
+
+/// Keeps a service loaded however long it stays hidden, so it keeps
+/// notifying.
+#[tauri::command]
+pub fn set_keep_loaded<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    keep: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.keep_loaded = keep;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Stores the general settings: the theme and after how many minutes
+/// hidden services are unloaded (`None` keeps them loaded).
+#[tauri::command]
+pub fn update_settings<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    theme: Theme,
+    unload_after_minutes: Option<u32>,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    if let Some(minutes) = unload_after_minutes {
+        if !UNLOAD_MINUTES.contains(&minutes) {
+            return Err(AppError::InvalidIdleTime(
+                *UNLOAD_MINUTES.start(),
+                *UNLOAD_MINUTES.end(),
+            ));
+        }
+    }
+    let (_, config) = store.update(|c| {
+        c.theme = theme;
+        c.unload_after_minutes = unload_after_minutes;
+        Ok(())
+    })?;
+    theme::apply(&app, theme);
+    Ok(config)
+}
+
+/// Unloads every hidden service now (except those kept loaded or busy).
+/// Returns how many were unloaded.
+#[tauri::command]
+pub fn unload_idle_now<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> AppResult<usize> {
+    ensure_main(&webview)?;
+    Ok(idle::unload_idle(&app, std::time::Duration::ZERO))
+}
+
+/// Memory used by Portelo and its web engine processes; `None` where it
+/// cannot be measured.
+#[tauri::command]
+pub fn get_memory_usage<R: Runtime>(webview: Webview<R>) -> AppResult<Option<MemoryUsage>> {
+    ensure_main(&webview)?;
+    Ok(idle::memory_usage())
 }

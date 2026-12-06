@@ -5,11 +5,13 @@ mod config;
 mod downloads;
 mod error;
 mod icons;
+mod idle;
 #[cfg(target_os = "linux")]
 mod linux_layout;
 mod media;
 mod navigation;
 mod shortcuts;
+mod theme;
 mod tray;
 mod validation;
 mod views;
@@ -83,6 +85,9 @@ pub fn run() {
             #[cfg(not(target_os = "linux"))]
             let _ = main_webview;
 
+            theme::apply(app.handle(), app.state::<ConfigStore>().snapshot().theme);
+            idle::start(app.handle().clone());
+
             if let Err(e) = tray::install(app.handle()) {
                 log::warn!("no tray icon, closing the window will quit: {e}");
             }
@@ -131,6 +136,12 @@ pub fn run() {
             commands::set_service_muted,
             commands::set_do_not_disturb,
             commands::set_media_permission,
+            commands::set_service_icon,
+            commands::remove_service_icon,
+            commands::set_keep_loaded,
+            commands::update_settings,
+            commands::unload_idle_now,
+            commands::get_memory_usage,
             commands::answer_permission_request,
         ])
         .run(tauri::generate_context!())

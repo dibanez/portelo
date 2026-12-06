@@ -65,7 +65,7 @@ onBeforeUnmount(() => {
       Elige un servicio en la barra lateral.
     </div>
 
-    <div v-else-if="failure" class="max-w-md rounded-2xl bg-white p-6 shadow-sm ring-1 ring-mist-200" role="alert">
+    <div v-else-if="failure" class="max-w-md rounded-2xl bg-surface p-6 shadow-sm ring-1 ring-mist-200" role="alert">
       <div class="flex items-start gap-3">
         <span class="mt-0.5 text-clay"><AppIcon name="alert" :size="22" /></span>
         <div class="min-w-0">
