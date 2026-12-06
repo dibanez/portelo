@@ -192,7 +192,7 @@ Automatic updates need a signing key, created once:
 npm run tauri signer generate -- -w ~/.tauri/portelo.key
 ```
 
-Keep the private key and its password safe: without them no update can be published to the AppImages already installed. In the GitHub repository, add the private key (the file's contents) and its password as the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets, and the public key (`~/.tauri/portelo.key.pub`) as the `UPDATER_PUBKEY` variable. Without that variable, releases are built without the updater. The workflow then adds the update endpoint (`latest.json` of the latest release) and signs the AppImage; local builds never include the updater.
+Keep the private key and its password safe: without them no update can be published to the AppImages already installed. In the GitHub repository, create a `release` environment (*Settings* → *Environments*; requiring a reviewer there makes every release wait for approval before it is signed), add the private key (the file's contents) and its password to it as the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets, and the public key (`~/.tauri/portelo.key.pub`) as the `UPDATER_PUBKEY` variable. Without that variable, releases are built without the updater. The workflow then adds the update endpoint (`latest.json` of the latest release) and signs the AppImage; local builds never include the updater.
 
 The Flatpak and the Snap can also be built locally from a `.deb`:
 
@@ -207,7 +207,7 @@ cp src-tauri/target/release/bundle/deb/*.deb snap/local/portelo.deb
 snapcraft
 ```
 
-With the `SNAPCRAFT_STORE_CREDENTIALS` secret, the workflow also uploads the snap to the Snap Store's edge channel. Publishing on Flathub needs a separate submission whose manifest downloads the `.deb` from the release instead of using a local file.
+With the `SNAPCRAFT_STORE_CREDENTIALS` secret in the same environment, the workflow also uploads the snap to the Snap Store's edge channel. Publishing on Flathub needs a separate submission whose manifest downloads the `.deb` from the release instead of using a local file.
 
 ## Platform support
 

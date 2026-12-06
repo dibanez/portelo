@@ -192,7 +192,7 @@ Las actualizaciones automáticas necesitan una clave de firma, que se crea una v
 npm run tauri signer generate -- -w ~/.tauri/portelo.key
 ```
 
-Guarda bien la clave privada y su contraseña: sin ellas no se puede publicar ninguna actualización para las AppImage ya instaladas. En el repositorio de GitHub, añade la clave privada (el contenido del fichero) y su contraseña como los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, y la clave pública (`~/.tauri/portelo.key.pub`) como la variable `UPDATER_PUBKEY`. Sin esa variable, las versiones se compilan sin actualizador. Con ella, el flujo añade la dirección de actualización (el `latest.json` de la última versión) y firma la AppImage; las compilaciones locales nunca incluyen el actualizador.
+Guarda bien la clave privada y su contraseña: sin ellas no se puede publicar ninguna actualización para las AppImage ya instaladas. En el repositorio de GitHub, crea un entorno `release` (*Settings* → *Environments*; si exiges ahí un revisor, cada versión espera su aprobación antes de firmarse), añádele la clave privada (el contenido del fichero) y su contraseña como los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, y la clave pública (`~/.tauri/portelo.key.pub`) como la variable `UPDATER_PUBKEY`. Sin esa variable, las versiones se compilan sin actualizador. Con ella, el flujo añade la dirección de actualización (el `latest.json` de la última versión) y firma la AppImage; las compilaciones locales nunca incluyen el actualizador.
 
 El Flatpak y el Snap también se pueden compilar en local a partir de un `.deb`:
 
@@ -207,7 +207,7 @@ cp src-tauri/target/release/bundle/deb/*.deb snap/local/portelo.deb
 snapcraft
 ```
 
-Con el secreto `SNAPCRAFT_STORE_CREDENTIALS`, el flujo también sube el snap al canal edge de la Snap Store. Publicar en Flathub requiere un envío aparte, cuyo manifiesto descargue el `.deb` de la versión en lugar de usar un fichero local.
+Con el secreto `SNAPCRAFT_STORE_CREDENTIALS` en ese mismo entorno, el flujo también sube el snap al canal edge de la Snap Store. Publicar en Flathub requiere un envío aparte, cuyo manifiesto descargue el `.deb` de la versión en lugar de usar un fichero local.
 
 ## Plataformas
 
