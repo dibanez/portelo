@@ -193,7 +193,7 @@ Linux is the supported platform. Windows and macOS builds have not been verified
 | Memory usage | Not measured yet: *Settings* says it is not available. Unloading idle views works. | Same as Windows. |
 | Muting a service's sound | Not implemented yet: the option is stored but the sound keeps playing. | Same as Windows. |
 | Trusting a certificate | Not implemented yet: certificate errors are not detected. | Same as Windows. |
-| Proxy and user agent | Set when the view is created (`proxy_url`, `user_agent`): unload the view to apply a change. | The proxy needs Tauri's `macos-proxy` feature and macOS 14+. |
+| Proxy and user agent | Set when the view and its popups are created (`proxy_url`, `user_agent`): unload the view to apply a change. | The proxy needs Tauri's `macos-proxy` feature and macOS 14+. |
 | Shortcuts inside a service, find in page | Not implemented yet: shortcuts only work while the Portelo interface has the focus, and find in page reports that it is unavailable. | Same as Windows. |
 | Drag to reorder | The main webview disables Tauri's drag-and-drop handler (`disable_drag_drop_handler`) so HTML5 drag works. | No changes needed. |
 

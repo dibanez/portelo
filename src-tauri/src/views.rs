@@ -772,6 +772,18 @@ fn new_window_handler<R: Runtime>(
                 Some(agent) => builder.user_agent(agent),
                 None => builder,
             };
+            // On Linux the popup shares the service's web context, and so
+            // its proxy; elsewhere the proxy is set on the popup itself.
+            #[cfg(not(target_os = "linux"))]
+            let builder = match config
+                .service(&service_id)
+                .ok()
+                .and_then(|s| s.proxy.as_deref())
+                .and_then(|p| Url::parse(p).ok())
+            {
+                Some(proxy) => builder.proxy_url(proxy),
+                None => builder,
+            };
             let built = builder
                 .window_features(features)
                 .title(popup_title(None, None, &opener_host, language))

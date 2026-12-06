@@ -193,7 +193,7 @@ Linux es la plataforma soportada. Las versiones para Windows y macOS aún no se 
 | Uso de memoria | Sin medir todavía: *Ajustes* indica que no está disponible. La descarga de vistas inactivas funciona. | Igual que en Windows. |
 | Silenciar el sonido de un servicio | Sin implementar todavía: la opción se guarda pero el sonido sigue. | Igual que en Windows. |
 | Confiar en un certificado | Sin implementar todavía: no se detectan los errores de certificado. | Igual que en Windows. |
-| Proxy y user agent | Se fijan al crear la vista (`proxy_url`, `user_agent`): hay que descargarla para aplicar un cambio. | El proxy necesita la *feature* `macos-proxy` de Tauri y macOS 14 o posterior. |
+| Proxy y user agent | Se fijan al crear la vista y sus ventanas emergentes (`proxy_url`, `user_agent`): hay que descargarla para aplicar un cambio. | El proxy necesita la *feature* `macos-proxy` de Tauri y macOS 14 o posterior. |
 | Atajos dentro de un servicio, buscar en la página | Sin implementar todavía: los atajos solo funcionan con el foco en la interfaz de Portelo, y la búsqueda avisa de que no está disponible. | Igual que en Windows. |
 | Arrastrar para reordenar | La webview principal desactiva el manejador de arrastre de Tauri (`disable_drag_drop_handler`) para que funcione el arrastre HTML5. | Sin cambios. |
 
