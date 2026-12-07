@@ -96,6 +96,14 @@ fn harness() -> Harness {
     Harness { app, main, dir }
 }
 
+/// The address the app's own pages are served from: WebView2 has no custom
+/// schemes, so Tauri serves them over http on Windows.
+const APP_URL: &str = if cfg!(windows) {
+    "http://tauri.localhost"
+} else {
+    "tauri://localhost"
+};
+
 fn request(cmd: &str, args: Value, url: &str) -> InvokeRequest {
     InvokeRequest {
         cmd: cmd.into(),
@@ -110,7 +118,7 @@ fn request(cmd: &str, args: Value, url: &str) -> InvokeRequest {
 
 impl Harness {
     fn call(&self, cmd: &str, args: Value) -> Result<Value, Value> {
-        get_ipc_response(&self.main, request(cmd, args, "tauri://localhost"))
+        get_ipc_response(&self.main, request(cmd, args, APP_URL))
             .map(|body| body.deserialize::<Value>().unwrap())
     }
 
@@ -387,11 +395,8 @@ fn service_webviews_cannot_call_commands() {
     assert!(denied.to_string().contains("not allowed"), "{denied}");
 
     // A local URL does not help a webview other than the main one.
-    let refused = get_ipc_response(
-        &service,
-        request("get_state", json!({}), "tauri://localhost"),
-    )
-    .expect_err("non-main webview must be refused");
+    let refused = get_ipc_response(&service, request("get_state", json!({}), APP_URL))
+        .expect_err("non-main webview must be refused");
     assert!(refused.to_string().contains("not allowed"), "{refused}");
 }
 
@@ -925,13 +930,21 @@ fn launches_at_login_and_reports_updates() {
                 "launchAtLogin": launch, "checkUpdates": check })
     };
     let entry = h.dir.join("autostart").join(crate::autostart::ENTRY_FILE);
-    let config = h.ok("update_settings", settings(true, false));
-    assert_eq!(config["launchAtLogin"], true);
-    assert_eq!(config["checkUpdates"], false);
+    // Launching at login is only implemented on Linux.
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(
+        h.error_code("update_settings", settings(true, false)),
+        "unsupported"
+    );
     #[cfg(target_os = "linux")]
-    assert!(std::fs::read_to_string(&entry)
-        .unwrap()
-        .contains("--hidden"));
+    {
+        let config = h.ok("update_settings", settings(true, false));
+        assert_eq!(config["launchAtLogin"], true);
+        assert_eq!(config["checkUpdates"], false);
+        assert!(std::fs::read_to_string(&entry)
+            .unwrap()
+            .contains("--hidden"));
+    }
     let config = h.ok("update_settings", settings(false, true));
     assert!(config.get("launchAtLogin").is_none());
     assert!(config.get("checkUpdates").is_none());
