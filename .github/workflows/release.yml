@@ -83,7 +83,7 @@ jobs:
           releaseName: Portelo ${{ github.ref_name }}
           releaseDraft: true
           generateReleaseNotes: true
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           args: ${{ env.TAURI_BUILD_ARGS }}
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -171,7 +171,7 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: Portelo ${{ github.ref_name }}
           releaseDraft: true
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           args: ${{ matrix.args }} ${{ env.TAURI_BUILD_ARGS }}
 
   flatpak:
