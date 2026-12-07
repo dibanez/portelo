@@ -59,6 +59,7 @@ pub fn install_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 }
 
 /// Rebuilds the menu bar in the current language.
+#[cfg_attr(test, allow(dead_code))]
 pub fn refresh_menu<R: Runtime>(app: &AppHandle<R>) {
     match build_menu(app) {
         Ok(menu) => {

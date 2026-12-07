@@ -395,8 +395,8 @@ pub async fn delete_service<R: Runtime>(
     })?;
     store.delete_profile(&id)?;
     // WKWebView keeps the profile in a data store named by the service UUID,
-    // not in the profile folder.
-    #[cfg(target_os = "macos")]
+    // not in the profile folder. Tauri's mock runtime cannot remove one.
+    #[cfg(all(target_os = "macos", not(test)))]
     if let Ok(uuid) = uuid::Uuid::parse_str(&id) {
         if let Err(e) = app.remove_data_store(*uuid.as_bytes()).await {
             log::warn!("cannot remove the data store of service {id}: {e}");
@@ -858,7 +858,8 @@ pub fn update_settings<R: Runtime>(
     })?;
     theme::apply(&app, theme);
     tray::refresh(&app);
-    #[cfg(target_os = "macos")]
+    // Menus need the process's main thread, which tests do not run on.
+    #[cfg(all(target_os = "macos", not(test)))]
     crate::macos::refresh_menu(&app);
     Ok(config)
 }
