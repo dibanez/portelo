@@ -77,12 +77,21 @@ function config() {
   return JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"));
 }
 
-async function addService(name, url) {
+async function submitService(name, url) {
   await (await session.button("Añadir servicio")).click();
   await (await session.button("Otro servicio")).click();
   await (await session.waitFor('[data-field="name"]')).type(name);
   await (await session.waitFor('[data-field="url"]')).type(url);
   await (await session.waitFor('button[type="submit"]')).click();
+}
+
+async function addService(name, url) {
+  await submitService(name, url);
+  // Wait for the dialog to close, so the next step does not click into it.
+  await waitUntil(
+    async () => (await session.execute("return !document.querySelector('[data-field=\"url\"]')")) || undefined,
+    "the add service dialog to close",
+  );
 }
 
 before(async () => {
@@ -152,7 +161,7 @@ test("creates a workspace and stores it", async () => {
 });
 
 test("rejects addresses that are not http or https", async () => {
-  await addService("Malo", "ftp://example.com");
+  await submitService("Malo", "ftp://example.com");
   await session.waitForText("Solo se admiten direcciones que empiecen por http:// o https://");
   await session.key(""); // Escape
   await waitUntil(async () => !(await session.text()).includes("Añadir otro servicio"), "dialog to close");
@@ -503,7 +512,15 @@ test("trusts a self-signed certificate for one service, also after a restart", a
   assert.equal(await shown.text(), tlsFingerprint);
   assert.equal(reportsOf("tls").length, 0);
   await (await session.waitFor('[data-action="trust-certificate"]')).click();
-  await waitForReport("tls", "host");
+  // On a slow machine the click can land before the card settles; if the page
+  // has not loaded and the card is still there, trust it again.
+  await waitForReport("tls", "host").catch(async () => {
+    const stored = config().services.find((s) => s.name === "Panel TLS")?.trustedCertificates;
+    const card = await session.find('[data-action="trust-certificate"]').catch(() => null);
+    if (!card) throw new Error(`no page after trusting; trusted: ${JSON.stringify(stored)}`);
+    await card.click();
+    await waitForReport("tls", "host");
+  });
   const service = config().services.find((s) => s.name === "Panel TLS");
   assert.deepEqual(service.trustedCertificates, [{ host: "localhost", fingerprint: tlsFingerprint }]);
 

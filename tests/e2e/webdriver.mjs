@@ -110,11 +110,21 @@ export class Element {
    * only scrolls elements that are out of view, so one already in view but
    * under a sticky button row would get the click intercepted.
    */
+  /** Clicks the element, retrying for a while if something still covers it
+   * (a dialog that is closing, for instance). */
   async click() {
     await this.session.execute("arguments[0].scrollIntoView({ block: 'center', inline: 'nearest' })", [
       { [ELEMENT]: this.id },
     ]);
-    return this.session.cmd("POST", `/element/${this.id}/click`, {});
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      try {
+        return await this.session.cmd("POST", `/element/${this.id}/click`, {});
+      } catch (error) {
+        if (!/click intercepted|not interactable/.test(error.message) || Date.now() > deadline) throw error;
+        await sleep(200);
+      }
+    }
   }
 
   async type(text) {
