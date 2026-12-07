@@ -59,7 +59,7 @@ jobs:
           cache: npm
       - run: npm ci
 
-      # Without the UPDATER_PUBKEY repository variable the release is built
+      # Without the release environment's UPDATER_PUBKEY variable the release is built
       # without the updater: AppImages then never look for updates.
       - name: Updater configuration
         if: vars.UPDATER_PUBKEY != ''
