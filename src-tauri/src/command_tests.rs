@@ -88,7 +88,7 @@ fn harness() -> Harness {
             commands::move_service_to_workspace,
             commands::reorder_workspaces,
         ])
-        .build(tauri::generate_context!())
+        .build(tauri::generate_context!(test = true))
         .expect("failed to build mock app");
     let main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
         .build()

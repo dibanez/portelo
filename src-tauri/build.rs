@@ -56,9 +56,30 @@ const APP_COMMANDS: &[&str] = &[
 fn main() {
     // Declaring the app commands in the manifest makes them subject to the ACL:
     // a webview can only call the ones its capability explicitly allows.
-    tauri_build::try_build(
-        tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS)),
-    )
-    .expect("failed to run tauri-build");
+    let attributes = tauri_build::Attributes::new()
+        .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS));
+    let attributes = if embed_windows_manifest() {
+        attributes.windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest())
+    } else {
+        attributes
+    };
+    tauri_build::try_build(attributes).expect("failed to run tauri-build");
+}
+
+/// tauri-build puts the Windows application manifest (Common Controls v6,
+/// which WebView2 needs) in a resource linked only into the app binary, so
+/// test binaries fail to start with STATUS_ENTRYPOINT_NOT_FOUND. With MSVC,
+/// the linker embeds it into every binary instead, tests included.
+fn embed_windows_manifest() -> bool {
+    let msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    if msvc {
+        let manifest =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("windows-app-manifest.xml");
+        println!("cargo:rerun-if-changed={}", manifest.display());
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+        println!("cargo:rustc-link-arg=/WX");
+    }
+    msvc
 }
