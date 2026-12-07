@@ -8,11 +8,12 @@ use std::collections::HashMap;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Runtime, State, Webview};
+use tauri::{AppHandle, Manager, Runtime, State, Webview};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     autostart::Autostart,
+    backup::{self, ImportSummary},
     config::{
         new_id, AppConfig, ConfigStore, MediaPermission, Service, Theme, Workspace, UNLOAD_MINUTES,
     },
@@ -50,7 +51,7 @@ pub struct ServiceInput {
 }
 
 /// Keeps a catalog id only if it looks like one (`slack`, `google-calendar`).
-fn sanitize_catalog_id(id: Option<String>) -> Option<String> {
+pub(crate) fn sanitize_catalog_id(id: Option<String>) -> Option<String> {
     id.filter(|id| {
         !id.is_empty()
             && id.len() <= 40
@@ -1050,4 +1051,59 @@ pub async fn check_for_updates<R: Runtime>(
 pub async fn install_update<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> AppResult<()> {
     ensure_main(&webview)?;
     updates::install(&app).await
+}
+
+/// Saves the configuration (without sessions) to the downloads folder and
+/// returns the path of the file written.
+#[tauri::command]
+pub fn export_config<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+) -> AppResult<String> {
+    ensure_main(&webview)?;
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| AppError::Storage(format!("no downloads folder: {e}")))?;
+    let file = backup::export(&store.snapshot(), store.data_dir());
+    let path = backup::write_export(&dir, &file)?;
+    log::info!("configuration exported to {}", path.display());
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// What importing an export would add, without changing anything.
+#[tauri::command]
+pub fn preview_config_import<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    content: String,
+) -> AppResult<ImportSummary> {
+    ensure_main(&webview)?;
+    let file = backup::parse(&content)?;
+    let (summary, _) = backup::apply(&mut store.snapshot(), &file);
+    Ok(summary)
+}
+
+/// Adds the workspaces and services of an export. Its settings are returned
+/// in the summary, for the interface to apply if the user wants them.
+#[tauri::command]
+pub fn import_config<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    content: String,
+) -> AppResult<ImportSummary> {
+    ensure_main(&webview)?;
+    let file = backup::parse(&content)?;
+    let ((summary, images), _) = store.update(|c| Ok(backup::apply(c, &file)))?;
+    backup::store_images(store.data_dir(), images);
+    log::info!(
+        "imported {} workspaces and {} services ({} skipped)",
+        summary.workspaces,
+        summary.services,
+        summary.skipped
+    );
+    tray::refresh(&app);
+    Ok(summary)
 }

@@ -105,7 +105,15 @@ export class Element {
     this.id = id;
   }
 
-  click() {
+  /**
+   * Clicks the element after centring it in its scroll container: WebDriver
+   * only scrolls elements that are out of view, so one already in view but
+   * under a sticky button row would get the click intercepted.
+   */
+  async click() {
+    await this.session.execute("arguments[0].scrollIntoView({ block: 'center', inline: 'nearest' })", [
+      { [ELEMENT]: this.id },
+    ]);
     return this.session.cmd("POST", `/element/${this.id}/click`, {});
   }
 

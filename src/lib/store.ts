@@ -23,8 +23,10 @@ import { setLanguage } from "./i18n";
 import { applyTheme } from "./theme";
 import type {
   AppConfig,
+  AppState,
   Bounds,
   Download,
+  ImportSummary,
   MediaPermission,
   NavigationState,
   PermissionPrompt,
@@ -170,6 +172,24 @@ async function fetchIcon(service: Service) {
   }
 }
 
+/** Fills in missing icons one by one, without blocking anything. */
+async function fetchMissingIcons() {
+  for (const service of state.config?.services ?? []) {
+    if (!state.icons[service.id]) await fetchIcon(service);
+  }
+}
+
+/** Takes the configuration and the images the backend reports. */
+function applyState(next: AppState) {
+  state.config = next.config;
+  state.views = next.views;
+  state.icons = next.icons;
+  state.workspaceLogos = next.workspaceLogos;
+  state.customIcons = next.customIcons ?? {};
+  state.systemLanguage = next.systemLanguage ?? "es";
+  if (next.updates) state.updates = next.updates;
+}
+
 function upsertDownload(download: Download) {
   const index = state.downloads.findIndex((d) => d.id === download.id);
   if (index >= 0) state.downloads[index] = download;
@@ -252,13 +272,7 @@ export const store = {
     });
     try {
       const initial = await api.getState();
-      state.config = initial.config;
-      state.views = initial.views;
-      state.icons = initial.icons;
-      state.workspaceLogos = initial.workspaceLogos;
-      state.customIcons = initial.customIcons ?? {};
-      state.systemLanguage = initial.systemLanguage ?? "es";
-      if (initial.updates) state.updates = initial.updates;
+      applyState(initial);
       state.downloads = initial.downloads ?? [];
       state.permissionPrompts = initial.permissionPrompts ?? [];
       if (initial.loadWarning) {
@@ -277,12 +291,7 @@ export const store = {
     watch(activeServiceId, () => {
       if (state.find.open) resetFind();
     });
-    // Fill in missing icons one by one, without blocking startup.
-    void (async () => {
-      for (const service of state.config?.services ?? []) {
-        if (!state.icons[service.id]) await fetchIcon(service);
-      }
-    })();
+    void fetchMissingIcons();
   },
 
   /** Called once the content area has been measured: opens only the selected service. */
@@ -566,6 +575,35 @@ export const store = {
     state.installingUpdate = true;
     await attempt(() => api.installUpdate());
     state.installingUpdate = false;
+  },
+
+  /** Saves the configuration to the downloads folder. Throws, so Settings can show why. */
+  exportConfig(): Promise<string> {
+    return api.exportConfig();
+  },
+
+  /** What importing `content` would add. Throws when it is not a valid export. */
+  previewImport(content: string): Promise<ImportSummary> {
+    return api.previewConfigImport(content);
+  },
+
+  /**
+   * Adds the workspaces and services of an export and, if asked, applies its
+   * settings (keeping those of this computer). Throws, so Settings can show why.
+   */
+  async importConfig(content: string, applySettings: boolean): Promise<ImportSummary> {
+    const summary = await api.importConfig(content);
+    const config = state.config;
+    if (applySettings && summary.settings && config) {
+      await store.updateSettings({
+        ...summary.settings,
+        launchAtLogin: config.launchAtLogin ?? false,
+        checkUpdates: config.checkUpdates ?? true,
+      });
+    }
+    applyState(await api.getState());
+    void fetchMissingIcons();
+    return summary;
   },
 
   dismissUpdate() {

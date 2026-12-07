@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { localeTag, t } from "../lib/i18n";
 import { errorMessage } from "../lib/messages";
 import { store } from "../lib/store";
-import type { Language, MemoryUsage, Theme } from "../lib/types";
+import type { ImportSummary, Language, MemoryUsage, Theme } from "../lib/types";
 import ModalDialog from "./ModalDialog.vue";
 
 const emit = defineEmits<{ close: [] }>();
@@ -61,6 +61,77 @@ const unloadChoices = computed(() =>
 );
 const error = ref<string | null>(null);
 const busy = ref(false);
+
+/** Larger files are not Portelo exports (the backend refuses them too). */
+const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
+const importInput = ref<HTMLInputElement | null>(null);
+/** Message of the last export or import, or why it failed. */
+const backupMessage = ref<{ text: string; failed: boolean } | null>(null);
+/** File chosen for import and what it would add, while it waits for an answer. */
+const pendingImport = ref<{ content: string; summary: ImportSummary } | null>(null);
+const importSettings = ref(false);
+const backupBusy = ref(false);
+
+async function exportConfig() {
+  backupBusy.value = true;
+  try {
+    const path = await store.exportConfig();
+    backupMessage.value = { text: t("Guardada en {path}", { path }), failed: false };
+  } catch (e) {
+    backupMessage.value = { text: errorMessage(e), failed: true };
+  } finally {
+    backupBusy.value = false;
+  }
+}
+
+async function pickImport(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  backupMessage.value = null;
+  pendingImport.value = null;
+  if (file.size > MAX_IMPORT_BYTES) {
+    backupMessage.value = { text: t("El fichero no es una exportación de Portelo válida."), failed: true };
+    return;
+  }
+  try {
+    const content = await file.text();
+    pendingImport.value = { content, summary: await store.previewImport(content) };
+    importSettings.value = false;
+  } catch (e) {
+    backupMessage.value = { text: errorMessage(e), failed: true };
+  }
+}
+
+async function confirmImport() {
+  const pending = pendingImport.value;
+  if (!pending) return;
+  backupBusy.value = true;
+  try {
+    const summary = await store.importConfig(pending.content, importSettings.value);
+    pendingImport.value = null;
+    // The form shows what is stored now, so saving it keeps the imported settings.
+    const config = store.state.config;
+    if (config) {
+      theme.value = config.theme ?? "system";
+      language.value = config.language ?? null;
+      unloadAfter.value = config.unloadAfterMinutes ?? null;
+      routeLinks.value = config.routeLinks ?? true;
+    }
+    backupMessage.value = {
+      text:
+        summary.services === 0
+          ? t("No había nada nuevo que importar.")
+          : t("Servicios importados: {n}. Tendrás que iniciar sesión en ellos.", { n: summary.services }),
+      failed: false,
+    };
+  } catch (e) {
+    backupMessage.value = { text: errorMessage(e), failed: true };
+  } finally {
+    backupBusy.value = false;
+  }
+}
 
 const memory = ref<MemoryUsage | null>(null);
 const unloadedNow = ref<number | null>(null);
@@ -206,6 +277,76 @@ onMounted(refreshMemory);
           </button>
         </div>
         <p v-if="updateCheck" class="pl-7 text-xs text-navy-700" role="status" data-update-check>{{ updateCheck }}</p>
+      </div>
+
+      <div class="space-y-2" data-backup>
+        <div class="flex items-center justify-between gap-3">
+          <span>
+            <span class="block text-sm font-medium text-navy-800">{{ t("Copia de la configuración") }}</span>
+            <span class="block text-xs text-mist-400">
+              {{ t("Espacios, servicios, sus opciones y estos ajustes, para llevarlos a otro equipo. No incluye las sesiones.") }}
+            </span>
+          </span>
+          <span class="flex shrink-0 gap-2">
+            <button
+              type="button"
+              class="rounded-lg px-2.5 py-1 text-xs font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100 disabled:opacity-60"
+              data-action="export-config"
+              :disabled="backupBusy"
+              @click="exportConfig"
+            >
+              {{ t("Exportar") }}
+            </button>
+            <button
+              type="button"
+              class="rounded-lg px-2.5 py-1 text-xs font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100 disabled:opacity-60"
+              data-action="import-config"
+              :disabled="backupBusy"
+              @click="importInput?.click()"
+            >
+              {{ t("Importar…") }}
+            </button>
+          </span>
+          <input ref="importInput" type="file" accept=".json,application/json" class="hidden" data-field="import-file" @change="pickImport" />
+        </div>
+        <div v-if="pendingImport" class="space-y-2 rounded-xl px-3 py-2.5 text-sm text-navy-800 ring-1 ring-mist-200" data-import-preview>
+          <ul class="space-y-0.5">
+            <li>{{ t("Servicios que se añaden: {n}", { n: pendingImport.summary.services }) }}</li>
+            <li>{{ t("Espacios nuevos: {n}", { n: pendingImport.summary.workspaces }) }}</li>
+            <li v-if="pendingImport.summary.skipped > 0">
+              {{ t("Servicios que ya tienes (no se repiten): {n}", { n: pendingImport.summary.skipped }) }}
+            </li>
+          </ul>
+          <p v-if="pendingImport.summary.sensitive > 0" class="text-xs text-clay" data-import-sensitive>
+            {{
+              t(
+                "{n} de ellos pueden usar el micrófono y la cámara sin preguntar o confían en un certificado. Importa solo ficheros que hayas creado tú.",
+                { n: pendingImport.summary.sensitive },
+              )
+            }}
+          </p>
+          <label v-if="pendingImport.summary.settings" class="flex items-center gap-2 text-xs">
+            <input v-model="importSettings" type="checkbox" data-field="import-settings" class="size-4 accent-sea-deep" />
+            {{ t("Aplicar también sus ajustes (apariencia, idioma, vistas ocultas y enlaces)") }}
+          </label>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="rounded-lg px-2.5 py-1 text-xs text-navy-700 hover:bg-mist-100" @click="pendingImport = null">
+              {{ t("Cancelar") }}
+            </button>
+            <button
+              type="button"
+              class="rounded-lg bg-sea-deep px-2.5 py-1 text-xs font-semibold text-white hover:bg-sea-deeper disabled:opacity-60"
+              data-action="confirm-import"
+              :disabled="backupBusy"
+              @click="confirmImport"
+            >
+              {{ t("Importar") }}
+            </button>
+          </div>
+        </div>
+        <p v-if="backupMessage" class="break-all text-xs" :class="backupMessage.failed ? 'text-clay' : 'text-navy-700'" role="status" data-backup-message>
+          {{ backupMessage.text }}
+        </p>
       </div>
 
       <div class="rounded-xl bg-mist-100 px-3 py-2.5 text-sm text-navy-800" data-memory>

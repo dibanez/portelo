@@ -1,4 +1,5 @@
 mod autostart;
+mod backup;
 mod certificates;
 #[cfg(test)]
 mod command_tests;
@@ -186,6 +187,9 @@ pub fn run() {
             commands::remove_trusted_certificate,
             commands::check_for_updates,
             commands::install_update,
+            commands::export_config,
+            commands::preview_config_import,
+            commands::import_config,
             commands::navigate_service,
             commands::move_service_to_workspace,
             commands::reorder_workspaces,

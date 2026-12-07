@@ -79,6 +79,35 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
   };
 
   const snapshot = () => structuredClone(backend.config);
+  /** Adds an export's workspaces (joining those of the same name) and services to `into`. */
+  const importExport = (content: string, into: AppConfig) => {
+    let file: { format?: string; workspaces?: { name: string; services?: { name: string; url: string; mediaPermission?: string }[] }[]; settings?: unknown };
+    try {
+      file = JSON.parse(content);
+    } catch {
+      throw { code: "import_invalid", message: "not JSON" };
+    }
+    if (file.format !== "portelo-config") throw { code: "import_invalid", message: "not an export" };
+    const summary = { workspaces: 0, services: 0, skipped: 0, sensitive: 0, settings: file.settings ?? null };
+    for (const imported of file.workspaces ?? []) {
+      let workspace = into.workspaces.find((w) => w.name.toLowerCase() === imported.name.toLowerCase());
+      if (!workspace) {
+        workspace = { id: newId("w"), name: imported.name };
+        into.workspaces.push(workspace);
+        summary.workspaces++;
+      }
+      for (const s of imported.services ?? []) {
+        if (into.services.some((x) => x.workspaceId === workspace.id && x.url === s.url && x.name === s.name)) {
+          summary.skipped++;
+          continue;
+        }
+        if (s.mediaPermission === "allow") summary.sensitive++;
+        into.services.push(service(newId("s"), workspace.id, { name: s.name, url: s.url }));
+        summary.services++;
+      }
+    }
+    return summary;
+  };
   const c = () => backend.config;
 
   const handlers: Record<string, (args: Record<string, any>) => unknown> = {
@@ -214,6 +243,9 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       return backend.nextUpdate;
     },
     install_update: () => undefined,
+    export_config: () => "/home/u/Descargas/portelo-config-2026-12-07.json",
+    preview_config_import: ({ content }) => importExport(content, structuredClone(backend.config)),
+    import_config: ({ content }) => importExport(content, c()),
     update_settings: ({ theme, unloadAfterMinutes, routeLinks, language, launchAtLogin, checkUpdates }) => {
       if (launchAtLogin) c().launchAtLogin = true;
       else delete c().launchAtLogin;

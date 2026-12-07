@@ -41,7 +41,8 @@ onBeforeUnmount(() => {
           <AppIcon name="close" />
         </button>
       </header>
-      <div class="max-h-[calc(100vh-7rem)] overflow-y-auto px-6 pb-6 pt-4">
+      <!-- The scroll padding keeps focused and scrolled-to fields clear of a sticky button row. -->
+      <div class="max-h-[calc(100vh-7rem)] scroll-pb-24 overflow-y-auto px-6 pb-6 pt-4">
         <slot />
       </div>
     </section>

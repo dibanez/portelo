@@ -778,6 +778,71 @@ describe("SettingsDialog", () => {
     expect(sidebar.text()).toContain("Añadir servicio");
   });
 
+  it("exports the configuration and says where", async () => {
+    const dialog = await open();
+    await dialog.find('[data-action="export-config"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("export_config")).toHaveLength(1);
+    expect(dialog.find("[data-backup-message]").text()).toBe("Guardada en /home/u/Descargas/portelo-config-2026-12-07.json");
+  });
+
+  async function chooseImport(dialog: Awaited<ReturnType<typeof open>>, content: string) {
+    const input = dialog.find('[data-field="import-file"]');
+    const file = new File([content], "portelo.json", { type: "application/json" });
+    Object.defineProperty(input.element, "files", { value: [file], configurable: true });
+    await input.trigger("change");
+    await flush();
+  }
+
+  const EXPORT = JSON.stringify({
+    format: "portelo-config",
+    version: 1,
+    workspaces: [
+      { name: "work", services: [{ name: "A", url: "https://a.example.com/" }, { name: "Calls", url: "https://calls.example/", mediaPermission: "allow" }] },
+      { name: "Side", services: [{ name: "Wiki", url: "https://wiki.example/" }] },
+    ],
+    settings: { theme: "dark", unloadAfterMinutes: 30, routeLinks: false, language: null },
+  });
+
+  it("previews an import, then adds it and applies its settings when asked", async () => {
+    const dialog = await open();
+    await chooseImport(dialog, EXPORT);
+    const preview = dialog.find("[data-import-preview]");
+    expect(preview.text()).toContain("Servicios que se añaden: 2");
+    expect(preview.text()).toContain("Espacios nuevos: 1");
+    expect(preview.text()).toContain("Servicios que ya tienes (no se repiten): 1");
+    expect(dialog.find("[data-import-sensitive]").exists()).toBe(true);
+    // The preview changes nothing.
+    expect(backend.callsTo("import_config")).toHaveLength(0);
+
+    await dialog.find('[data-field="import-settings"]').setValue(true);
+    await dialog.find('[data-action="confirm-import"]').trigger("click");
+    await flush();
+    expect(dialog.find("[data-import-preview]").exists()).toBe(false);
+    expect(dialog.find("[data-backup-message]").text()).toBe("Servicios importados: 2. Tendrás que iniciar sesión en ellos.");
+    expect(store.state.config?.workspaces.map((w) => w.name)).toEqual(["Work", "Home", "Side"]);
+    expect(store.state.config?.services.map((s) => s.name)).toContain("Wiki");
+    // Settings of this computer are kept; the form now shows the imported ones.
+    expect(backend.callsTo("update_settings")).toEqual([
+      { theme: "dark", unloadAfterMinutes: 30, routeLinks: false, language: null, launchAtLogin: false, checkUpdates: true },
+    ]);
+    expect((dialog.find('[data-field="unload"]').element as HTMLSelectElement).value).toBe("30");
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
+  });
+
+  it("imports without the settings unless asked, and refuses other files", async () => {
+    const dialog = await open();
+    await chooseImport(dialog, EXPORT);
+    await dialog.find('[data-action="confirm-import"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("import_config")).toHaveLength(1);
+    expect(backend.callsTo("update_settings")).toHaveLength(0);
+
+    await chooseImport(dialog, '{"hello": "world"}');
+    expect(dialog.find("[data-import-preview]").exists()).toBe(false);
+    expect(dialog.find("[data-backup-message]").text()).toBe("El fichero no es una exportación de Portelo válida.");
+  });
+
   it("saves the launch at login", async () => {
     const dialog = await open();
     await dialog.find('[data-field="autostart"]').setValue(true);

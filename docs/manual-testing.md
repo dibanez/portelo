@@ -116,6 +116,13 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 2. In the Flatpak, *Open Portelo when you log in* asks the Background portal (GNOME shows a prompt the first time); after logging out and in, Portelo is running. *Check now* is greyed out.
 3. Install the `.snap` (`sudo snap install --dangerous portelo_*.snap`) and repeat step 1; with launch at login on, `~/snap/portelo/current/.config/autostart/portelo.desktop` exists and Portelo starts at login.
 
+## 16. Export and import
+
+1. *Settings* → *Export*: a `portelo-config-<date>.json` appears in the downloads folder (a second export gets ` (2)`). It lists workspaces and services with their options and logos, and no profile ids.
+2. On another computer (or with `PORTELO_DATA_DIR` pointing to an empty folder), *Import…* that file: the preview counts what will be added; after *Import*, every service is there with its icon, signed out. With *Also apply its settings* ticked, the theme and language change too.
+3. Import the same file again: nothing is added and the preview says the services are already there.
+4. Import a file that is not an export (any other JSON): it is refused and nothing changes.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

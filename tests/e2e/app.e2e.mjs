@@ -542,6 +542,41 @@ test("sends a service through its proxy with its own user agent", async () => {
   assert.equal(service.userAgent, "PorteloTest/1.0 (e2e)");
 });
 
+test("exports the configuration and imports it into a new workspace", async () => {
+  await (await session.waitFor('[aria-label="Ajustes"]')).click();
+  await (await session.waitFor('[data-action="export-config"]')).click();
+  const path = await waitUntil(async () => (await session.text()).match(/Guardada en (\S+\.json)/)?.[1], "export saved");
+  assert.ok(path.startsWith(downloadsDir), path);
+  const raw = readFileSync(path, "utf8");
+  const exported = JSON.parse(raw);
+  assert.equal(exported.format, "portelo-config");
+  const original = config().services.find((s) => s.name === "Cuenta A");
+  assert.ok(!raw.includes(original.id), "an export carries no profile ids");
+
+  const source = exported.workspaces.find((w) => w.services.some((s) => s.name === "Cuenta A"));
+  const copy = { ...exported, workspaces: [{ name: "Importado", services: source.services.filter((s) => s.name === "Cuenta A") }] };
+  await session.execute(
+    `const input = document.querySelector('[data-field="import-file"]');
+     const data = new DataTransfer();
+     data.items.add(new File([arguments[0]], "portelo.json", { type: "application/json" }));
+     input.files = data.files;
+     input.dispatchEvent(new Event("change"));`,
+    [JSON.stringify(copy)],
+  );
+  await session.waitForText("Servicios que se añaden: 1");
+  await session.waitForText("Espacios nuevos: 1");
+  await (await session.waitFor('[data-action="confirm-import"]')).click();
+  await session.waitForText("Servicios importados: 1");
+  const imported = await waitUntil(() => {
+    const workspace = config().workspaces.find((w) => w.name === "Importado");
+    return workspace && config().services.find((s) => s.workspaceId === workspace.id);
+  }, "imported service stored");
+  assert.equal(imported.url, original.url);
+  assert.notEqual(imported.id, original.id);
+  await session.key("\uE00C"); // Escape
+  await session.waitFor('[aria-label="Importado"]');
+});
+
 test("opens at login, and shows the window when there is no tray to wait in", async () => {
   const entry = join(homeDir, "config", "autostart", "portelo.desktop");
   await (await session.waitFor('[aria-label="Ajustes"]')).click();

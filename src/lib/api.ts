@@ -6,6 +6,7 @@ import type {
   Bounds,
   CommandError,
   Download,
+  ImportSummary,
   MediaPermission,
   MemoryUsage,
   NavigationState,
@@ -80,6 +81,10 @@ export const api = {
   navigateService: (id: string, url: string) => invoke<void>("navigate_service", { id, url }),
   checkForUpdates: () => invoke<UpdateInfo | null>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
+  /** Saves the configuration to the downloads folder; returns the file's path. */
+  exportConfig: () => invoke<string>("export_config"),
+  previewConfigImport: (content: string) => invoke<ImportSummary>("preview_config_import", { content }),
+  importConfig: (content: string) => invoke<ImportSummary>("import_config", { content }),
   setServiceNetwork: (id: string, proxy: string, userAgent: string) =>
     invoke<AppConfig>("set_service_network", { id, proxy, userAgent }),
   trustCertificate: (id: string, host: string, fingerprint: string) =>

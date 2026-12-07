@@ -66,6 +66,10 @@ pub enum AppError {
     UpdatesUnsupported,
     #[error("update failed: {0}")]
     Update(String),
+    #[error("not a valid Portelo export: {0}")]
+    ImportInvalid(String),
+    #[error("the export comes from a newer version of Portelo")]
+    ImportNewer,
     #[error("find in page is not available on this platform")]
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     Unsupported,
@@ -107,6 +111,8 @@ impl AppError {
             AppError::Autostart(_) => "autostart_failed",
             AppError::UpdatesUnsupported => "updates_unsupported",
             AppError::Update(_) => "update_failed",
+            AppError::ImportInvalid(_) => "import_invalid",
+            AppError::ImportNewer => "import_newer",
             AppError::Unsupported => "unsupported",
             AppError::Storage(_) => "storage_error",
         }
@@ -167,6 +173,8 @@ mod tests {
             AppError::Autostart(String::new()),
             AppError::UpdatesUnsupported,
             AppError::Update(String::new()),
+            AppError::ImportInvalid(String::new()),
+            AppError::ImportNewer,
             AppError::Unsupported,
             AppError::Storage(String::new()),
         ]

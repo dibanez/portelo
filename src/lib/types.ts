@@ -108,6 +108,26 @@ export interface UpdateStatus {
   available?: UpdateInfo;
 }
 
+/** Settings carried by an export (those of one computer are not). */
+export interface ExportedSettings {
+  theme: Theme;
+  unloadAfterMinutes: number | null;
+  routeLinks: boolean;
+  language: Language | null;
+}
+
+/** What importing an export adds (or added). */
+export interface ImportSummary {
+  /** New workspaces; the others join an existing one with the same name. */
+  workspaces: number;
+  services: number;
+  /** Services the workspace already had, left out. */
+  skipped: number;
+  /** Added services that allow the microphone and camera or trust a certificate. */
+  sensitive: number;
+  settings: ExportedSettings | null;
+}
+
 export interface MemoryUsage {
   /** Proportional memory of Portelo and its web engine processes. */
   totalBytes: number;

@@ -53,6 +53,9 @@
     "allow-remove-trusted-certificate",
     "allow-check-for-updates",
     "allow-install-update",
+    "allow-export-config",
+    "allow-preview-config-import",
+    "allow-import-config",
     "allow-navigate-service",
     "allow-move-service-to-workspace",
     "allow-reorder-workspaces"

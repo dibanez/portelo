@@ -79,6 +79,9 @@ fn harness() -> Harness {
             commands::remove_trusted_certificate,
             commands::check_for_updates,
             commands::install_update,
+            commands::export_config,
+            commands::preview_config_import,
+            commands::import_config,
             commands::retry_service,
             commands::show_service,
             commands::navigate_service,
@@ -946,5 +949,44 @@ fn launches_at_login_and_reports_updates() {
     assert_eq!(
         h.error_code("install_update", json!({})),
         "updates_unsupported"
+    );
+}
+
+#[test]
+fn previews_and_imports_an_export() {
+    let h = harness();
+    let export = json!({
+        "format": "portelo-config",
+        "version": 1,
+        "workspaces": [
+            { "name": "personal", "services": [{ "name": "Chat", "url": "chat.example.com" }] },
+            { "name": "Work", "services": [{ "name": "Panel", "url": "https://panel.lan/",
+              "mediaPermission": "allow" }] }
+        ],
+        "settings": { "theme": "dark", "routeLinks": false }
+    })
+    .to_string();
+    let preview = h.ok("preview_config_import", json!({ "content": export }));
+    assert_eq!(preview["workspaces"], 1);
+    assert_eq!(preview["services"], 2);
+    assert_eq!(preview["sensitive"], 1);
+    assert_eq!(preview["settings"]["theme"], "dark");
+    // The preview changes nothing.
+    let state = h.ok("get_state", json!({}));
+    assert_eq!(state["config"]["services"], json!([]));
+
+    let summary = h.ok("import_config", json!({ "content": export }));
+    assert_eq!(summary["services"], 2);
+    let config = &h.ok("get_state", json!({}))["config"];
+    assert_eq!(config["workspaces"].as_array().unwrap().len(), 2);
+    assert_eq!(config["services"][0]["url"], "https://chat.example.com/");
+    // Settings are left to the interface.
+    assert!(config.get("theme").is_none());
+
+    let again = h.ok("import_config", json!({ "content": export }));
+    assert_eq!(again["skipped"], 2);
+    assert_eq!(
+        h.error_code("import_config", json!({ "content": "{}" })),
+        "import_invalid"
     );
 }
