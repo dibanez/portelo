@@ -231,11 +231,7 @@ Linux is the supported platform. Windows and macOS builds have not been verified
 
 ## Contributing
 
-Issues and pull requests are welcome. Before opening a pull request:
-
-- run the tests above and add tests for your change (see [docs/testing.md](docs/testing.md));
-- write code, comments, identifiers and commit messages in English, with commit messages in the imperative mood ("Add…", "Fix…");
-- write user-facing texts in Spanish inside `t("…")` (or `N_("…")` for texts kept in tables) and add their English translation to `src/lib/locales/en.ts`; a test fails when a text is not marked or has no translation. Tray and popup texts live in `src-tauri/src/i18n.rs`.
+Issues and pull requests are welcome, in English or Spanish. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up, test and write a change (code and commits in English; interface texts in Spanish inside `t("…")`, with their English translation). Report security problems privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue.
 
 ## License
 

@@ -231,11 +231,7 @@ Linux es la plataforma soportada. Las versiones para Windows y macOS aún no se 
 
 ## Contribuir
 
-Las incidencias y los pull requests son bienvenidos. Antes de abrir un pull request:
-
-- pasa los tests de arriba y añade tests para tu cambio (ver [docs/testing.md](docs/testing.md));
-- escribe el código, los comentarios, los identificadores y los mensajes de commit en inglés, con los commits en imperativo («Add…», «Fix…»);
-- escribe los textos que ve el usuario en español dentro de `t("…")` (o `N_("…")` para los que se guardan en tablas) y añade su traducción al inglés en `src/lib/locales/en.ts`; un test falla si un texto no está marcado o no tiene traducción. Los textos de la bandeja y de las ventanas emergentes están en `src-tauri/src/i18n.rs`.
+Las incidencias y los pull requests son bienvenidos, en español o en inglés. [CONTRIBUTING.md](CONTRIBUTING.md) explica cómo preparar el entorno, probar y escribir un cambio (código y commits en inglés; textos de la interfaz en español dentro de `t("…")`, con su traducción al inglés). Los problemas de seguridad se comunican en privado, como indica [SECURITY.md](SECURITY.md), nunca en una incidencia pública.
 
 ## Licencia
 

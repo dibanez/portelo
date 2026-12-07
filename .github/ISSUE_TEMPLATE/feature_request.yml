@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest something Portelo could do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: You can write in English or Spanish.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The situation and what gets in the way today, rather than a solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you imagine it working. Mention other apps that do it well, if any.
+  - type: textarea
+    id: services
+    attributes:
+      label: Services involved
+      description: If it is about particular web services (a chat, a mail client, a self-hosted panel…), which ones.

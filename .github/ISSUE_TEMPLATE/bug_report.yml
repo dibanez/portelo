@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in Portelo does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. You can write in English or Spanish.
+        **Security problems go through [a private report](../security/advisories/new), not here.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add the service https://…
+        2. Open its menu and choose …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Portelo version
+      description: Shown in Settings, under the update options.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed from
+      options:
+        - AppImage
+        - .deb
+        - Flatpak
+        - Snap
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: Ubuntu 26.04, GNOME on Wayland
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: |
+        The relevant lines of the log, in `~/.local/share/app.portelo.desktop/logs/`. Remove anything private (addresses of your own servers, names) before pasting.
+      render: text
