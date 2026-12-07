@@ -76,6 +76,7 @@ pub struct Service {
 
 impl Service {
     /// Whether the user trusts this exact certificate for `host`.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn trusts_certificate(&self, host: &str, fingerprint: &str) -> bool {
         self.trusted_certificates
             .iter()
@@ -83,6 +84,7 @@ impl Service {
     }
 
     /// Whether another certificate is trusted for `host`.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn trusts_other_certificate(&self, host: &str, fingerprint: &str) -> bool {
         self.trusted_certificates
             .iter()
@@ -255,6 +257,7 @@ impl AppConfig {
         self.language.unwrap_or_else(Language::system)
     }
 
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn notifications_silenced(&self, service_id: &str) -> bool {
         self.do_not_disturb || self.service(service_id).map_or(true, |s| s.muted)
     }

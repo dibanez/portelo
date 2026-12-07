@@ -3101,6 +3101,7 @@ dependencies = [
  "gio",
  "gtk",
  "log",
+ "objc2",
  "reqwest",
  "serde",
  "serde_json",
@@ -3116,6 +3117,9 @@ dependencies = [
  "url",
  "uuid",
  "webkit2gtk",
+ "webview2-com",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -1,0 +1,344 @@
+//! WebView2 (Windows) handlers of a service webview: what WebKitGTK's
+//! signals give on Linux, from WebView2's events. Microphone, camera and
+//! notification permissions go through Tauri's cross-platform handler
+//! (`views::permission_handler`).
+//!
+//! WebView2 calls these handlers on the main thread, one at a time.
+
+use std::{cell::RefCell, rc::Rc};
+
+use tauri::{AppHandle, Manager, Runtime, Webview};
+use url::Url;
+use webview2_com::{
+    AcceleratorKeyPressedEventHandler, CoTaskMemPWSTR, HistoryChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, NotificationReceivedEventHandler,
+    ServerCertificateErrorDetectedEventHandler,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows_core::{Interface, PWSTR};
+
+use crate::{
+    certificates::{CertificateInfo, CertificateProblem},
+    config::ConfigStore,
+    error::AppResult,
+    views::{emit_navigation, forward_shortcut, service_id_from_label, ViewManager, ViewStatus},
+};
+
+/// Attaches the handlers to a service webview. Failures are logged: the
+/// service still works, without the feature that could not be attached.
+pub fn attach<R: Runtime>(webview: &Webview<R>) {
+    let app = webview.app_handle().clone();
+    let Some(service_id) = service_id_from_label(webview.label()).map(str::to_string) else {
+        return;
+    };
+    let result = webview.with_webview(move |platform| {
+        let controller = platform.controller();
+        if let Err(e) = unsafe { attach_to(&controller, app, service_id) } {
+            log::warn!("cannot attach WebView2 handlers: {e}");
+        }
+    });
+    if let Err(e) = result {
+        log::warn!("cannot reach the WebView2 controller: {e}");
+    }
+}
+
+unsafe fn attach_to<R: Runtime>(
+    controller: &ICoreWebView2Controller,
+    app: AppHandle<R>,
+    service_id: String,
+) -> windows_core::Result<()> {
+    let core = controller.CoreWebView2()?;
+    let mut token = 0i64;
+
+    // The page being loaded in the main frame: a load failure or a
+    // certificate error is only shown for it, not for a frame or a resource.
+    let pending = Rc::new(RefCell::new(String::new()));
+    {
+        let pending = pending.clone();
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    *pending.borrow_mut() = take_string(|s| args.Uri(s));
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+
+    // Load failures show Portelo's error card instead of WebView2's page.
+    {
+        let (app, id, pending) = (app.clone(), service_id.clone(), pending.clone());
+        core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut success = windows_core::BOOL::default();
+                args.IsSuccess(&mut success)?;
+                if success.as_bool() {
+                    return Ok(());
+                }
+                let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                args.WebErrorStatus(&mut status)?;
+                // Cancelled loads (another navigation, a download, a denied
+                // navigation) are not failures, and certificate errors were
+                // shown by the handler below.
+                if is_cancelled(status) || certificate_problems(status).is_some() {
+                    return Ok(());
+                }
+                let url = pending.borrow().clone();
+                if url.is_empty() || url.starts_with("about:") {
+                    return Ok(());
+                }
+                log::info!("service {id} failed to load: WebView2 error {}", status.0);
+                let failure = ViewStatus::Failed {
+                    code: "load_failed".to_string(),
+                    detail: error_name(status).to_string(),
+                    url,
+                    certificate: None,
+                };
+                app.state::<ViewManager>().set_status(&app, &id, failure);
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+
+    // Certificates: a certificate the user trusts for this service is let
+    // through; any other one shows Portelo's error card.
+    if let Ok(core14) = core.cast::<ICoreWebView2_14>() {
+        let (app, id, pending) = (app.clone(), service_id.clone(), pending.clone());
+        core14.add_ServerCertificateErrorDetected(
+            &ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let uri = take_string(|s| args.RequestUri(s));
+                let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                args.ErrorStatus(&mut status)?;
+                let config = app.state::<ConfigStore>().snapshot();
+                let service = config.service(&id).ok();
+                let info = certificate_info(&uri, &args.ServerCertificate()?, status, service);
+                if let (Some(info), Some(service)) = (&info, service) {
+                    if info.can_be_trusted()
+                        && service.trusts_certificate(&info.host, &info.fingerprint)
+                    {
+                        log::info!("service {id}: trusted certificate of {}", info.host);
+                        // Remembered by WebView2 until Portelo restarts.
+                        args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW)?;
+                        return Ok(());
+                    }
+                }
+                args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)?;
+                if *pending.borrow() != uri {
+                    log::info!("service {id}: blocked a resource with a rejected certificate");
+                    return Ok(());
+                }
+                let failure = ViewStatus::Failed {
+                    code: "tls_error".to_string(),
+                    detail: error_name(status).to_string(),
+                    url: uri,
+                    certificate: info.map(Box::new),
+                };
+                app.state::<ViewManager>().set_status(&app, &id, failure);
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+
+    // Back and forward availability, for the toolbar buttons.
+    {
+        let (app, id) = (app.clone(), service_id.clone());
+        core.add_HistoryChanged(
+            &HistoryChangedEventHandler::create(Box::new(move |sender, _| {
+                let Some(core) = sender else { return Ok(()) };
+                let (mut back, mut forward) =
+                    (windows_core::BOOL::default(), windows_core::BOOL::default());
+                core.CanGoBack(&mut back)?;
+                core.CanGoForward(&mut forward)?;
+                emit_navigation(&app, &id, back.as_bool(), forward.as_bool());
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+
+    // Silenced services (or "do not disturb") show no notifications.
+    if let Ok(core24) = core.cast::<ICoreWebView2_24>() {
+        let (app, id) = (app.clone(), service_id.clone());
+        core24.add_NotificationReceived(
+            &NotificationReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                if app
+                    .state::<ConfigStore>()
+                    .snapshot()
+                    .notifications_silenced(&id)
+                {
+                    log::debug!("notification of service {id} silenced");
+                    // Handled without showing anything.
+                    args.SetHandled(true)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+
+    // Portelo shortcuts take precedence over the page's own.
+    {
+        let app = app.clone();
+        controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+                args.KeyEventKind(&mut kind)?;
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+                {
+                    return Ok(());
+                }
+                let mut key = 0u32;
+                args.VirtualKey(&mut key)?;
+                let Some(name) = crate::shortcuts::windows_key_name(key) else {
+                    return Ok(());
+                };
+                let pressed = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| {
+                    GetKeyState(i32::from(vk.0)) < 0
+                };
+                if let Some(shortcut) = crate::shortcuts::shortcut_for(
+                    name,
+                    pressed(VK_CONTROL),
+                    pressed(VK_SHIFT),
+                    pressed(VK_MENU),
+                ) {
+                    forward_shortcut(&app, shortcut);
+                    args.SetHandled(true)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Mutes or unmutes the sound of a service's pages.
+pub fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        let result = unsafe {
+            platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_8>())
+                .and_then(|core8| core8.SetIsMuted(muted))
+        };
+        if let Err(e) = result {
+            log::warn!("cannot mute the service: {e}");
+        }
+    })?;
+    Ok(())
+}
+
+/// Goes back or forward in a service's history.
+pub fn history_step<R: Runtime>(webview: &Webview<R>, forward: bool) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        let result = unsafe {
+            platform.controller().CoreWebView2().and_then(|core| {
+                if forward {
+                    core.GoForward()
+                } else {
+                    core.GoBack()
+                }
+            })
+        };
+        if let Err(e) = result {
+            log::warn!("cannot move in the service history: {e}");
+        }
+    })?;
+    Ok(())
+}
+
+/// Reads a string WebView2 allocates, freeing it.
+unsafe fn take_string(read: impl FnOnce(*mut PWSTR) -> windows_core::Result<()>) -> String {
+    let mut value = PWSTR::null();
+    if read(&mut value).is_err() {
+        return String::new();
+    }
+    CoTaskMemPWSTR::from(value).to_string()
+}
+
+fn is_cancelled(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> bool {
+    status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+        || status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
+}
+
+/// Why WebView2 rejected a certificate; `None` if the error is not about the
+/// server's certificate.
+fn certificate_problems(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<CertificateProblem> {
+    match status {
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT => {
+            Some(CertificateProblem::OtherName)
+        }
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED => {
+            Some(CertificateProblem::Expired)
+        }
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => {
+            Some(CertificateProblem::Revoked)
+        }
+        // Mostly an authority Windows does not know (self-signed, private CA).
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => {
+            Some(CertificateProblem::UnknownAuthority)
+        }
+        _ => None,
+    }
+}
+
+fn error_name(status: COREWEBVIEW2_WEB_ERROR_STATUS) -> &'static str {
+    match status {
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "host name not resolved",
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT => "cannot connect",
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "server unreachable",
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "timeout",
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET => "connection reset",
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "disconnected",
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED => "redirect failed",
+        s if s == COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE => {
+            "invalid server response"
+        }
+        s if certificate_problems(s).is_some() => "certificate rejected",
+        _ => "load failed",
+    }
+}
+
+/// What the user needs to decide about a certificate WebView2 rejected.
+unsafe fn certificate_info(
+    uri: &str,
+    certificate: &ICoreWebView2Certificate,
+    status: COREWEBVIEW2_WEB_ERROR_STATUS,
+    service: Option<&crate::config::Service>,
+) -> Option<CertificateInfo> {
+    let host = crate::certificates::host_of(&Url::parse(uri).ok()?)?;
+    let pem = take_string(|s| certificate.ToPemEncoding(s));
+    let fingerprint = crate::certificates::fingerprint(&crate::certificates::pem_to_der(&pem)?);
+    let mut problems: Vec<CertificateProblem> = certificate_problems(status).into_iter().collect();
+    let (mut valid_from, mut valid_to) = (0f64, 0f64);
+    let _ = certificate.ValidFrom(&mut valid_from);
+    let _ = certificate.ValidTo(&mut valid_to);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or_default();
+    // WebView2 reports a certificate that is not valid yet as expired.
+    if valid_from > now && problems.contains(&CertificateProblem::Expired) {
+        problems = vec![CertificateProblem::NotYetValid];
+    }
+    let non_empty = |s: String| (!s.is_empty()).then_some(s);
+    Some(CertificateInfo {
+        changed: service.is_some_and(|s| s.trusts_other_certificate(&host, &fingerprint)),
+        subject: non_empty(take_string(|s| certificate.Subject(s))),
+        issuer: non_empty(take_string(|s| certificate.Issuer(s))),
+        expires: crate::certificates::iso_date(valid_to),
+        problems,
+        host,
+        fingerprint,
+    })
+}

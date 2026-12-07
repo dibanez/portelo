@@ -1,8 +1,9 @@
 name: Release
 
-# Pushing a tag such as v0.2.0 builds every Linux package and attaches them to
-# a draft release of that tag. Publishing the draft (by hand) is what makes it
-# the latest release, and so what installed AppImages update to.
+# Pushing a tag such as v0.2.0 builds every package (Linux, Windows, macOS)
+# and attaches them to a draft release of that tag. Publishing the draft (by
+# hand) is what makes it the latest release, and so what installed copies
+# update to.
 on:
   push:
     tags: ['v*']
@@ -90,6 +91,88 @@ jobs:
           name: deb
           path: src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
+
+  desktop:
+    name: ${{ matrix.name }}
+    # After the Linux job, which creates the draft release they add to.
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows installer
+            os: windows-latest
+            rust-targets: ""
+            args: ""
+          - name: macOS app (Apple silicon and Intel)
+            os: macos-latest
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin
+    runs-on: ${{ matrix.os }}
+    environment: release
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Updater configuration
+        if: vars.UPDATER_PUBKEY != ''
+        env:
+          PUBKEY: ${{ vars.UPDATER_PUBKEY }}
+          ENDPOINT: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+        run: |
+          jq -n --arg pubkey "$PUBKEY" --arg endpoint "$ENDPOINT" '{
+            bundle: { createUpdaterArtifacts: true },
+            plugins: { updater: { pubkey: $pubkey, endpoints: [$endpoint], requireSignedVersion: true } }
+          }' > "$RUNNER_TEMP/release.conf.json"
+          echo "TAURI_BUILD_ARGS=--config $RUNNER_TEMP/release.conf.json" >> "$GITHUB_ENV"
+
+      # Optional: with an Apple Developer ID certificate the app is signed
+      # and notarized; without it, macOS asks to confirm the first launch.
+      - name: Apple signing
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Only the ones that are set: an empty one would make the build try
+          # to sign with nothing.
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                      APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!name}" ]; then
+              { echo "$name<<APPLE_SECRET_END"; echo "${!name}"; echo "APPLE_SECRET_END"; } >> "$GITHUB_ENV"
+            fi
+          done
+
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Portelo ${{ github.ref_name }}
+          releaseDraft: true
+          includeUpdaterJson: true
+          args: ${{ matrix.args }} ${{ env.TAURI_BUILD_ARGS }}
 
   flatpak:
     name: Flatpak

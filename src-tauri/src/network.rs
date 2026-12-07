@@ -12,6 +12,7 @@ const PROXY_SCHEMES: &[&str] = &["http", "https", "socks", "socks4", "socks4a", 
 
 /// Hosts that never go through the proxy: a proxy elsewhere cannot reach
 /// services on this computer.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const PROXY_IGNORED_HOSTS: &[&str] = &["localhost", "127.0.0.0/8", "::1"];
 
 /// Validates a proxy address typed by the user and returns it as

@@ -12,7 +12,7 @@
 
 Portelo es una aplicación de escritorio de código abierto que reúne servicios web como Slack, Telegram, Grafana o tus paneles internos en una sola ventana. Los servicios se agrupan en espacios de trabajo y puedes tener abiertas varias cuentas del mismo servicio a la vez: cada una tiene su propio perfil de navegación, aislado y persistente.
 
-Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript + Vite + Tailwind CSS** (interfaz). La primera plataforma soportada es Linux (Ubuntu).
+Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript + Vite + Tailwind CSS** (interfaz). La plataforma principal es Linux (Ubuntu); hay versiones para Windows y macOS, aún sin verificar (ver [Plataformas](#plataformas)).
 
 > **Estado:** MVP inicial (0.1). La interfaz está en español y en inglés.
 
@@ -183,7 +183,7 @@ En Linux se conectan las señales `load-failed` y `load-failed-with-tls-errors` 
 
 ## Paquetes y versiones
 
-Al subir una etiqueta como `v0.2.0` se ejecuta `.github/workflows/release.yml`, que compila un `.deb` y una AppImage, luego un Flatpak (`flatpak/`) y un Snap (`snap/`) a partir de ese `.deb`, y adjunta los cuatro a un **borrador** de versión para esa etiqueta. Revísalo y publícalo a mano: solo una versión publicada es la última, que es a la que se actualizan las AppImage instaladas.
+Al subir una etiqueta como `v0.2.0` se ejecuta `.github/workflows/release.yml`, que compila un `.deb` y una AppImage, luego un Flatpak (`flatpak/`) y un Snap (`snap/`) a partir de ese `.deb`, además del instalador de Windows y el `.dmg` de macOS (ver [Plataformas](#plataformas)), y los adjunta todos a un **borrador** de versión para esa etiqueta. Revísalo y publícalo a mano: solo una versión publicada es la última, que es a la que se actualizan las AppImage instaladas y las versiones de Windows y macOS.
 
 Antes de etiquetar, pon la misma versión en `package.json`, `src-tauri/tauri.conf.json` y `src-tauri/Cargo.toml`, y añade un `<release>` para ella en `flatpak/app.portelo.Portelo.metainfo.xml`; el flujo se detiene si alguno no coincide con la etiqueta. El Snap toma la versión de la etiqueta.
 
@@ -193,7 +193,7 @@ Las actualizaciones automáticas necesitan una clave de firma, que se crea una v
 npm run tauri signer generate -- -w ~/.tauri/portelo.key
 ```
 
-Guarda bien la clave privada y su contraseña: sin ellas no se puede publicar ninguna actualización para las AppImage ya instaladas. En el repositorio de GitHub, crea un entorno `release` (*Settings* → *Environments*; si exiges ahí un revisor, cada versión espera su aprobación antes de firmarse), añádele la clave privada (el contenido del fichero) y su contraseña como los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, y la clave pública (`~/.tauri/portelo.key.pub`) como la variable `UPDATER_PUBKEY`. Sin esa variable, las versiones se compilan sin actualizador. Con ella, el flujo añade la dirección de actualización (el `latest.json` de la última versión) y firma la AppImage; las compilaciones locales nunca incluyen el actualizador.
+Guarda bien la clave privada y su contraseña: sin ellas no se puede publicar ninguna actualización para las AppImage ya instaladas. En el repositorio de GitHub, crea un entorno `release` (*Settings* → *Environments*; si exiges ahí un revisor, cada versión espera su aprobación antes de firmarse), añádele la clave privada (el contenido del fichero) y su contraseña como los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, y la clave pública (`~/.tauri/portelo.key.pub`) como la variable `UPDATER_PUBKEY`. Sin esa variable, las versiones se compilan sin actualizador. Con ella, el flujo añade la dirección de actualización (el `latest.json` de la última versión) y firma la AppImage, el instalador de Windows y la aplicación de macOS; las compilaciones locales nunca incluyen el actualizador.
 
 El Flatpak y el Snap también se pueden compilar en local a partir de un `.deb`:
 
@@ -212,22 +212,25 @@ Con el secreto `SNAPCRAFT_STORE_CREDENTIALS` en ese mismo entorno, el flujo tamb
 
 ## Plataformas
 
-Linux es la plataforma soportada. Las versiones para Windows y macOS aún no se han verificado:
+Linux es la plataforma principal y, de momento, la única probada a mano. Windows 10/11 (WebView2) y macOS 14 o posterior (WKWebView) compilan y pasan sus tests de Rust en la CI, y el flujo de versiones los empaqueta, pero aún no se han probado en una máquina real (ver [docs/manual-testing.md](docs/manual-testing.md), sección 17). Lo que cambia respecto a Linux:
 
 | Tema | Windows (WebView2) | macOS (WKWebView) |
 | --- | --- | --- |
-| Aislamiento de perfiles | `data_directory` crea un entorno WebView2 por perfil (un proceso de navegador por perfil, más memoria). Falta comprobar que varias webviews de una ventana pueden usar directorios distintos. | Usa `data_store_identifier(uuid)`, que **requiere macOS 14 o posterior**. En versiones anteriores todas las vistas compartirían almacén, así que habría que bloquear o avisar de las cuentas múltiples. |
-| Borrado del perfil | Borrar la carpeta funciona cuando el entorno se ha cerrado; si no, se reintenta en el siguiente arranque. | Necesita `WKWebsiteDataStore.remove(forIdentifier:)`; aún no está implementado. |
-| Colocación de vistas | `set_bounds` nativo. | `set_bounds` nativo. |
-| Fallos de carga | Aún no se detectan (`NavigationCompleted` con `IsSuccess == false`). | Aún no se detectan (`didFailProvisionalNavigation`). |
-| Popups de inicio de sesión | `window_features` debe compartir el entorno WebView2 de la vista que lo abre. | Debe compartir la misma `WKWebViewConfiguration`. |
-| Preguntar por micrófono y cámara, silenciar notificaciones, estado de atrás/adelante | Sin implementar todavía: las peticiones siguen el comportamiento por defecto del motor, las notificaciones no se filtran y los dos botones de historial quedan siempre activos. | Igual que en Windows. |
-| Uso de memoria | Sin medir todavía: *Ajustes* indica que no está disponible. La descarga de vistas inactivas funciona. | Igual que en Windows. |
-| Silenciar el sonido de un servicio | Sin implementar todavía: la opción se guarda pero el sonido sigue. | Igual que en Windows. |
-| Confiar en un certificado | Sin implementar todavía: no se detectan los errores de certificado. | Igual que en Windows. |
-| Proxy y user agent | Se fijan al crear la vista y sus ventanas emergentes (`proxy_url`, `user_agent`): hay que descargarla para aplicar un cambio. | El proxy necesita la *feature* `macos-proxy` de Tauri y macOS 14 o posterior. |
-| Atajos dentro de un servicio, buscar en la página | Sin implementar todavía: los atajos solo funcionan con el foco en la interfaz de Portelo, y la búsqueda avisa de que no está disponible. | Igual que en Windows. |
-| Arrastrar para reordenar | La webview principal desactiva el manejador de arrastre de Tauri (`disable_drag_drop_handler`) para que funcione el arrastre HTML5. | Sin cambios. |
+| Aislamiento de perfiles | `data_directory` crea un entorno WebView2 por perfil (un proceso de navegador por perfil, más memoria). | Un almacén de datos persistente con el UUID del servicio (`data_store_identifier`), que **requiere macOS 14**; la aplicación no se abre en versiones anteriores. |
+| Borrado del perfil | La carpeta se borra cuando su entorno se ha cerrado; si no, se reintenta en el siguiente arranque. | El almacén de datos se borra con el servicio. |
+| Fallos de carga | Se detectan (`NavigationCompleted`): aparece la tarjeta de error, con *Reintentar*. | No se detectan: wry controla el delegado de navegación, así que una página que falla se queda en blanco. |
+| Certificados | Los errores se detectan (`ServerCertificateErrorDetected`) y la tarjeta de error ofrece confiar en ese certificado para el servicio, como en Linux. | No se detectan: un servidor con un certificado no confiable se queda en blanco. |
+| Micrófono y cámara | Se aplica la respuesta recordada para el sitio; si no hay, WebView2 pregunta con su propio aviso, que nombra el sitio. | Igual que en Windows, con el aviso del sistema; la aplicación declara para qué usa la cámara y el micrófono (`Info.plist`, *entitlements*). |
+| Notificaciones | Las muestra WebView2; silenciar un servicio o *No molestar* las descarta. Al pulsar una, Portelo no pasa al frente. | WKWebView no admite notificaciones web. |
+| Estado de atrás/adelante | Se actualiza en cada navegación (`HistoryChanged`). | Se lee tras cada carga y cambio de título. |
+| Atajos dentro de un servicio | Se capturan antes que la página (`AcceleratorKeyPressed`), como en Linux. | Un menú *Ir* en la barra de menús los lleva (⌘[ y ⌘] para atrás y adelante, ⌘1–9 para los espacios…), así que funcionan tenga el foco quien lo tenga. |
+| Silenciar el sonido de un servicio | Funciona (`IsMuted`). | No disponible: WKWebView no tiene API pública para ello; la opción se guarda pero el sonido sigue. |
+| Buscar en la página, uso de memoria, guardar el favicon que carga la página | Sin implementar: la búsqueda avisa de que no está disponible y *Ajustes*, de que no se puede medir la memoria. Los iconos se siguen buscando por HTTP. La descarga de vistas inactivas funciona. | Igual que en Windows. |
+| Proxy y user agent | Se fijan al crear la vista y sus ventanas emergentes: hay que descargarla para aplicar un cambio. | Igual que en Windows (*feature* `macos-proxy` de Tauri). |
+| Abrir al iniciar sesión | Sin implementar: la opción avisa de que no está disponible. | Igual que en Windows. |
+| Colocación de vistas, arrastrar para reordenar | `set_bounds` nativo; la webview principal desactiva el manejador de arrastre de Tauri para que funcione el arrastre HTML5. | `set_bounds` nativo. |
+
+Windows recibe un instalador NSIS para el usuario actual (sin permisos de administrador; en inglés y español) y macOS un `.dmg` universal (Apple silicon e Intel). Los dos se actualizan solos, como el AppImage. La versión de macOS solo se firma y se notariza si el entorno `release` tiene los secretos de Apple (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`); sin ellos, macOS pide permitirla en *Ajustes del Sistema* → *Privacidad y seguridad* la primera vez. El instalador de Windows no va firmado, así que SmartScreen avisa antes de ejecutarlo.
 
 ## Contribuir
 

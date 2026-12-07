@@ -124,6 +124,18 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 4. Import a file that is not an export (any other JSON): it is refused and nothing changes.
 5. Import an export with a trusted certificate, a proxy and a service allowed to use the microphone: the preview lists each one. Without *Keep them*, those services ask for the devices, use the system proxy and show the certificate error card; with it, they keep the three.
 
+## 17. Windows and macOS
+
+On a real machine, with the installer or `.dmg` of a release:
+
+1. Repeat sections 1 (two accounts of the same site stay apart), 6 (downloads), 9 and 10.
+2. Windows: an unreachable address (`http://127.0.0.1:9`) shows the error card and *Retry* works; a self-signed server (section 12) shows the certificate card, and trusting it loads the page for that service only, also after a restart.
+3. Windows: with the focus inside a service, `Ctrl+Tab`, `Alt+←`, `Ctrl+F` and `Ctrl+1` reach Portelo; muting a service silences a playing video; a silenced service shows no notifications.
+4. macOS: the *Go* menu lists every shortcut in the interface's language (also after switching it in *Settings*), and `⌘[`, `⌘]` and `⌘1` work with the focus inside a service; back and forward are greyed out when there is nowhere to go.
+5. Both: a call asks for the microphone and camera with the engine's prompt the first time, and a remembered answer applies without asking (macOS asks for system access once).
+6. Both: deleting a service and adding the same site again starts signed out.
+7. Both: a newer release is offered by *Check now* and installs over the running one.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:
@@ -135,4 +147,4 @@ These need real accounts or a real desktop session:
 - The tray icon on KDE and XFCE, and on GNOME without the AppIndicator extension (closing the window must then quit Portelo).
 - A native Wayland session with hardware acceleration (testing so far used X11 with software rendering).
 - The release workflow, the Flatpak and the Snap (section 15): they have only been checked with `actionlint`, `appstreamcli` and `desktop-file-validate`, not built.
-- Every Windows and macOS item listed in the README's platform table.
+- Every Windows and macOS item (section 17 and the README's platform table): so far they have only been cross-compiled and linted from Linux.

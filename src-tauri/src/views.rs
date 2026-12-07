@@ -14,6 +14,8 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "linux"))]
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent},
     AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, Runtime, Webview,
@@ -38,8 +40,11 @@ const SERVICE_LABEL_PREFIX: &str = "service-";
 const POPUP_LABEL_PREFIX: &str = "popup-";
 pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const ICON_EVENT: &str = "service-icon";
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const FIND_EVENT: &str = "find-result";
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const NOTIFICATION_EVENT: &str = "notification-clicked";
 pub const NAVIGATION_EVENT: &str = "service-navigation";
 /// Gives service webviews fake microphones and cameras (end-to-end tests).
@@ -66,6 +71,7 @@ pub struct Bounds {
 pub enum ViewStatus {
     Loading,
     Loaded,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Failed {
         code: String,
         detail: String,
@@ -128,7 +134,7 @@ fn service_label(id: &str) -> String {
     format!("{SERVICE_LABEL_PREFIX}{id}")
 }
 
-fn service_id_from_label(label: &str) -> Option<&str> {
+pub(crate) fn service_id_from_label(label: &str) -> Option<&str> {
     label.strip_prefix(SERVICE_LABEL_PREFIX)
 }
 
@@ -385,7 +391,12 @@ impl ViewManager {
         Ok(())
     }
 
-    fn set_status<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str, status: ViewStatus) {
+    pub(crate) fn set_status<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        status: ViewStatus,
+    ) {
         let changed = {
             let mut state = self.lock();
             match state.views.get_mut(service_id) {
@@ -471,6 +482,8 @@ impl ViewManager {
                 log::debug!("service {id} page load {:?}", payload.event());
                 let app = webview.app_handle();
                 app.state::<ViewManager>().set_status(app, id, status);
+                #[cfg(target_os = "macos")]
+                crate::macos::emit_navigation_state(&webview);
             })
             .on_document_title_changed(|webview, title| {
                 if let Some(id) = service_id_from_label(webview.label()) {
@@ -483,8 +496,15 @@ impl ViewManager {
                         TITLE_EVENT,
                         payload,
                     );
+                    // Pages that change their address without loading
+                    // (pushState) usually change their title too.
+                    #[cfg(target_os = "macos")]
+                    crate::macos::emit_navigation_state(&webview);
                 }
             });
+
+        #[cfg(not(target_os = "linux"))]
+        let builder = builder.on_permission_request(permission_handler());
 
         // WKWebView has no data directory: macOS >= 14 isolates profiles with a
         // persistent data store identified by the service UUID instead.
@@ -544,9 +564,15 @@ fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<(
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<()> {
+    crate::webview2::set_audio_muted(webview, muted)
+}
+
+/// WKWebView can only mute a page through a private API, which Portelo
+/// does not use.
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn set_audio_muted<R: Runtime>(_webview: &Webview<R>, _muted: bool) -> AppResult<()> {
-    // TODO(windows, macos): ICoreWebView2_8::put_IsMuted / WKWebView private API.
     Err(AppError::Unsupported)
 }
 
@@ -564,7 +590,12 @@ fn history_step<R: Runtime>(webview: &Webview<R>, forward: bool) -> AppResult<()
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+fn history_step<R: Runtime>(webview: &Webview<R>, forward: bool) -> AppResult<()> {
+    crate::webview2::history_step(webview, forward)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn history_step<R: Runtime>(webview: &Webview<R>, forward: bool) -> AppResult<()> {
     webview.eval(if forward {
         "history.forward()"
@@ -582,8 +613,12 @@ struct NavigationPayload {
     can_go_forward: bool,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn emit_navigation<R: Runtime>(app: &AppHandle<R>, service_id: &str, back: bool, forward: bool) {
+pub(crate) fn emit_navigation<R: Runtime>(
+    app: &AppHandle<R>,
+    service_id: &str,
+    back: bool,
+    forward: bool,
+) {
     let payload = NavigationPayload {
         service_id: service_id.to_string(),
         can_go_back: back,
@@ -600,6 +635,7 @@ fn emit_navigation<R: Runtime>(app: &AppHandle<R>, service_id: &str, back: bool,
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct FindPayload {
     service_id: String,
     matches: u32,
@@ -650,6 +686,7 @@ fn find_in_page<R: Runtime>(
     Err(AppError::Unsupported)
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn emit_find_result<R: Runtime>(app: &AppHandle<R>, service_id: &str, matches: u32) {
     let payload = FindPayload {
         service_id: service_id.to_string(),
@@ -661,7 +698,10 @@ fn emit_find_result<R: Runtime>(app: &AppHandle<R>, service_id: &str, matches: u
 }
 
 /// Forwards a shortcut pressed inside a service to the UI.
-fn forward_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut: crate::shortcuts::Shortcut) {
+pub(crate) fn forward_shortcut<R: Runtime>(
+    app: &AppHandle<R>,
+    shortcut: crate::shortcuts::Shortcut,
+) {
     use crate::shortcuts::{Shortcut, ShortcutPayload, SHORTCUT_EVENT};
     // The find bar and the quick switcher live in the UI webview, which
     // needs the keyboard focus.
@@ -880,10 +920,7 @@ fn certificate_info(
     use crate::certificates::{fingerprint, CertificateProblem};
     use gio::prelude::TlsCertificateExt;
     use gio::TlsCertificateFlags as F;
-    let host = match Url::parse(uri).ok()?.host()? {
-        url::Host::Ipv6(address) => address.to_string(),
-        host => host.to_string(),
-    };
+    let host = crate::certificates::host_of(&Url::parse(uri).ok()?)?;
     let fingerprint = fingerprint(cert.certificate()?.as_ref());
     let problems = [
         (F::UNKNOWN_CA, CertificateProblem::UnknownAuthority),
@@ -1241,10 +1278,55 @@ fn capture_favicon<R: Runtime>(view: &webkit2gtk::WebView, app: &AppHandle<R>, s
     });
 }
 
+#[cfg(target_os = "windows")]
+fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
+    crate::webview2::attach(webview);
+}
+
+/// WKWebView's navigation and UI delegates belong to wry, so load failures
+/// are not detected on macOS; back and forward availability is read after
+/// each load and title change (see `create_webview`).
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn attach_platform_handlers<R: Runtime>(_webview: &Webview<R>) {}
+
+/// Microphone, camera and notification requests on Windows and macOS (Linux
+/// answers them in `attach_platform_handlers`). A stored answer applies to
+/// the page shown in the service; otherwise the engine asks with its own
+/// prompt, which names the site. Anything else is denied.
 #[cfg(not(target_os = "linux"))]
-fn attach_platform_handlers<R: Runtime>(_webview: &Webview<R>) {
-    // TODO(windows, macos): detect main-frame load failures (WebView2
-    // NavigationCompleted / WKNavigationDelegate didFail) to show the retry UI.
+fn permission_handler<R: Runtime>(
+) -> impl Fn(Webview<R>, PermissionKind) -> PermissionResponse + Send + Sync + 'static {
+    |webview, kind| match kind {
+        // Silenced services drop their notifications when they arrive, so
+        // the page keeps its permission.
+        PermissionKind::Notifications => PermissionResponse::Allow,
+        PermissionKind::Microphone | PermissionKind::Camera => {
+            let Some(id) = service_id_from_label(webview.label()) else {
+                return PermissionResponse::Deny;
+            };
+            let Some(origin) = webview
+                .url()
+                .ok()
+                .and_then(|url| crate::config::web_origin(url.as_str()))
+            else {
+                return PermissionResponse::Deny;
+            };
+            let permission = webview
+                .app_handle()
+                .state::<ConfigStore>()
+                .snapshot()
+                .service(id)
+                .map(|s| s.media_permission_for(&origin))
+                .unwrap_or_default();
+            log::info!("service {id} asks for {kind:?}: stored answer {permission:?}");
+            match permission {
+                crate::config::MediaPermission::Allow => PermissionResponse::Allow,
+                crate::config::MediaPermission::Deny => PermissionResponse::Deny,
+                crate::config::MediaPermission::Ask => PermissionResponse::Default,
+            }
+        }
+        _ => PermissionResponse::Deny,
+    }
 }
 
 #[cfg(test)]

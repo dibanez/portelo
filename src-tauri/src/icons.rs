@@ -473,6 +473,7 @@ pub fn remove(data_dir: &Path, service_id: &str) {
     remove_in(&icons_dir(data_dir), service_id);
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn exists(data_dir: &Path, service_id: &str) -> bool {
     load_in(&icons_dir(data_dir), service_id).is_some()
 }

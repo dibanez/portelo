@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by Tauri into the app's Info.plist on macOS. Without these texts,
+     macOS refuses the camera and microphone to every service. -->
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Services you add to Portelo can use the camera for calls, when you allow it.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Services you add to Portelo can use the microphone for calls, when you allow it.</string>
+</dict>
+</plist>

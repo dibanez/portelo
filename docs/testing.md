@@ -1,6 +1,6 @@
 # Testing
 
-Portelo is tested at four levels. All of them run in CI (`.github/workflows/ci.yml`).
+Portelo is tested at four levels. All of them run in CI (`.github/workflows/ci.yml`). The Rust checks (`fmt`, `clippy` and both kinds of Rust tests) run on Ubuntu, Windows and macOS; the rest only on Ubuntu.
 
 | Level | Where | What it covers | Command |
 | --- | --- | --- | --- |
@@ -28,4 +28,4 @@ The tests use a temporary data directory (`PORTELO_DATA_DIR`), a temporary downl
 
 ## What is still manual
 
-Real third-party services (sign-in flows, notifications) and Windows/macOS: see [manual-testing.md](manual-testing.md).
+Real third-party services (sign-in flows, notifications) and running on Windows and macOS: see [manual-testing.md](manual-testing.md). The Windows- and macOS-only code (`webview2.rs`, `macos.rs`) is compiled and linted in CI but no test drives it.

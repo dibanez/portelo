@@ -44,6 +44,43 @@ impl Shortcut {
     }
 }
 
+/// Shortcuts of the macOS "Go" menu, with their accelerators (Command on
+/// macOS). The menu catches them before any webview, a service included.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub fn menu_shortcuts() -> Vec<(Shortcut, String)> {
+    let mut items = vec![
+        (Shortcut::Back, "CmdOrCtrl+BracketLeft".to_string()),
+        (Shortcut::Forward, "CmdOrCtrl+BracketRight".to_string()),
+        (Shortcut::Reload, "CmdOrCtrl+R".to_string()),
+        (Shortcut::Find, "CmdOrCtrl+F".to_string()),
+        (Shortcut::QuickSwitch, "CmdOrCtrl+K".to_string()),
+        (Shortcut::NextService, "Ctrl+Tab".to_string()),
+        (Shortcut::PreviousService, "Ctrl+Shift+Tab".to_string()),
+        (Shortcut::ZoomIn, "CmdOrCtrl+Equal".to_string()),
+        (Shortcut::ZoomOut, "CmdOrCtrl+Minus".to_string()),
+        (Shortcut::ZoomReset, "CmdOrCtrl+0".to_string()),
+    ];
+    items.extend((1..=9).map(|n| (Shortcut::Workspace(n), format!("CmdOrCtrl+{n}"))));
+    items
+}
+
+impl Shortcut {
+    /// The shortcut of an action name (`Shortcut::action`).
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    pub fn from_action(action: &str) -> Option<Shortcut> {
+        if let Some(n) = action.strip_prefix("workspace:") {
+            return match n.parse::<u8>() {
+                Ok(n @ 1..=9) => Some(Shortcut::Workspace(n)),
+                _ => None,
+            };
+        }
+        menu_shortcuts()
+            .into_iter()
+            .map(|(shortcut, _)| shortcut)
+            .find(|shortcut| shortcut.action() == action)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ShortcutPayload {
     pub action: String,
@@ -52,6 +89,7 @@ pub struct ShortcutPayload {
 /// Maps a key press to a shortcut. `key` is the GDK key name (`r`, `Tab`,
 /// `ISO_Left_Tab`, `plus`, `KP_Add`, `F5`, `Left`...). Other shortcuts with
 /// Alt than Alt+Left/Right are left to the page.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn shortcut_for(key: &str, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
     if alt {
         return match key {
@@ -86,6 +124,35 @@ pub fn shortcut_for(key: &str, ctrl: bool, shift: bool, alt: bool) -> Option<Sho
         "0" | "KP_0" => Some(Shortcut::ZoomReset),
         _ => None,
     }
+}
+
+/// The key name `shortcut_for` expects for a Windows virtual-key code.
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+pub fn windows_key_name(vk: u32) -> Option<&'static str> {
+    const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    const PAD_DIGITS: [&str; 10] = [
+        "KP_0", "KP_1", "KP_2", "KP_3", "KP_4", "KP_5", "KP_6", "KP_7", "KP_8", "KP_9",
+    ];
+    Some(match vk {
+        0x30..=0x39 => DIGITS[(vk - 0x30) as usize],
+        0x60..=0x69 => PAD_DIGITS[(vk - 0x60) as usize],
+        0x09 => "Tab",
+        0x21 => "Page_Up",
+        0x22 => "Page_Down",
+        0x25 => "Left",
+        0x27 => "Right",
+        0x46 => "f",
+        0x4B => "k",
+        0x52 => "r",
+        0x74 => "F5",
+        0x6B => "KP_Add",
+        0x6D => "KP_Subtract",
+        0xBB => "plus",
+        0xBD => "minus",
+        0xA6 => "Back",
+        0xA7 => "Forward",
+        _ => return None,
+    })
 }
 
 /// Every action name, for the contract test against the UI.
@@ -192,5 +259,51 @@ mod tests {
         assert_eq!(Shortcut::Workspace(2).action(), "workspace:2");
         assert_eq!(Shortcut::ZoomReset.action(), "zoom-reset");
         assert_eq!(all_actions().len(), 19);
+    }
+
+    #[test]
+    fn maps_windows_virtual_keys() {
+        let shortcut = |vk, ctrl, shift, alt| {
+            windows_key_name(vk).and_then(|key| shortcut_for(key, ctrl, shift, alt))
+        };
+        assert_eq!(
+            shortcut(0x33, true, false, false),
+            Some(Shortcut::Workspace(3))
+        );
+        assert_eq!(
+            shortcut(0x63, true, false, false),
+            Some(Shortcut::Workspace(3))
+        );
+        assert_eq!(
+            shortcut(0x09, true, true, false),
+            Some(Shortcut::PreviousService)
+        );
+        assert_eq!(
+            shortcut(0x22, true, false, false),
+            Some(Shortcut::NextService)
+        );
+        assert_eq!(
+            shortcut(0x4B, true, false, false),
+            Some(Shortcut::QuickSwitch)
+        );
+        assert_eq!(shortcut(0xBB, true, false, false), Some(Shortcut::ZoomIn));
+        assert_eq!(shortcut(0x25, false, false, true), Some(Shortcut::Back));
+        assert_eq!(shortcut(0x74, false, false, false), Some(Shortcut::Reload));
+        // Letters without Ctrl belong to the page.
+        assert_eq!(shortcut(0x52, false, false, false), None);
+        assert_eq!(windows_key_name(0x41), None);
+    }
+
+    #[test]
+    fn the_menu_covers_every_action() {
+        let menu = menu_shortcuts();
+        assert_eq!(menu.len(), all_actions().len());
+        for action in all_actions() {
+            let shortcut = Shortcut::from_action(&action).expect(&action);
+            assert_eq!(shortcut.action(), action);
+            assert!(menu.iter().any(|(s, _)| *s == shortcut));
+        }
+        assert_eq!(Shortcut::from_action("workspace:0"), None);
+        assert_eq!(Shortcut::from_action("nothing"), None);
     }
 }

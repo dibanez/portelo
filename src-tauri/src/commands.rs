@@ -394,6 +394,14 @@ pub async fn delete_service<R: Runtime>(
         Ok(())
     })?;
     store.delete_profile(&id)?;
+    // WKWebView keeps the profile in a data store named by the service UUID,
+    // not in the profile folder.
+    #[cfg(target_os = "macos")]
+    if let Ok(uuid) = uuid::Uuid::parse_str(&id) {
+        if let Err(e) = app.remove_data_store(*uuid.as_bytes()).await {
+            log::warn!("cannot remove the data store of service {id}: {e}");
+        }
+    }
     icons::remove(store.data_dir(), &id);
     icons::remove_custom(store.data_dir(), &id);
     Ok(config)
@@ -850,6 +858,8 @@ pub fn update_settings<R: Runtime>(
     })?;
     theme::apply(&app, theme);
     tray::refresh(&app);
+    #[cfg(target_os = "macos")]
+    crate::macos::refresh_menu(&app);
     Ok(config)
 }
 

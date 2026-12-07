@@ -63,12 +63,52 @@ impl CertificateInfo {
 
 /// SHA-256 fingerprint of a DER certificate, as shown by browsers and by
 /// `openssl x509 -fingerprint -sha256`.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn fingerprint(der: &[u8]) -> String {
     Sha256::digest(der)
         .iter()
         .map(|b| format!("{b:02X}"))
         .collect::<Vec<_>>()
         .join(":")
+}
+
+/// Host of a URL as certificates name it (IPv6 without brackets).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn host_of(url: &url::Url) -> Option<String> {
+    Some(match url.host()? {
+        url::Host::Ipv6(address) => address.to_string(),
+        host => host.to_string(),
+    })
+}
+
+/// DER bytes of the first certificate in a PEM text.
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+pub fn pem_to_der(pem: &str) -> Option<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let body = pem
+        .split("-----BEGIN CERTIFICATE-----")
+        .nth(1)?
+        .split("-----END CERTIFICATE-----")
+        .next()?;
+    let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+    STANDARD.decode(compact).ok().filter(|der| !der.is_empty())
+}
+
+/// ISO 8601 date (UTC) of a time in seconds since 1970; `None` if unset.
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+pub fn iso_date(seconds: f64) -> Option<String> {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return None;
+    }
+    let seconds = seconds as i64;
+    let (y, m, d) = crate::backup::civil_from_days(seconds.div_euclid(86_400));
+    let s = seconds.rem_euclid(86_400);
+    Some(format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        s / 3600,
+        s % 3600 / 60,
+        s % 60
+    ))
 }
 
 #[cfg(test)]
@@ -120,6 +160,30 @@ mod tests {
                 "host": "h", "fingerprint": "AA", "subject": "CN=h",
                 "problems": ["unknownAuthority", "otherName"], "changed": true
             })
+        );
+    }
+
+    #[test]
+    fn reads_certificates_from_pem() {
+        let pem = "-----BEGIN CERTIFICATE-----\r\nYWJj\r\n-----END CERTIFICATE-----\r\n";
+        assert_eq!(pem_to_der(pem).as_deref(), Some(&b"abc"[..]));
+        assert_eq!(pem_to_der("not a certificate"), None);
+        assert_eq!(
+            host_of(&url::Url::parse("https://[::1]:8443/").unwrap()).as_deref(),
+            Some("::1")
+        );
+    }
+
+    #[test]
+    fn formats_expiry_dates() {
+        assert_eq!(iso_date(0.0), None);
+        assert_eq!(
+            iso_date(1_796_601_600.5).as_deref(),
+            Some("2026-12-07T00:00:00Z")
+        );
+        assert_eq!(
+            iso_date(951_782_399.0).as_deref(),
+            Some("2000-02-28T23:59:59Z")
         );
     }
 }

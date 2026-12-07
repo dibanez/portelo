@@ -12,6 +12,8 @@ mod icons;
 mod idle;
 #[cfg(target_os = "linux")]
 mod linux_layout;
+#[cfg(target_os = "macos")]
+mod macos;
 mod media;
 mod navigation;
 mod network;
@@ -22,6 +24,8 @@ mod tray;
 mod updates;
 mod validation;
 mod views;
+#[cfg(target_os = "windows")]
+mod webview2;
 mod zoom;
 
 use std::path::PathBuf;
@@ -111,6 +115,10 @@ pub fn run() {
             theme::apply(app.handle(), app.state::<ConfigStore>().snapshot().theme);
             idle::start(app.handle().clone());
 
+            #[cfg(target_os = "macos")]
+            if let Err(e) = macos::install_menu(app.handle()) {
+                log::warn!("cannot install the menu bar: {e}");
+            }
             if let Err(e) = tray::install(app.handle()) {
                 log::warn!("no tray icon, closing the window will quit: {e}");
             }

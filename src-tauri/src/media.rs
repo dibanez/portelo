@@ -19,11 +19,13 @@ use crate::{
     views::MAIN_WEBVIEW,
 };
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const PERMISSION_EVENT: &str = "permission-request";
 pub const PERMISSION_DONE_EVENT: &str = "permission-request-done";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum MediaKind {
     Microphone,
     Camera,
@@ -32,6 +34,7 @@ pub enum MediaKind {
 
 /// What a request asks for; `None` for anything else (screen capture...),
 /// which is always denied.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn media_kind(audio: bool, video: bool) -> Option<MediaKind> {
     match (audio, video) {
         (true, true) => Some(MediaKind::MicrophoneAndCamera),
@@ -42,12 +45,14 @@ pub fn media_kind(audio: bool, video: bool) -> Option<MediaKind> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Decision {
     Allow,
     Deny,
     Ask,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn decide(permission: MediaPermission, kind: Option<MediaKind>) -> Decision {
     match (kind, permission) {
         (None, _) | (_, MediaPermission::Deny) => Decision::Deny,
@@ -77,12 +82,14 @@ struct DonePayload {
 /// Open prompts. The engine's request objects live on the main thread (see
 /// `pending`); this list is what the commands and the UI see.
 #[derive(Default)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct MediaRequests {
     next_id: AtomicU64,
     prompts: Mutex<Vec<PermissionPrompt>>,
 }
 
 impl MediaRequests {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn open(&self, service_id: &str, kind: MediaKind, origin: &str) -> PermissionPrompt {
         let prompt = PermissionPrompt {
             id: self.next_id.fetch_add(1, Ordering::Relaxed) + 1,
@@ -157,6 +164,7 @@ pub fn cancel_service<R: Runtime>(app: &AppHandle<R>, service_id: &str) {
     resolve(app, prompts, false);
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn emit_prompt<R: Runtime>(app: &AppHandle<R>, prompt: &PermissionPrompt) {
     if let Err(e) = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), PERMISSION_EVENT, prompt) {
         log::warn!("cannot emit permission request: {e}");

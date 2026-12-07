@@ -58,6 +58,25 @@ pub struct Texts {
     pub popup_of: &'static str,
     pub a_service: &'static str,
     pub not_secure: &'static str,
+    /// The macOS "Go" menu, which carries the keyboard shortcuts.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub menu: MenuTexts,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct MenuTexts {
+    pub go: &'static str,
+    pub workspace: &'static str,
+    pub next_service: &'static str,
+    pub previous_service: &'static str,
+    pub reload: &'static str,
+    pub find: &'static str,
+    pub quick_switch: &'static str,
+    pub zoom_in: &'static str,
+    pub zoom_out: &'static str,
+    pub zoom_reset: &'static str,
+    pub back: &'static str,
+    pub forward: &'static str,
 }
 
 pub fn texts(language: Language) -> &'static Texts {
@@ -69,6 +88,20 @@ pub fn texts(language: Language) -> &'static Texts {
             popup_of: "Ventana emergente de",
             a_service: "un servicio",
             not_secure: "no seguro",
+            menu: MenuTexts {
+                go: "Ir",
+                workspace: "Espacio",
+                next_service: "Servicio siguiente",
+                previous_service: "Servicio anterior",
+                reload: "Recargar",
+                find: "Buscar en la página",
+                quick_switch: "Ir a un servicio…",
+                zoom_in: "Ampliar",
+                zoom_out: "Reducir",
+                zoom_reset: "Tamaño real",
+                back: "Atrás",
+                forward: "Adelante",
+            },
         },
         Language::En => &Texts {
             do_not_disturb: "Do not disturb",
@@ -77,6 +110,20 @@ pub fn texts(language: Language) -> &'static Texts {
             popup_of: "Popup window of",
             a_service: "a service",
             not_secure: "not secure",
+            menu: MenuTexts {
+                go: "Go",
+                workspace: "Workspace",
+                next_service: "Next service",
+                previous_service: "Previous service",
+                reload: "Reload",
+                find: "Find in page",
+                quick_switch: "Go to a service…",
+                zoom_in: "Zoom in",
+                zoom_out: "Zoom out",
+                zoom_reset: "Actual size",
+                back: "Back",
+                forward: "Forward",
+            },
         },
     }
 }
