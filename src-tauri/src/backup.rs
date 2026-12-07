@@ -118,10 +118,58 @@ pub struct ImportSummary {
     pub services: usize,
     /// Services skipped because the workspace already has them.
     pub skipped: usize,
-    /// Added services that allow the microphone and camera, or trust a
-    /// certificate: worth a look before importing a file from someone else.
-    pub sensitive: usize,
+    /// Options of the added services that weaken a protection. A crafted
+    /// file could use them against the user, so each one is listed and they
+    /// are only kept when the user asks for it.
+    pub sensitive: Vec<SensitiveOption>,
     pub settings: Option<ExportedSettings>,
+}
+
+/// One option of an imported service that lowers a protection.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum SensitiveOption {
+    /// Trusts a certificate the web engine rejects.
+    Certificate {
+        service: String,
+        host: String,
+        fingerprint: String,
+    },
+    /// Uses the microphone and camera without asking, on this origin.
+    Media { service: String, origin: String },
+    /// Sends its traffic through this proxy.
+    Proxy { service: String, proxy: String },
+}
+
+fn sensitive_options(service: &ExportedService) -> Vec<SensitiveOption> {
+    let name = || service.name.clone();
+    let mut options: Vec<SensitiveOption> = service
+        .trusted_certificates
+        .iter()
+        .map(|c| SensitiveOption::Certificate {
+            service: name(),
+            host: c.host.clone(),
+            fingerprint: c.fingerprint.clone(),
+        })
+        .collect();
+    if service.media_permission == MediaPermission::Allow {
+        let origin = service
+            .media_origin
+            .clone()
+            .or_else(|| web_origin(&service.url))
+            .unwrap_or_default();
+        options.push(SensitiveOption::Media {
+            service: name(),
+            origin,
+        });
+    }
+    if let Some(proxy) = &service.proxy {
+        options.push(SensitiveOption::Proxy {
+            service: name(),
+            proxy: proxy.clone(),
+        });
+    }
+    options
 }
 
 /// Images to store once the imported configuration has been saved.
@@ -338,12 +386,20 @@ fn invalid(reason: &str) -> AppError {
 /// workspace joins an existing one with the same name; a service that
 /// workspace already has (same name and address) is skipped, so importing
 /// the same file twice adds nothing. Settings are left to the caller.
-pub fn apply(config: &mut AppConfig, file: &ExportFile) -> (ImportSummary, ImportImages) {
+///
+/// Trusted certificates, microphone and camera allowed without asking, and
+/// proxies are only kept with `keep_sensitive`; otherwise those services
+/// trust no certificate, ask for the devices and use the system proxy.
+pub fn apply(
+    config: &mut AppConfig,
+    file: &ExportFile,
+    keep_sensitive: bool,
+) -> (ImportSummary, ImportImages) {
     let mut summary = ImportSummary {
         workspaces: 0,
         services: 0,
         skipped: 0,
-        sensitive: 0,
+        sensitive: Vec::new(),
         settings: file.settings.clone(),
     };
     let mut images = ImportImages::default();
@@ -377,11 +433,8 @@ pub fn apply(config: &mut AppConfig, file: &ExportFile) -> (ImportSummary, Impor
                 continue;
             }
             let id = new_id();
-            if service.media_permission == MediaPermission::Allow
-                || !service.trusted_certificates.is_empty()
-            {
-                summary.sensitive += 1;
-            }
+            summary.sensitive.extend(sensitive_options(service));
+            let keep = |allowed: bool| keep_sensitive || !allowed;
             if let Some(icon) = service.icon.as_deref().and_then(|i| decode_image(i).ok()) {
                 images.icons.push((id.clone(), icon));
             }
@@ -393,13 +446,21 @@ pub fn apply(config: &mut AppConfig, file: &ExportFile) -> (ImportSummary, Impor
                 catalog_id: service.catalog_id.clone(),
                 zoom: service.zoom,
                 muted: service.muted,
-                media_permission: service.media_permission,
+                media_permission: if keep(service.media_permission == MediaPermission::Allow) {
+                    service.media_permission
+                } else {
+                    MediaPermission::Ask
+                },
                 media_origin: service.media_origin.clone(),
                 keep_loaded: service.keep_loaded,
                 audio_muted: service.audio_muted,
                 disabled: service.disabled,
-                trusted_certificates: service.trusted_certificates.clone(),
-                proxy: service.proxy.clone(),
+                trusted_certificates: if keep_sensitive {
+                    service.trusted_certificates.clone()
+                } else {
+                    Vec::new()
+                },
+                proxy: service.proxy.clone().filter(|_| keep_sensitive),
                 user_agent: service.user_agent.clone(),
             });
             summary.services += 1;
@@ -532,13 +593,30 @@ mod tests {
         let file = parse(&serde_json::to_string(&export(&source, &dir)).unwrap()).unwrap();
 
         let mut target = AppConfig::default();
-        let (summary, images) = apply(&mut target, &file);
+        let (summary, images) = apply(&mut target, &file, true);
         // "Personal" joins the default workspace; "Work" is new.
         assert_eq!(target.workspaces.len(), 2);
         assert_eq!(summary.workspaces, 1);
         assert_eq!(summary.services, 2);
         assert_eq!(summary.skipped, 0);
-        assert_eq!(summary.sensitive, 2);
+        assert_eq!(
+            summary.sensitive,
+            vec![
+                SensitiveOption::Media {
+                    service: "Chat".into(),
+                    origin: "https://chat.example.com".into()
+                },
+                SensitiveOption::Proxy {
+                    service: "Chat".into(),
+                    proxy: "socks5://127.0.0.1:1080".into()
+                },
+                SensitiveOption::Certificate {
+                    service: "Panel".into(),
+                    host: "panel.lan".into(),
+                    fingerprint: FINGERPRINT.into()
+                },
+            ]
+        );
         assert_eq!(images.logos.len(), 1);
         assert_eq!(images.icons.len(), 1);
         let chat = target.services.iter().find(|s| s.name == "Chat").unwrap();
@@ -554,7 +632,7 @@ mod tests {
         assert!(panel.trusts_certificate("panel.lan", FINGERPRINT));
 
         // Importing the same file again adds nothing.
-        let (again, _) = apply(&mut target, &file);
+        let (again, _) = apply(&mut target, &file, true);
         assert_eq!((again.workspaces, again.services, again.skipped), (0, 0, 2));
         assert_eq!(target.services.len(), 2);
 
@@ -565,6 +643,22 @@ mod tests {
         );
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(stored);
+    }
+
+    #[test]
+    fn leaves_out_weakened_protections_unless_asked() {
+        let (source, dir) = sample();
+        let file = parse(&serde_json::to_string(&export(&source, &dir)).unwrap()).unwrap();
+        let mut target = AppConfig::default();
+        let (summary, _) = apply(&mut target, &file, false);
+        // They are still listed, so the user knows what was left out.
+        assert_eq!(summary.sensitive.len(), 3);
+        for service in &target.services {
+            assert!(service.trusted_certificates.is_empty());
+            assert_eq!(service.media_permission, MediaPermission::Ask);
+            assert_eq!(service.proxy, None);
+        }
+        let _ = fs::remove_dir_all(dir);
     }
 
     fn file_with(service: serde_json::Value) -> String {

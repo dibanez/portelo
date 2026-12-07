@@ -116,6 +116,11 @@ export interface ExportedSettings {
   language: Language | null;
 }
 
+export type SensitiveOption =
+  | { kind: "certificate"; service: string; host: string; fingerprint: string }
+  | { kind: "media"; service: string; origin: string }
+  | { kind: "proxy"; service: string; proxy: string };
+
 /** What importing an export adds (or added). */
 export interface ImportSummary {
   /** New workspaces; the others join an existing one with the same name. */
@@ -123,8 +128,8 @@ export interface ImportSummary {
   services: number;
   /** Services the workspace already had, left out. */
   skipped: number;
-  /** Added services that allow the microphone and camera or trust a certificate. */
-  sensitive: number;
+  /** Options of the added services that lower a protection; kept only when asked. */
+  sensitive: SensitiveOption[];
   settings: ExportedSettings | null;
 }
 

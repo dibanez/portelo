@@ -1081,22 +1081,25 @@ pub fn preview_config_import<R: Runtime>(
 ) -> AppResult<ImportSummary> {
     ensure_main(&webview)?;
     let file = backup::parse(&content)?;
-    let (summary, _) = backup::apply(&mut store.snapshot(), &file);
+    let (summary, _) = backup::apply(&mut store.snapshot(), &file, true);
     Ok(summary)
 }
 
-/// Adds the workspaces and services of an export. Its settings are returned
-/// in the summary, for the interface to apply if the user wants them.
+/// Adds the workspaces and services of an export. Trusted certificates,
+/// devices allowed without asking and proxies are only kept with
+/// `keep_sensitive`. Its settings are returned in the summary, for the
+/// interface to apply if the user wants them.
 #[tauri::command]
 pub fn import_config<R: Runtime>(
     app: AppHandle<R>,
     webview: Webview<R>,
     store: State<'_, ConfigStore>,
     content: String,
+    keep_sensitive: bool,
 ) -> AppResult<ImportSummary> {
     ensure_main(&webview)?;
     let file = backup::parse(&content)?;
-    let ((summary, images), _) = store.update(|c| Ok(backup::apply(c, &file)))?;
+    let ((summary, images), _) = store.update(|c| Ok(backup::apply(c, &file, keep_sensitive)))?;
     backup::store_images(store.data_dir(), images);
     log::info!(
         "imported {} workspaces and {} services ({} skipped)",

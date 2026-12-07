@@ -84,7 +84,8 @@ export const api = {
   /** Saves the configuration to the downloads folder; returns the file's path. */
   exportConfig: () => invoke<string>("export_config"),
   previewConfigImport: (content: string) => invoke<ImportSummary>("preview_config_import", { content }),
-  importConfig: (content: string) => invoke<ImportSummary>("import_config", { content }),
+  importConfig: (content: string, keepSensitive: boolean) =>
+    invoke<ImportSummary>("import_config", { content, keepSensitive }),
   setServiceNetwork: (id: string, proxy: string, userAgent: string) =>
     invoke<AppConfig>("set_service_network", { id, proxy, userAgent }),
   trustCertificate: (id: string, host: string, fingerprint: string) =>

@@ -27,7 +27,7 @@ In scope, for example:
 - the icon downloader reaching addresses on your network;
 - a certificate being trusted without the user accepting it on the error card;
 - an update that is not signed by the project being installed;
-- an imported configuration file storing values the interface would refuse.
+- an imported configuration file storing values the interface would refuse, or keeping a trusted certificate, a device permission or a proxy the user did not choose to keep.
 
 Out of scope:
 

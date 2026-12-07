@@ -122,6 +122,7 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 2. On another computer (or with `PORTELO_DATA_DIR` pointing to an empty folder), *Import…* that file: the preview counts what will be added; after *Import*, every service is there with its icon, signed out. With *Also apply its settings* ticked, the theme and language change too.
 3. Import the same file again: nothing is added and the preview says the services are already there.
 4. Import a file that is not an export (any other JSON): it is refused and nothing changes.
+5. Import an export with a trusted certificate, a proxy and a service allowed to use the microphone: the preview lists each one. Without *Keep them*, those services ask for the devices, use the system proxy and show the certificate error card; with it, they keep the three.
 
 ## Not yet verified
 

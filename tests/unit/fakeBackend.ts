@@ -88,7 +88,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       throw { code: "import_invalid", message: "not JSON" };
     }
     if (file.format !== "portelo-config") throw { code: "import_invalid", message: "not an export" };
-    const summary = { workspaces: 0, services: 0, skipped: 0, sensitive: 0, settings: file.settings ?? null };
+    const summary = { workspaces: 0, services: 0, skipped: 0, sensitive: [] as unknown[], settings: file.settings ?? null };
     for (const imported of file.workspaces ?? []) {
       let workspace = into.workspaces.find((w) => w.name.toLowerCase() === imported.name.toLowerCase());
       if (!workspace) {
@@ -101,7 +101,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
           summary.skipped++;
           continue;
         }
-        if (s.mediaPermission === "allow") summary.sensitive++;
+        if (s.mediaPermission === "allow") summary.sensitive.push({ kind: "media", service: s.name, origin: new URL(s.url).origin });
         into.services.push(service(newId("s"), workspace.id, { name: s.name, url: s.url }));
         summary.services++;
       }

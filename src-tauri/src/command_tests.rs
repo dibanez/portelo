@@ -969,24 +969,38 @@ fn previews_and_imports_an_export() {
     let preview = h.ok("preview_config_import", json!({ "content": export }));
     assert_eq!(preview["workspaces"], 1);
     assert_eq!(preview["services"], 2);
-    assert_eq!(preview["sensitive"], 1);
+    assert_eq!(
+        preview["sensitive"],
+        json!([{ "kind": "media", "service": "Panel", "origin": "https://panel.lan" }])
+    );
     assert_eq!(preview["settings"]["theme"], "dark");
     // The preview changes nothing.
     let state = h.ok("get_state", json!({}));
     assert_eq!(state["config"]["services"], json!([]));
 
-    let summary = h.ok("import_config", json!({ "content": export }));
+    let summary = h.ok(
+        "import_config",
+        json!({ "content": export, "keepSensitive": false }),
+    );
     assert_eq!(summary["services"], 2);
     let config = &h.ok("get_state", json!({}))["config"];
     assert_eq!(config["workspaces"].as_array().unwrap().len(), 2);
     assert_eq!(config["services"][0]["url"], "https://chat.example.com/");
+    // Unless asked, a device permission in the file is not kept.
+    assert!(config["services"][1].get("mediaPermission").is_none());
     // Settings are left to the interface.
     assert!(config.get("theme").is_none());
 
-    let again = h.ok("import_config", json!({ "content": export }));
+    let again = h.ok(
+        "import_config",
+        json!({ "content": export, "keepSensitive": true }),
+    );
     assert_eq!(again["skipped"], 2);
     assert_eq!(
-        h.error_code("import_config", json!({ "content": "{}" })),
+        h.error_code(
+            "import_config",
+            json!({ "content": "{}", "keepSensitive": false })
+        ),
         "import_invalid"
     );
 }

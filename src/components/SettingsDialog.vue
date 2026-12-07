@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { localeTag, t } from "../lib/i18n";
 import { errorMessage } from "../lib/messages";
 import { store } from "../lib/store";
-import type { ImportSummary, Language, MemoryUsage, Theme } from "../lib/types";
+import type { ImportSummary, Language, MemoryUsage, SensitiveOption, Theme } from "../lib/types";
 import ModalDialog from "./ModalDialog.vue";
 
 const emit = defineEmits<{ close: [] }>();
@@ -70,6 +70,18 @@ const backupMessage = ref<{ text: string; failed: boolean } | null>(null);
 /** File chosen for import and what it would add, while it waits for an answer. */
 const pendingImport = ref<{ content: string; summary: ImportSummary } | null>(null);
 const importSettings = ref(false);
+const keepSensitive = ref(false);
+
+function describeSensitive(option: SensitiveOption): string {
+  switch (option.kind) {
+    case "certificate":
+      return t("{service}: confía en el certificado de {host} con la huella {fingerprint}", option);
+    case "media":
+      return t("{service}: usa el micrófono y la cámara sin preguntar en {origin}", option);
+    case "proxy":
+      return t("{service}: navega a través del proxy {proxy}", option);
+  }
+}
 const backupBusy = ref(false);
 
 async function exportConfig() {
@@ -99,6 +111,7 @@ async function pickImport(event: Event) {
     const content = await file.text();
     pendingImport.value = { content, summary: await store.previewImport(content) };
     importSettings.value = false;
+    keepSensitive.value = false;
   } catch (e) {
     backupMessage.value = { text: errorMessage(e), failed: true };
   }
@@ -109,7 +122,7 @@ async function confirmImport() {
   if (!pending) return;
   backupBusy.value = true;
   try {
-    const summary = await store.importConfig(pending.content, importSettings.value);
+    const summary = await store.importConfig(pending.content, importSettings.value, keepSensitive.value);
     pendingImport.value = null;
     // The form shows what is stored now, so saving it keeps the imported settings.
     const config = store.state.config;
@@ -317,14 +330,18 @@ onMounted(refreshMemory);
               {{ t("Servicios que ya tienes (no se repiten): {n}", { n: pendingImport.summary.skipped }) }}
             </li>
           </ul>
-          <p v-if="pendingImport.summary.sensitive > 0" class="text-xs text-clay" data-import-sensitive>
-            {{
-              t(
-                "{n} de ellos pueden usar el micrófono y la cámara sin preguntar o confían en un certificado. Importa solo ficheros que hayas creado tú.",
-                { n: pendingImport.summary.sensitive },
-              )
-            }}
-          </p>
+          <div v-if="pendingImport.summary.sensitive.length > 0" class="space-y-1.5 rounded-lg bg-clay/10 px-2.5 py-2 text-xs" data-import-sensitive>
+            <p class="font-medium text-clay">
+              {{ t("El fichero rebaja estas protecciones. Si no lo has creado tú, no las conserves:") }}
+            </p>
+            <ul class="list-disc space-y-0.5 break-all pl-4 text-navy-800">
+              <li v-for="(option, index) in pendingImport.summary.sensitive" :key="index">{{ describeSensitive(option) }}</li>
+            </ul>
+            <label class="flex items-center gap-2">
+              <input v-model="keepSensitive" type="checkbox" data-field="import-sensitive" class="size-4 accent-sea-deep" />
+              {{ t("Conservarlas (si no, esos servicios preguntarán, usarán el proxy del sistema y no confiarán en esos certificados)") }}
+            </label>
+          </div>
           <label v-if="pendingImport.summary.settings" class="flex items-center gap-2 text-xs">
             <input v-model="importSettings" type="checkbox" data-field="import-settings" class="size-4 accent-sea-deep" />
             {{ t("Aplicar también sus ajustes (apariencia, idioma, vistas ocultas y enlaces)") }}

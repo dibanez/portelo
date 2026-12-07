@@ -811,13 +811,17 @@ describe("SettingsDialog", () => {
     expect(preview.text()).toContain("Servicios que se añaden: 2");
     expect(preview.text()).toContain("Espacios nuevos: 1");
     expect(preview.text()).toContain("Servicios que ya tienes (no se repiten): 1");
-    expect(dialog.find("[data-import-sensitive]").exists()).toBe(true);
+    expect(dialog.find("[data-import-sensitive]").text()).toContain(
+      "Calls: usa el micrófono y la cámara sin preguntar en https://calls.example",
+    );
     // The preview changes nothing.
     expect(backend.callsTo("import_config")).toHaveLength(0);
 
     await dialog.find('[data-field="import-settings"]').setValue(true);
+    await dialog.find('[data-field="import-sensitive"]').setValue(true);
     await dialog.find('[data-action="confirm-import"]').trigger("click");
     await flush();
+    expect(backend.callsTo("import_config")[0]).toMatchObject({ keepSensitive: true });
     expect(dialog.find("[data-import-preview]").exists()).toBe(false);
     expect(dialog.find("[data-backup-message]").text()).toBe("Servicios importados: 2. Tendrás que iniciar sesión en ellos.");
     expect(store.state.config?.workspaces.map((w) => w.name)).toEqual(["Work", "Home", "Side"]);
@@ -835,7 +839,7 @@ describe("SettingsDialog", () => {
     await chooseImport(dialog, EXPORT);
     await dialog.find('[data-action="confirm-import"]').trigger("click");
     await flush();
-    expect(backend.callsTo("import_config")).toHaveLength(1);
+    expect(backend.callsTo("import_config")).toEqual([{ content: EXPORT, keepSensitive: false }]);
     expect(backend.callsTo("update_settings")).toHaveLength(0);
 
     await chooseImport(dialog, '{"hello": "world"}');

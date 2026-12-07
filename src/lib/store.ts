@@ -589,10 +589,11 @@ export const store = {
 
   /**
    * Adds the workspaces and services of an export and, if asked, applies its
-   * settings (keeping those of this computer). Throws, so Settings can show why.
+   * settings (keeping those of this computer) and keeps the options that lower
+   * a protection (certificates, devices, proxies). Throws, so Settings can show why.
    */
-  async importConfig(content: string, applySettings: boolean): Promise<ImportSummary> {
-    const summary = await api.importConfig(content);
+  async importConfig(content: string, applySettings: boolean, keepSensitive: boolean): Promise<ImportSummary> {
+    const summary = await api.importConfig(content, keepSensitive);
     const config = state.config;
     if (applySettings && summary.settings && config) {
       await store.updateSettings({
