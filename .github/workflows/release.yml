@@ -262,6 +262,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mv packages/*.snap "packages/portelo_${GITHUB_REF_NAME#v}_amd64.snap"
+          # snapcraft may already have given the snap this name.
+          snap=$(ls packages/*.snap)
+          target="packages/portelo_${GITHUB_REF_NAME#v}_amd64.snap"
+          [ "$snap" = "$target" ] || mv "$snap" "$target"
           mv packages/portelo.flatpak "packages/portelo_${GITHUB_REF_NAME#v}_x86_64.flatpak"
           gh release upload "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --clobber
