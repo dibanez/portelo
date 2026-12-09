@@ -34,14 +34,11 @@ impl Language {
         }
         #[cfg(windows)]
         {
-            // Windows sets no LANG-style variables, so ask the system locale.
-            let mut name = [0u16; 85];
-            let length = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) };
-            if length > 0 {
-                let name = String::from_utf16_lossy(&name[..length as usize]);
-                if let Some(language) = Self::from_locale(&name) {
-                    return language;
-                }
+            // Windows sets no LANG-style variables: use the display language.
+            let primary = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
+            if primary == 0x0a {
+                // LANG_SPANISH
+                return Language::Es;
             }
         }
         Language::En
