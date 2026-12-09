@@ -56,22 +56,22 @@ const MAX_TRUSTED_RELOADS: u32 = 3;
 /// Matches counted by find in page; the UI shows "1000+" beyond it.
 #[cfg(target_os = "linux")]
 const MAX_FIND_MATCHES: u32 = 1000;
-/// Restores the browser-style pointer cursor in Telegram Web.
+
+/// Restores the browser-style cursor in Telegram Web.
 ///
 /// Tauri injects `window.isTauri = true` into every webview, and Telegram Web
-/// detects it and switches to a native-app cursor with
-/// `body.is-tauri { --custom-cursor: default }`. This override puts the pointer
-/// cursor back on interactive elements. A high-specificity `!important` rule
-/// beats Telegram's override; elements that set their own `--custom-cursor`
-/// (grabbing, ew-resize) keep their value. It runs before the document is
-/// parsed and on every navigation, so there is no arrow-cursor flash.
+/// detects it and sets `body.is-tauri { --custom-cursor: default }`. Unsetting
+/// the variable lets every rule fall back to its own default (pointer, text,
+/// arrows), and the drag classes (`cursor-grabbing`, `cursor-ew-resize`) keep
+/// their cursors. It runs before the document is parsed and on every
+/// navigation, so there is no arrow-cursor flash.
 const TELEGRAM_CURSOR_FIX_JS: &str = r#"
 (function () {
   function inject() {
     if (document.getElementById('portelo-cursor-fix')) return;
     var style = document.createElement('style');
     style.id = 'portelo-cursor-fix';
-    style.textContent = 'html body,html body.is-tauri{--custom-cursor:pointer!important}';
+    style.textContent = 'html body.is-tauri:not(.cursor-grabbing):not(.cursor-ew-resize){--custom-cursor:initial}';
     var target = document.head || document.documentElement;
     if (target) {
       target.appendChild(style);
