@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # A connection that never sends a request frees its thread.
+    timeout = 10
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
@@ -59,6 +62,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class TLSServer(http.server.ThreadingHTTPServer):
+    """Does each TLS handshake in the connection's own thread.
+
+    Wrapping the listening socket would do it inside accept(), on the one
+    thread that accepts connections: a client that opens a connection and
+    sends nothing (a browser warming one up, say) would block every other.
+    """
+
+    def __init__(self, address, handler, context):
+        super().__init__(address, handler)
+        self.context = context
+
+    def get_request(self):
+        sock, address = self.socket.accept()
+        return self.context.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), address
+
+    def handle_error(self, request, client_address):
+        # Clients that reject the self-signed certificate end the handshake.
+        if isinstance(sys.exc_info()[1], (ssl.SSLError, ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     tls = None
@@ -67,12 +93,13 @@ if __name__ == "__main__":
         tls = args[at + 1 : at + 3]
         del args[at : at + 3]
     port = int(args[0]) if args else 8765
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     scheme = "http"
     if tls:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(*tls)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
+        server = TLSServer(("127.0.0.1", port), Handler, context)
         scheme = "https"
+    else:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"Serving on {scheme}://127.0.0.1:{port}/isolation.html", flush=True)
     server.serve_forever()
