@@ -6,7 +6,7 @@
 // on headless machines). See docs/testing.md.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -131,6 +131,8 @@ before(async () => {
   start("tauri-driver", ["--port", String(port), "--native-port", String(nativePort)], {
     PORTELO_DATA_DIR: dataDir,
     XDG_CONFIG_HOME: join(homeDir, "config"),
+    // The application log goes under XDG_DATA_HOME, not the real one.
+    XDG_DATA_HOME: join(homeDir, "data"),
     // The tests read the Spanish interface, whatever the machine's locale.
     LANGUAGE: "es",
     // Fake microphones and cameras for the permission tests.
@@ -143,6 +145,11 @@ before(async () => {
 after(async () => {
   await quit();
   for (const child of children) child.kill();
+  // Keep the application log where CI can upload it when a test fails.
+  if (process.env.PORTELO_E2E_LOGS) {
+    const logs = join(homeDir, "data", "app.portelo.desktop", "logs");
+    if (existsSync(logs)) cpSync(logs, process.env.PORTELO_E2E_LOGS, { recursive: true, force: true });
+  }
   rmSync(dataDir, { recursive: true, force: true });
   rmSync(homeDir, { recursive: true, force: true });
 });
