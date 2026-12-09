@@ -26,7 +26,7 @@ impl Language {
     }
 
     /// The desktop language, from the usual environment variables or, on
-    /// Windows, from the user locale. Spanish and English are supported;
+    /// Windows, from the display language. Spanish and English are supported;
     /// anything else falls back to English.
     pub fn system() -> Language {
         if let Some(language) = Self::from_env(|name| std::env::var(name).ok()) {
@@ -35,7 +35,8 @@ impl Language {
         #[cfg(windows)]
         {
             // Windows sets no LANG-style variables: use the display language.
-            let primary = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
+            let primary =
+                unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
             if primary == 0x0a {
                 // LANG_SPANISH
                 return Language::Es;
