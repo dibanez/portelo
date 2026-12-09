@@ -56,6 +56,32 @@ const MAX_TRUSTED_RELOADS: u32 = 3;
 /// Matches counted by find in page; the UI shows "1000+" beyond it.
 #[cfg(target_os = "linux")]
 const MAX_FIND_MATCHES: u32 = 1000;
+/// Restores the browser-style pointer cursor in Telegram Web.
+///
+/// Tauri injects `window.isTauri = true` into every webview, and Telegram Web
+/// detects it and switches to a native-app cursor with
+/// `body.is-tauri { --custom-cursor: default }`. This override puts the pointer
+/// cursor back on interactive elements. A high-specificity `!important` rule
+/// beats Telegram's override; elements that set their own `--custom-cursor`
+/// (grabbing, ew-resize) keep their value. It runs before the document is
+/// parsed and on every navigation, so there is no arrow-cursor flash.
+const TELEGRAM_CURSOR_FIX_JS: &str = r#"
+(function () {
+  function inject() {
+    if (document.getElementById('portelo-cursor-fix')) return;
+    var style = document.createElement('style');
+    style.id = 'portelo-cursor-fix';
+    style.textContent = 'html body,html body.is-tauri{--custom-cursor:pointer!important}';
+    var target = document.head || document.documentElement;
+    if (target) {
+      target.appendChild(style);
+    } else {
+      document.addEventListener('DOMContentLoaded', inject);
+    }
+  }
+  inject();
+})();
+"#;
 
 /// Content area rectangle in logical pixels, relative to the window.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -502,6 +528,14 @@ impl ViewManager {
                     crate::macos::emit_navigation_state(&webview);
                 }
             });
+
+        // Telegram Web shows a native-app cursor when it detects Tauri; put the
+        // browser pointer cursor back (see TELEGRAM_CURSOR_FIX_JS).
+        let builder = if service.catalog_id.as_deref() == Some("telegram") {
+            builder.initialization_script(TELEGRAM_CURSOR_FIX_JS)
+        } else {
+            builder
+        };
 
         #[cfg(not(target_os = "linux"))]
         let builder = builder.on_permission_request(permission_handler());
