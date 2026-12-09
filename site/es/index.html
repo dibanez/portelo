@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portelo: tus servicios web, en una sola ventana</title>
+  <meta name="description" content="Portelo es una aplicación de escritorio libre y gratuita para Linux, Windows y macOS que reúne tus servicios web en una ventana, cada uno con su propia sesión.">
+  <link rel="icon" href="../assets/portelo-icon.svg" type="image/svg+xml">
+  <link rel="alternate" hreflang="en" href="../">
+  <link rel="alternate" hreflang="es" href="./">
+  <link rel="preload" href="../assets/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../assets/site.css">
+  <meta property="og:title" content="Portelo">
+  <meta property="og:description" content="Tus servicios web, en una sola ventana. Libre y gratuito, para Linux, Windows y macOS.">
+  <meta name="theme-color" content="#0b1424">
+  <script src="../assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+
+  <div class="band">
+    <header class="wrap site-header">
+      <a class="brand" href="./">
+        <img src="../assets/portelo-icon.svg" alt="" width="32" height="32">
+        Portelo
+      </a>
+      <nav class="site-nav" aria-label="Principal">
+        <a class="optional" href="#funciones">Funciones</a>
+        <a class="optional" href="#descargar">Descargar</a>
+        <a href="https://github.com/dibanez/portelo">GitHub</a>
+        <a class="lang" href="../" hreflang="en" lang="en">English</a>
+      </nav>
+    </header>
+
+    <div class="wrap hero">
+      <div class="hero-copy">
+        <h1>Tus servicios web, en una sola ventana.</h1>
+        <p class="lede">Portelo reúne tus chats, tu correo, tus paneles y tus herramientas internas, agrupados en espacios de trabajo. Cada uno tiene su propio perfil de navegador, así que puedes tener abiertas a la vez dos cuentas del mismo sitio.</p>
+        <div class="actions">
+          <a class="button" id="hero-download" href="#descargar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+            <span>Descargar Portelo</span>
+          </a>
+          <a class="quiet-link" href="#descargar">Otros sistemas y paquetes</a>
+        </div>
+        <p class="release-note" data-release>Libre y gratuito, con licencia MIT.</p>
+      </div>
+
+      <div class="demo-stage">
+        <p class="demo-hint" id="demo-hint">Esta ventana funciona: elige un espacio a la izquierda y después un servicio.</p>
+        <div class="window" id="demo" role="group" aria-labelledby="demo-hint">
+          <div class="titlebar" aria-hidden="true">Portelo</div>
+          <div class="app">
+            <nav class="rail" aria-label="Espacios de trabajo"></nav>
+            <nav class="sidebar" aria-label="Servicios"></nav>
+            <div class="content">
+              <div class="toolbar" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+                <span class="address"></span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+              </div>
+              <div class="page" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main id="main">
+    <section class="section wrap" id="funciones" aria-labelledby="features-title">
+      <div class="section-head">
+        <h2 id="features-title">Un sitio para todas las pestañas que nunca cierras</h2>
+        <p>Portelo es una aplicación de escritorio, no una extensión del navegador. Añades un servicio una vez y se queda ahí, con la sesión iniciada, sus notificaciones y sus mensajes sin leer.</p>
+      </div>
+      <ul class="features">
+        <li>
+          <h3>Sesiones separadas</h3>
+          <p>Cada servicio tiene sus propias cookies, almacenamiento y caché. Añade el mismo sitio dos veces y entra con una cuenta distinta en cada uno.</p>
+        </li>
+        <li>
+          <h3>Espacios de trabajo</h3>
+          <p>Agrupa los servicios como trabajas: lo personal, un cliente, el servidor de casa. Arrástralos para ordenarlos, o suelta un servicio en otro espacio para moverlo con su sesión.</p>
+        </li>
+        <li>
+          <h3>Un catálogo, o cualquier dirección</h3>
+          <p>Elige Slack, Telegram, Gmail, Notion, GitHub y muchos más de una lista. Las aplicaciones autoalojadas, como Grafana o Nextcloud, solo piden tu dirección, y cualquier otra cosa se añade por URL.</p>
+        </li>
+        <li>
+          <h3>Mensajes sin leer y notificaciones</h3>
+          <p>Mira lo pendiente por servicio, por espacio, en la bandeja del sistema y en el título de la ventana. Silencia un servicio, o todos con No molestar.</p>
+        </li>
+        <li>
+          <h3>Ligero de memoria</h3>
+          <p>Al arrancar solo se carga el servicio que abres. Los que llevas un rato sin mirar se pueden descargar solos, sin perder la sesión.</p>
+        </li>
+        <li>
+          <h3>Preparado para tus servidores</h3>
+          <p>Acepta un certificado autofirmado para un solo servicio después de comprobar su huella, y da a cualquier servicio su propio proxy o agente de usuario.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section wrap" aria-labelledby="keys-title">
+      <div class="section-head">
+        <h2 id="keys-title">Sin soltar el teclado</h2>
+        <p>Los atajos funcionan aunque el foco esté dentro de un servicio.</p>
+      </div>
+      <dl class="keys">
+        <div><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Ir a cualquier servicio por su nombre</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>1</kbd> … <kbd>9</kbd></dt><dd>Ir a un espacio</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>Tab</kbd></dt><dd>Siguiente servicio</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>F</kbd></dt><dd>Buscar en la página</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom, guardado por servicio</dd></div>
+        <div><dt><kbd>Alt</kbd><kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd></dt><dd>Atrás y adelante</dd></div>
+      </dl>
+    </section>
+
+    <section class="section wrap local" aria-labelledby="local-title">
+      <h2 id="local-title">Sin cuenta y sin nube nuestra</h2>
+      <div class="body">
+        <p>Tus espacios, servicios y sesiones se guardan en una carpeta de tu ordenador. Portelo no tiene servidor: lo único que descarga por su cuenta son los iconos de los servicios que añades y, una vez al día, si hay una versión nueva. Esa comprobación se puede desactivar.</p>
+        <p>Para pasar a otro ordenador, exporta la configuración a un archivo e impórtala allí. Las sesiones no se incluyen nunca, así que vuelves a iniciarlas.</p>
+      </div>
+    </section>
+
+    <section class="section wrap" id="descargar" aria-labelledby="download-title">
+      <div class="section-head">
+        <h2 id="download-title">Descargar</h2>
+        <p data-release>Libre y gratuito, con licencia MIT.</p>
+      </div>
+      <div class="downloads">
+        <div class="platform" id="platform-linux">
+          <div>
+            <h3>Linux</h3>
+            <p class="req">x86-64</p>
+          </div>
+          <ul class="files">
+            <li><a data-asset="appimage" href="https://github.com/dibanez/portelo/releases/latest">AppImage</a></li>
+            <li><a data-asset="deb" href="https://github.com/dibanez/portelo/releases/latest">.deb para Ubuntu y Debian</a></li>
+            <li><a data-asset="flatpak" href="https://github.com/dibanez/portelo/releases/latest">Flatpak</a></li>
+            <li><a data-asset="snap" href="https://github.com/dibanez/portelo/releases/latest">Snap</a></li>
+          </ul>
+          <p class="note">La AppImage se actualiza sola. Los demás paquetes los actualiza su gestor de paquetes.</p>
+        </div>
+        <div class="platform" id="platform-windows">
+          <div>
+            <h3>Windows</h3>
+            <p class="req">Windows 10 u 11</p>
+          </div>
+          <ul class="files">
+            <li><a data-asset="windows" href="https://github.com/dibanez/portelo/releases/latest">Instalador (.exe)</a></li>
+          </ul>
+          <p class="note">Se instala para tu usuario, sin permisos de administrador. El instalador aún no está firmado, así que SmartScreen avisa antes de ejecutarlo: elige <em>Más información</em> y después <em>Ejecutar de todas formas</em>.</p>
+        </div>
+        <div class="platform" id="platform-macos">
+          <div>
+            <h3>macOS</h3>
+            <p class="req">macOS 14 o posterior</p>
+          </div>
+          <ul class="files">
+            <li><a data-asset="dmg" href="https://github.com/dibanez/portelo/releases/latest">Imagen de disco (.dmg)</a></li>
+          </ul>
+          <p class="note">Para Apple silicon e Intel. Esta versión aún no se ha probado en un Mac real y no está firmada por Apple: la primera vez, permítela en <em>Ajustes del Sistema</em>, <em>Privacidad y seguridad</em>.</p>
+        </div>
+      </div>
+      <p class="build-note">¿Prefieres compilarlo tú? El <a href="https://github.com/dibanez/portelo/blob/main/README.es.md">README</a> explica cómo, y cada versión lista sus archivos en <a href="https://github.com/dibanez/portelo/releases">GitHub</a>.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Portelo es software libre con licencia MIT.</span>
+      <a href="https://github.com/dibanez/portelo">Código fuente</a>
+      <a href="https://github.com/dibanez/portelo/issues">Informar de un problema</a>
+      <a class="end" href="../" hreflang="en" lang="en">Read in English</a>
+    </div>
+  </footer>
+</body>
+</html>
