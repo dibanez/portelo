@@ -57,6 +57,32 @@ const MAX_TRUSTED_RELOADS: u32 = 3;
 #[cfg(target_os = "linux")]
 const MAX_FIND_MATCHES: u32 = 1000;
 
+/// Restores the browser-style cursor in Telegram Web.
+///
+/// Tauri injects `window.isTauri = true` into every webview, and Telegram Web
+/// detects it and sets `body.is-tauri { --custom-cursor: default }`. Unsetting
+/// the variable lets every rule fall back to its own default (pointer, text,
+/// arrows), and the drag classes (`cursor-grabbing`, `cursor-ew-resize`) keep
+/// their cursors. It runs before the document is parsed and on every
+/// navigation, so there is no arrow-cursor flash.
+const TELEGRAM_CURSOR_FIX_JS: &str = r#"
+(function () {
+  function inject() {
+    if (document.getElementById('portelo-cursor-fix')) return;
+    var style = document.createElement('style');
+    style.id = 'portelo-cursor-fix';
+    style.textContent = 'html body.is-tauri:not(.cursor-grabbing):not(.cursor-ew-resize){--custom-cursor:initial}';
+    var target = document.head || document.documentElement;
+    if (target) {
+      target.appendChild(style);
+    } else {
+      document.addEventListener('DOMContentLoaded', inject);
+    }
+  }
+  inject();
+})();
+"#;
+
 /// Content area rectangle in logical pixels, relative to the window.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Bounds {
@@ -502,6 +528,14 @@ impl ViewManager {
                     crate::macos::emit_navigation_state(&webview);
                 }
             });
+
+        // Telegram Web shows a native-app cursor when it detects Tauri; put the
+        // browser pointer cursor back (see TELEGRAM_CURSOR_FIX_JS).
+        let builder = if service.catalog_id.as_deref() == Some("telegram") {
+            builder.initialization_script(TELEGRAM_CURSOR_FIX_JS)
+        } else {
+            builder
+        };
 
         #[cfg(not(target_os = "linux"))]
         let builder = builder.on_permission_request(permission_handler());
