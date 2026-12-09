@@ -25,13 +25,27 @@ impl Language {
         }
     }
 
-    /// The desktop language, from the usual environment variables. Spanish
-    /// and English are supported; anything else falls back to English.
+    /// The desktop language, from the usual environment variables or, on
+    /// Windows, from the display language. Spanish and English are supported;
+    /// anything else falls back to English.
     pub fn system() -> Language {
-        Self::from_env(|name| std::env::var(name).ok())
+        if let Some(language) = Self::from_env(|name| std::env::var(name).ok()) {
+            return language;
+        }
+        #[cfg(windows)]
+        {
+            // Windows sets no LANG-style variables: use the display language.
+            let primary =
+                unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
+            if primary == 0x0a {
+                // LANG_SPANISH
+                return Language::Es;
+            }
+        }
+        Language::En
     }
 
-    fn from_env(var: impl Fn(&str) -> Option<String>) -> Language {
+    fn from_env(var: impl Fn(&str) -> Option<String>) -> Option<Language> {
         for name in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
             let Some(value) = var(name).filter(|v| !v.is_empty()) else {
                 continue;
@@ -39,13 +53,13 @@ impl Language {
             // LANGUAGE is a priority list such as "es:en".
             for locale in value.split(':') {
                 if let Some(language) = Self::from_locale(locale) {
-                    return language;
+                    return Some(language);
                 }
             }
             // A set variable with another language ("fr_FR", "C") decides.
-            return Language::En;
+            return Some(Language::En);
         }
-        Language::En
+        None
     }
 }
 
@@ -163,21 +177,21 @@ mod tests {
         };
         assert_eq!(
             Language::from_env(env(&[("LANG", "es_ES.UTF-8")])),
-            Language::Es
+            Some(Language::Es)
         );
         assert_eq!(
             Language::from_env(env(&[("LANGUAGE", "fr:es"), ("LANG", "en_US")])),
-            Language::Es
+            Some(Language::Es)
         );
         assert_eq!(
             Language::from_env(env(&[("LC_ALL", "en_US.UTF-8"), ("LANG", "es_ES")])),
-            Language::En
+            Some(Language::En)
         );
         assert_eq!(
             Language::from_env(env(&[("LANGUAGE", ""), ("LANG", "C")])),
-            Language::En
+            Some(Language::En)
         );
-        assert_eq!(Language::from_env(env(&[])), Language::En);
+        assert_eq!(Language::from_env(env(&[])), None);
     }
 
     #[test]
