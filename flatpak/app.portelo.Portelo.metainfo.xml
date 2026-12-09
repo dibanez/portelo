@@ -32,6 +32,9 @@
       <li xml:lang="es">Proxy, agente de usuario y certificados de confianza por servicio</li>
     </ul>
   </description>
+  <url type="homepage">https://dibanez.github.io/portelo/</url>
+  <url type="bugtracker">https://github.com/dibanez/portelo/issues</url>
+  <url type="vcs-browser">https://github.com/dibanez/portelo</url>
   <launchable type="desktop-id">app.portelo.Portelo.desktop</launchable>
   <provides>
     <binary>portelo</binary>
@@ -53,6 +56,11 @@
     <content_attribute id="social-contacts">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.1.1" date="2026-12-09">
+      <description>
+        <p>On Windows, the interface now follows the display language of the desktop. Buttons show a pointer cursor, and a page whose self-signed certificate you trusted loads more reliably.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-07">
       <description>
         <p>First release.</p>

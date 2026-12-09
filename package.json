@@ -1,7 +1,7 @@
 {
   "name": "portelo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Your web services, in a single window",
   "license": "MIT",
   "type": "module",

@@ -1,6 +1,6 @@
 [package]
 name = "portelo"
-version = "0.1.0"
+version = "0.1.1"
 description = "Portelo: your web services in a single window"
 license = "MIT"
 edition = "2021"
