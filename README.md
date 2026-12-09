@@ -10,6 +10,10 @@
   English · <a href="README.es.md">Español</a>
 </p>
 
+<p align="center">
+  <a href="https://dibanez.github.io/portelo/">Website and downloads</a>
+</p>
+
 Portelo is an open source desktop app that brings web services such as Slack, Telegram, Grafana or your internal dashboards together in one window. Services are grouped into workspaces, and you can sign in to several accounts of the same service at once: each one gets its own isolated, persistent browser profile.
 
 It is built with **Rust + Tauri 2** (window and webviews) and **Vue 3 + TypeScript + Vite + Tailwind CSS** (interface). Linux (Ubuntu) is the main platform; Windows and macOS builds exist but are not verified yet (see [Platform support](#platform-support)).
