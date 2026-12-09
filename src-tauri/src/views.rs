@@ -1039,20 +1039,23 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
             let service = config.service(&id_tls).ok();
             let info = certificate_info(uri, cert, flags, service);
             if let (Some(info), Some(service), Some(context)) = (&info, service, view.context()) {
-                let attempt = {
+                // Only failures of a trusted certificate count: the one that
+                // showed the error card before it was trusted does not.
+                let attempt = if info.can_be_trusted()
+                    && service.trusts_certificate(&info.host, &info.fingerprint)
+                {
                     let mut attempts = attempts.borrow_mut();
                     let count = attempts.entry(info.fingerprint.clone()).or_default();
                     *count += 1;
                     *count
+                } else {
+                    u32::MAX
                 };
-                if info.can_be_trusted()
-                    && service.trusts_certificate(&info.host, &info.fingerprint)
-                    && attempt <= MAX_TRUSTED_RELOADS
-                {
+                if attempt <= MAX_TRUSTED_RELOADS {
                     log::info!("service {id_tls}: trusted certificate of {}", info.host);
                     context.allow_tls_certificate_for_host(cert, &info.host);
                     let (view, uri) = (view.clone(), uri.to_string());
-                    let delay = std::time::Duration::from_millis(200 * u64::from(attempt - 1));
+                    let delay = std::time::Duration::from_millis(200 * u64::from(attempt));
                     gtk::glib::timeout_add_local_once(delay, move || view.load_uri(&uri));
                     return true;
                 }
