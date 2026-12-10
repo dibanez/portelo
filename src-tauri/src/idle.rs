@@ -102,7 +102,8 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryUsage {
-    /// Proportional memory (PSS) of Portelo and its web engine processes.
+    /// Memory of Portelo and its web engine processes: proportional memory
+    /// (PSS) on Linux, private memory on Windows.
     pub total_bytes: u64,
     /// Engine processes counted.
     pub processes: usize,
@@ -142,7 +143,77 @@ pub fn memory_usage() -> Option<MemoryUsage> {
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Memory of this process and all its descendants: WebView2 runs its
+/// browser process as a child of Portelo, and that one starts the rest.
+#[cfg(target_os = "windows")]
+pub fn memory_usage() -> Option<MemoryUsage> {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+                TH32CS_SNAPPROCESS,
+            },
+            ProcessStatus::{
+                GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+            },
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+    };
+
+    let me = std::process::id();
+    let mut parents: HashMap<u32, Vec<u32>> = HashMap::new();
+    // SAFETY: a process snapshot walked with a correctly sized entry, then
+    // closed.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            parents
+                .entry(entry.th32ParentProcessID)
+                .or_default()
+                .push(entry.th32ProcessID);
+            more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    let tree = descendants(me, &parents);
+    let private_bytes = |pid: u32| -> Option<u64> {
+        // SAFETY: the handle is only used to read the counters, then closed.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut counters = PROCESS_MEMORY_COUNTERS_EX {
+                cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+                ..Default::default()
+            };
+            let read = GetProcessMemoryInfo(
+                process,
+                (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX)
+                    .cast::<PROCESS_MEMORY_COUNTERS>(),
+                counters.cb,
+            );
+            let _ = CloseHandle(process);
+            read.ok().map(|()| counters.PrivateUsage as u64)
+        }
+    };
+    let total_bytes = tree
+        .iter()
+        .chain(std::iter::once(&me))
+        .filter_map(|pid| private_bytes(*pid))
+        .sum();
+    Some(MemoryUsage {
+        total_bytes,
+        processes: tree.len(),
+    })
+}
+
+/// WKWebView runs its web content processes as XPC services that are not
+/// children of Portelo, and only a private API tells which ones are its own.
+#[cfg(target_os = "macos")]
 pub fn memory_usage() -> Option<MemoryUsage> {
     None
 }
@@ -167,7 +238,7 @@ fn pss_bytes(rollup: &str) -> Option<u64> {
     Some(kb * 1024)
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn descendants(root: u32, parents: &HashMap<u32, Vec<u32>>) -> Vec<u32> {
     let mut found = Vec::new();
     let mut pending = vec![root];
@@ -223,7 +294,7 @@ mod tests {
         assert!(descendants(6, &parents).is_empty());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn measures_this_process() {
         let usage = memory_usage().expect("readable /proc");
