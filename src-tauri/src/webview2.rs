@@ -10,19 +10,22 @@ use std::{cell::RefCell, rc::Rc};
 use tauri::{AppHandle, Manager, Runtime, Webview};
 use url::Url;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, CoTaskMemPWSTR, HistoryChangedEventHandler,
-    Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, NotificationReceivedEventHandler,
-    ServerCertificateErrorDetectedEventHandler,
+    AcceleratorKeyPressedEventHandler, CoTaskMemPWSTR, FindMatchCountChangedEventHandler,
+    FindStartCompletedHandler, HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NotificationReceivedEventHandler, ServerCertificateErrorDetectedEventHandler,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
-use windows_core::{Interface, PWSTR};
+use windows_core::{Interface, HSTRING, PWSTR};
 
 use crate::{
     certificates::{CertificateInfo, CertificateProblem},
     config::ConfigStore,
     error::AppResult,
-    views::{emit_navigation, forward_shortcut, service_id_from_label, ViewManager, ViewStatus},
+    views::{
+        emit_find_result, emit_navigation, forward_shortcut, service_id_from_label, ViewManager,
+        ViewStatus, MAX_FIND_MATCHES,
+    },
 };
 
 /// Attaches the handlers to a service webview. Failures are logged: the
@@ -183,6 +186,20 @@ unsafe fn attach_to<R: Runtime>(
         )?;
     }
 
+    // Find in page: the match count, for the find bar.
+    if let Ok(find) = core.cast::<ICoreWebView2_28>().and_then(|core| core.Find()) {
+        let (app, id) = (app.clone(), service_id.clone());
+        find.add_MatchCountChanged(
+            &FindMatchCountChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(find) = sender {
+                    emit_find_result(&app, &id, match_count(&find));
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+
     // Portelo shortcuts take precedence over the page's own.
     {
         let app = app.clone();
@@ -236,6 +253,87 @@ pub fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResu
         }
     })?;
     Ok(())
+}
+
+/// Finds `query` in a service's page, as `views::find_in_page` describes.
+/// WebView2 highlights every match and scrolls to the active one; its own
+/// find bar stays hidden.
+pub fn find<R: Runtime>(
+    webview: &Webview<R>,
+    query: String,
+    backwards: bool,
+    again: bool,
+) -> AppResult<()> {
+    let app = webview.app_handle().clone();
+    let id = service_id_from_label(webview.label())
+        .unwrap_or_default()
+        .to_string();
+    webview.with_webview(move |platform| {
+        let result =
+            unsafe { find_in(&platform.controller(), &query, backwards, again, &app, &id) };
+        if let Err(e) = result {
+            // Runtimes older than 1.0.2849 have no find API.
+            log::warn!("cannot find in the page of service {id}: {e}");
+            if !query.is_empty() {
+                emit_find_result(&app, &id, 0);
+            }
+        }
+    })?;
+    Ok(())
+}
+
+unsafe fn find_in<R: Runtime>(
+    controller: &ICoreWebView2Controller,
+    query: &str,
+    backwards: bool,
+    again: bool,
+    app: &AppHandle<R>,
+    id: &str,
+) -> windows_core::Result<()> {
+    let core = controller.CoreWebView2()?;
+    let find = core.cast::<ICoreWebView2_28>()?.Find()?;
+    if query.is_empty() {
+        return find.Stop();
+    }
+    if again {
+        return if backwards {
+            find.FindPrevious()
+        } else {
+            find.FindNext()
+        };
+    }
+    let options = core
+        .cast::<ICoreWebView2_2>()?
+        .Environment()?
+        .cast::<ICoreWebView2Environment15>()?
+        .CreateFindOptions()?;
+    options.SetFindTerm(&HSTRING::from(query))?;
+    options.SetIsCaseSensitive(false)?;
+    options.SetShouldMatchWord(false)?;
+    options.SetShouldHighlightAllMatches(true)?;
+    options.SetSuppressDefaultFindDialog(true)?;
+    let (started, app, id) = (find.clone(), app.clone(), id.to_string());
+    find.Start(
+        &options,
+        &FindStartCompletedHandler::create(Box::new(move |result| {
+            result?;
+            // A new search starts at the first match; going backwards
+            // starts at the last one, as on Linux.
+            if backwards {
+                started.FindPrevious()?;
+            }
+            // The count event only fires when the count changes.
+            emit_find_result(&app, &id, match_count(&started));
+            Ok(())
+        })),
+    )
+}
+
+/// Matches of the current search, capped as on Linux.
+unsafe fn match_count(find: &ICoreWebView2Find) -> u32 {
+    let mut count = 0i32;
+    let _ = find.MatchCount(&mut count);
+    u32::try_from(count).unwrap_or(0).min(MAX_FIND_MATCHES)
 }
 
 /// Goes back or forward in a service's history.

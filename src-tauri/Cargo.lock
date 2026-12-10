@@ -3097,11 +3097,14 @@ name = "portelo"
 version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "cairo-rs",
  "gio",
  "gtk",
  "log",
  "objc2",
+ "objc2-foundation",
+ "objc2-web-kit",
  "reqwest",
  "serde",
  "serde_json",

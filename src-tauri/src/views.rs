@@ -42,7 +42,6 @@ pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const ICON_EVENT: &str = "service-icon";
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const FIND_EVENT: &str = "find-result";
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const NOTIFICATION_EVENT: &str = "notification-clicked";
@@ -54,8 +53,7 @@ const MOCK_MEDIA_ENV: &str = "PORTELO_MOCK_MEDIA";
 #[cfg(target_os = "linux")]
 const MAX_TRUSTED_RELOADS: u32 = 3;
 /// Matches counted by find in page; the UI shows "1000+" beyond it.
-#[cfg(target_os = "linux")]
-const MAX_FIND_MATCHES: u32 = 1000;
+pub(crate) const MAX_FIND_MATCHES: u32 = 1000;
 
 /// Restores the browser-style cursor in Telegram Web.
 ///
@@ -694,7 +692,6 @@ pub(crate) fn emit_navigation<R: Runtime>(
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct FindPayload {
     service_id: String,
     matches: u32,
@@ -734,19 +731,27 @@ fn find_in_page<R: Runtime>(
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn find_in_page<R: Runtime>(
-    _webview: &Webview<R>,
-    _query: String,
-    _backwards: bool,
-    _again: bool,
+    webview: &Webview<R>,
+    query: String,
+    backwards: bool,
+    again: bool,
 ) -> AppResult<()> {
-    // TODO(windows, macos): WebView2 Find API / WKWebView findString.
-    Err(AppError::Unsupported)
+    crate::webview2::find(webview, query, backwards, again)
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn emit_find_result<R: Runtime>(app: &AppHandle<R>, service_id: &str, matches: u32) {
+#[cfg(target_os = "macos")]
+fn find_in_page<R: Runtime>(
+    webview: &Webview<R>,
+    query: String,
+    backwards: bool,
+    again: bool,
+) -> AppResult<()> {
+    crate::macos::find(webview, query, backwards, again)
+}
+
+pub(crate) fn emit_find_result<R: Runtime>(app: &AppHandle<R>, service_id: &str, matches: u32) {
     let payload = FindPayload {
         service_id: service_id.to_string(),
         matches,

@@ -44,7 +44,11 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalizati
 windows-core = "0.62"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The versions wry uses, so the WebKit objects Tauri hands over match.
 objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSError", "NSObject", "NSString", "NSValue"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKFindConfiguration", "WKFindResult", "WKWebView"] }
 
 [dev-dependencies]
 tauri = { version = "2.12", features = ["unstable", "tray-icon", "test"] }
