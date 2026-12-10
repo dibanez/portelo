@@ -95,7 +95,6 @@ pub struct Bounds {
 pub enum ViewStatus {
     Loading,
     Loaded,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Failed {
         code: String,
         detail: String,
@@ -1427,11 +1426,12 @@ fn apply_network<R: Runtime>(
     crate::wkwebview::apply_network(webview, proxy, user_agent)
 }
 
-/// WKWebView's navigation and UI delegates belong to wry, so load failures
-/// are not detected on macOS; back and forward availability is read after
-/// each load and title change (see `create_webview`).
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-fn attach_platform_handlers<R: Runtime>(_webview: &Webview<R>) {}
+/// Back and forward availability is read after each load and title change
+/// (see `create_webview`).
+#[cfg(target_os = "macos")]
+fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
+    crate::wkwebview::attach(webview);
+}
 
 /// Microphone, camera and notification requests on Windows and macOS (Linux
 /// answers them in `attach_platform_handlers`). A stored answer applies to

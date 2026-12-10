@@ -63,7 +63,6 @@ impl CertificateInfo {
 
 /// SHA-256 fingerprint of a DER certificate, as shown by browsers and by
 /// `openssl x509 -fingerprint -sha256`.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn fingerprint(der: &[u8]) -> String {
     Sha256::digest(der)
         .iter()
@@ -73,7 +72,6 @@ pub fn fingerprint(der: &[u8]) -> String {
 }
 
 /// Host of a URL as certificates name it (IPv6 without brackets).
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn host_of(url: &url::Url) -> Option<String> {
     Some(match url.host()? {
         url::Host::Ipv6(address) => address.to_string(),
@@ -104,6 +102,58 @@ pub struct CertificateSummary {
     /// Validity, in seconds since 1970.
     pub not_before: Option<i64>,
     pub not_after: Option<i64>,
+    /// Subject alternative names: DNS names and IP addresses.
+    pub names: Vec<String>,
+    /// The subject's common name, for certificates without alternative
+    /// names.
+    pub common_name: Option<String>,
+}
+
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+impl CertificateSummary {
+    /// Whether the certificate names `host` (a DNS name, maybe matched by a
+    /// `*.` wildcard of one label, or an IP address).
+    pub fn names_host(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let names: Vec<&String> = if self.names.is_empty() {
+            self.common_name.iter().collect()
+        } else {
+            self.names.iter().collect()
+        };
+        names.into_iter().any(|name| {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            match name.strip_prefix("*.") {
+                Some(parent) => host
+                    .split_once('.')
+                    .is_some_and(|(label, rest)| !label.is_empty() && rest == parent),
+                None => name == host,
+            }
+        })
+    }
+
+    /// Why a certificate the engine rejected for `host` is not acceptable,
+    /// at time `now` (seconds since 1970). `untrusted` tells whether the
+    /// engine did not trust its issuer.
+    pub fn problems(&self, host: &str, now: i64, untrusted: bool) -> Vec<CertificateProblem> {
+        let mut problems = Vec::new();
+        if self.not_before.is_some_and(|start| now < start) {
+            problems.push(CertificateProblem::NotYetValid);
+        }
+        if self.not_after.is_some_and(|end| now > end) {
+            problems.push(CertificateProblem::Expired);
+        }
+        if !self.names_host(host) {
+            problems.push(CertificateProblem::OtherName);
+        }
+        let self_signed = self.issuer.is_some() && self.issuer == self.subject;
+        if self_signed || (untrusted && problems.is_empty()) {
+            problems.push(CertificateProblem::UnknownAuthority);
+        }
+        if problems.is_empty() {
+            problems.push(CertificateProblem::Other);
+        }
+        problems
+    }
 }
 
 /// Reads the subject, issuer and validity of a DER (X.509) certificate.
@@ -119,14 +169,26 @@ pub fn summarize(der: &[u8]) -> Option<CertificateSummary> {
     let (_, _algorithm, rest) = der::next(rest)?;
     let (_, issuer, rest) = der::read(rest, der::SEQUENCE)?;
     let (_, validity, rest) = der::read(rest, der::SEQUENCE)?;
-    let (_, subject, _) = der::read(rest, der::SEQUENCE)?;
-    let (before_tag, before, rest) = der::next(validity)?;
-    let (after_tag, after, _) = der::next(rest)?;
+    let (_, subject, rest) = der::read(rest, der::SEQUENCE)?;
+    let (before_tag, before, after) = der::next(validity)?;
+    let (after_tag, after, _) = der::next(after)?;
+    // The public key, then optional unique identifiers ([1], [2]) and the
+    // extensions ([3]).
+    let (_, _key, mut rest) = der::read(rest, der::SEQUENCE)?;
+    let mut names = Vec::new();
+    while let Some((tag, contents, following)) = der::next(rest) {
+        if tag == 0xa3 {
+            names = der::alternative_names(contents).unwrap_or_default();
+        }
+        rest = following;
+    }
     Some(CertificateSummary {
         subject: der::name(subject),
         issuer: der::name(issuer),
         not_before: der::time(before_tag, before),
         not_after: der::time(after_tag, after),
+        names,
+        common_name: der::common_name(subject),
     })
 }
 
@@ -183,6 +245,66 @@ mod der {
         (!parts.is_empty()).then(|| parts.join(", "))
     }
 
+    /// The first common name of a Name.
+    pub fn common_name(mut sets: &[u8]) -> Option<String> {
+        while !sets.is_empty() {
+            let (_, set, rest) = read(sets, SET)?;
+            sets = rest;
+            let mut attributes = set;
+            while !attributes.is_empty() {
+                let (_, attribute, rest) = read(attributes, SEQUENCE)?;
+                attributes = rest;
+                let (_, oid, value) = read(attribute, OID)?;
+                if oid == [0x55, 0x04, 0x03] {
+                    let (tag, value, _) = next(value)?;
+                    return text(tag, value);
+                }
+            }
+        }
+        None
+    }
+
+    /// DNS names and IP addresses of the subject alternative name extension,
+    /// from the contents of the `[3]` extensions element.
+    pub fn alternative_names(extensions: &[u8]) -> Option<Vec<String>> {
+        let (_, mut extensions, _) = read(extensions, SEQUENCE)?;
+        while !extensions.is_empty() {
+            let (_, extension, rest) = read(extensions, SEQUENCE)?;
+            extensions = rest;
+            let (_, oid, mut value) = read(extension, OID)?;
+            if oid != [0x55, 0x1d, 0x11] {
+                continue;
+            }
+            // An optional `critical` BOOLEAN, then the OCTET STRING.
+            if value.first() == Some(&0x01) {
+                value = next(value)?.2;
+            }
+            let (_, octets, _) = read(value, 0x04)?;
+            let (_, mut general_names, _) = read(octets, SEQUENCE)?;
+            let mut names = Vec::new();
+            while !general_names.is_empty() {
+                let (tag, name, rest) = next(general_names)?;
+                general_names = rest;
+                match (tag, name.len()) {
+                    // dNSName
+                    (0x82, _) => names.extend(String::from_utf8(name.to_vec()).ok()),
+                    // iPAddress
+                    (0x87, 4) => {
+                        let octets: [u8; 4] = name.try_into().ok()?;
+                        names.push(std::net::Ipv4Addr::from(octets).to_string());
+                    }
+                    (0x87, 16) => {
+                        let octets: [u8; 16] = name.try_into().ok()?;
+                        names.push(std::net::Ipv6Addr::from(octets).to_string());
+                    }
+                    _ => {}
+                }
+            }
+            return Some(names);
+        }
+        Some(Vec::new())
+    }
+
     fn label(oid: &[u8]) -> Option<&'static str> {
         Some(match oid {
             [0x55, 0x04, 0x03] => "CN",
@@ -205,8 +327,10 @@ mod der {
             // BMPString
             0x1e => {
                 let units: Vec<u16> = value
-                    .chunks_exact(2)
-                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| u16::from_be_bytes(*pair))
                     .collect();
                 String::from_utf16(&units).ok()
             }
@@ -307,6 +431,64 @@ mod tests {
         );
         assert_eq!(summarize(&der[..der.len() / 2]), None);
         assert_eq!(summarize(b"not a certificate"), None);
+    }
+
+    /// `openssl req -x509 -subj "/O=Lab/CN=lab" -addext
+    /// "subjectAltName=DNS:*.lab.lan,DNS:lab.lan,IP:10.0.0.7,IP:fd00::1"`.
+    const TEST_CERTIFICATE_WITH_NAMES: &str = "MIIBxzCCAWygAwIBAgIUW2vgYZD3J1RVkH1UN50XzX5ZBNcwCgYIKoZIzj0EAwIwHDEMMAoGA1UECgwDTGFiMQwwCgYDVQQDDANsYWIwHhcNMjYxMjEwMTU1ODIzWhcNMzYxMjA3MTU1ODIzWjAcMQwwCgYDVQQKDANMYWIxDDAKBgNVBAMMA2xhYjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABKYHHaDfAW0+upXWPtHVkXz5Gii/ujUMzQR3DIfKMw2Xvw0Y+6b7dZTnmHCb1gBJ6/Y2mOQECyGy9abOdhoNX/+jgYswgYgwHQYDVR0OBBYEFC8Qq7E7SltROG1dM4QZX8412hqgMB8GA1UdIwQYMBaAFC8Qq7E7SltROG1dM4QZX8412hqgMA8GA1UdEwEB/wQFMAMBAf8wNQYDVR0RBC4wLIIJKi5sYWIubGFuggdsYWIubGFuhwQKAAAHhxD9AAAAAAAAAAAAAAAAAAABMAoGCCqGSM49BAMCA0kAMEYCIQCmQ8Nv5VSiufp8OPHcWXsfytFpjNi8OxuDy6NWz1iTuwIhAOazle7Tbbi8zYo9e1yFAHIjihVQ9WmZ3L5WZBLqUUQA";
+
+    #[test]
+    fn checks_the_names_of_a_certificate() {
+        use base64::Engine;
+        let der = base64::engine::general_purpose::STANDARD
+            .decode(TEST_CERTIFICATE_WITH_NAMES)
+            .unwrap();
+        let summary = summarize(&der).unwrap();
+        assert_eq!(
+            summary.names,
+            ["*.lab.lan", "lab.lan", "10.0.0.7", "fd00::1"]
+        );
+        assert_eq!(summary.common_name.as_deref(), Some("lab"));
+        for host in [
+            "grafana.lab.lan",
+            "LAB.lan.",
+            "lab.lan",
+            "10.0.0.7",
+            "fd00::1",
+        ] {
+            assert!(summary.names_host(host), "{host}");
+        }
+        // The common name only counts without alternative names, and a
+        // wildcard covers a single label.
+        for host in ["lab", "a.b.lab.lan", ".lab.lan", "10.0.0.8", "other.lan"] {
+            assert!(!summary.names_host(host), "{host}");
+        }
+
+        let now = summary.not_before.unwrap() + 1;
+        use CertificateProblem::*;
+        assert_eq!(
+            summary.problems("grafana.lab.lan", now, true),
+            [UnknownAuthority]
+        );
+        assert_eq!(
+            summary.problems("other.lan", now, true),
+            [OtherName, UnknownAuthority]
+        );
+        assert_eq!(
+            summary.problems("lab.lan", summary.not_after.unwrap() + 1, true),
+            [Expired, UnknownAuthority]
+        );
+        assert_eq!(
+            summary.problems("lab.lan", summary.not_before.unwrap() - 1, false),
+            [NotYetValid, UnknownAuthority]
+        );
+        let issued = CertificateSummary {
+            issuer: Some("CN=Private CA".into()),
+            ..summary.clone()
+        };
+        assert_eq!(issued.problems("lab.lan", now, true), [UnknownAuthority]);
+        assert_eq!(issued.problems("lab.lan", now, false), [Other]);
+        assert_eq!(issued.problems("x.lan", now, true), [OtherName]);
     }
 
     #[test]
