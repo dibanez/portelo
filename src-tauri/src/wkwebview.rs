@@ -400,9 +400,40 @@ fn page_message<R: Runtime>(app: &AppHandle<R>, service_id: &str, message: &str)
     }
 }
 
+/// The origin of a frame, as WebKit gives it (port 0 for the default).
+struct FrameOrigin {
+    scheme: String,
+    host: String,
+    port: isize,
+}
+
+impl FrameOrigin {
+    /// Whether the frame belongs to the same site as the page at `url`.
+    fn is_origin_of(&self, url: &url::Url) -> bool {
+        let port = |scheme: &str, port: Option<u16>| {
+            port.or_else(|| {
+                url::Url::parse(&format!("{scheme}://x"))
+                    .ok()?
+                    .port_or_known_default()
+            })
+        };
+        let frame_port = u16::try_from(self.port).ok().filter(|port| *port != 0);
+        url.scheme().eq_ignore_ascii_case(&self.scheme)
+            && url.host_str().is_some_and(|host| {
+                host.trim_matches(['[', ']'])
+                    .eq_ignore_ascii_case(self.host.trim_matches(['[', ']']))
+            })
+            && port(url.scheme(), url.port()) == port(&self.scheme, frame_port)
+    }
+}
+
+type MessageReceiver = dyn Fn(&str, Option<FrameOrigin>);
+
 /// Receives the page script's messages of one service.
 struct MessageIvars {
-    received: Box<dyn Fn(&str)>,
+    /// Called with the message and the origin of the frame that sent it,
+    /// `None` for the main frame.
+    received: Box<MessageReceiver>,
 }
 
 define_class!(
@@ -421,10 +452,18 @@ define_class!(
             _controller: &WKUserContentController,
             message: &WKScriptMessage,
         ) {
-            // SAFETY: the message body, read on the main thread.
-            let body = unsafe { message.body() };
+            // SAFETY: the message's body and frame, read on the main thread.
+            let (body, frame) = unsafe { (message.body(), message.frameInfo()) };
+            let origin = (!unsafe { frame.isMainFrame() }).then(|| {
+                let origin = unsafe { frame.securityOrigin() };
+                FrameOrigin {
+                    scheme: unsafe { origin.protocol() }.to_string(),
+                    host: unsafe { origin.host() }.to_string(),
+                    port: unsafe { origin.port() },
+                }
+            });
             if let Ok(text) = body.downcast::<NSString>() {
-                (self.ivars().received)(&text.to_string());
+                (self.ivars().received)(&text.to_string(), origin);
             }
         }
     }
@@ -437,7 +476,20 @@ impl ScriptMessageHandler {
         service_id: String,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(MessageIvars {
-            received: Box::new(move |message| page_message(&app, &service_id, message)),
+            received: Box::new(move |message, frame| {
+                // Frames of other sites (ads, embeds) do not speak for the
+                // service.
+                if let Some(frame) = frame {
+                    let page = app
+                        .get_webview(&crate::views::service_label(&service_id))
+                        .and_then(|webview| webview.url().ok());
+                    if !page.is_some_and(|page| frame.is_origin_of(&page)) {
+                        log::debug!("message from a frame of {} ignored", frame.host);
+                        return;
+                    }
+                }
+                page_message(&app, &service_id, message)
+            }),
         });
         // SAFETY: NSObject's designated initializer.
         unsafe { msg_send![super(this), init] }
@@ -948,6 +1000,23 @@ fn leaf_certificate(trust: *const SecTrust) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_of_other_sites_are_not_the_page() {
+        let page = url::Url::parse("https://chat.example.com/room/1").unwrap();
+        let frame = |scheme: &str, host: &str, port| FrameOrigin {
+            scheme: scheme.into(),
+            host: host.into(),
+            port,
+        };
+        assert!(frame("https", "chat.example.com", 0).is_origin_of(&page));
+        assert!(frame("https", "Chat.Example.com", 443).is_origin_of(&page));
+        assert!(!frame("https", "ads.example.net", 0).is_origin_of(&page));
+        assert!(!frame("http", "chat.example.com", 0).is_origin_of(&page));
+        assert!(!frame("https", "chat.example.com", 8443).is_origin_of(&page));
+        let local = url::Url::parse("http://[::1]:8080/").unwrap();
+        assert!(frame("http", "::1", 8080).is_origin_of(&local));
+    }
 
     #[test]
     fn reads_page_messages() {
