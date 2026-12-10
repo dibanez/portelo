@@ -326,25 +326,96 @@ impl ViewManager {
         let Some(webview) = app.get_webview(&service_label(service_id)) else {
             return Ok(());
         };
-        #[cfg(target_os = "linux")]
-        apply_network(&webview, proxy, user_agent)?;
-        // TODO(windows, macos): the proxy and user agent are only set when
-        // the webview is created; unload the view to apply them.
-        #[cfg(not(target_os = "linux"))]
-        let _ = (proxy, user_agent);
         // A page that failed to load (perhaps for lack of the proxy) is
         // loaded again; otherwise the current page reloads.
         let failed_url = match self.lock().views.get(service_id) {
             Some(ViewStatus::Failed { url, .. }) => Url::parse(url).ok(),
             _ => None,
         };
+        #[cfg(target_os = "windows")]
+        {
+            // WebView2 takes the proxy when it starts the browser process of
+            // the profile, so the view is created again once that ends.
+            let _ = (proxy, user_agent);
+            let url = failed_url.or_else(|| webview.url().ok());
+            self.recreate(app, service_id, &webview, url)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            apply_network(&webview, proxy, user_agent)?;
+            self.set_status(app, service_id, ViewStatus::Loading);
+            match failed_url {
+                Some(url) => webview.navigate(url)?,
+                None => webview.reload()?,
+            }
+            self.sync_layout(app);
+            Ok(())
+        }
+    }
+
+    /// Closes a service's webview and creates it again, at `url` (or the
+    /// service's address), once WebView2 has ended the profile's browser
+    /// process. The service shows as loading meanwhile.
+    #[cfg(target_os = "windows")]
+    fn recreate<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+        webview: &Webview<R>,
+        url: Option<Url>,
+    ) -> AppResult<()> {
         self.set_status(app, service_id, ViewStatus::Loading);
-        match failed_url {
-            Some(url) => webview.navigate(url)?,
-            None => webview.reload()?,
+        crate::media::cancel_service(app, service_id);
+        close_popups(app, service_id);
+        let (reopen_app, id) = (app.clone(), service_id.to_string());
+        crate::webview2::when_browser_exits(webview, move || {
+            reopen_app
+                .state::<ViewManager>()
+                .reopen(&reopen_app, &id, url);
+        });
+        webview.close()?;
+        Ok(())
+    }
+
+    /// Second half of `recreate`.
+    #[cfg(target_os = "windows")]
+    fn reopen<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str, url: Option<Url>) {
+        // The service may have been unloaded, deleted or shown again since.
+        let bounds = {
+            let state = self.lock();
+            if !state.views.contains_key(service_id) {
+                return;
+            }
+            state.bounds
+        };
+        if app.get_webview(&service_label(service_id)).is_some() {
+            return;
+        }
+        let created =
+            app.state::<ConfigStore>()
+                .snapshot()
+                .service(service_id)
+                .cloned()
+                .and_then(|service| {
+                    let url = match url {
+                        Some(url) => url,
+                        None => Url::parse(&service.url)
+                            .map_err(|e| AppError::UrlInvalid(e.to_string()))?,
+                    };
+                    let bounds = bounds.unwrap_or(Bounds {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 1.0,
+                        height: 1.0,
+                    });
+                    self.create_webview(app, &service, url, bounds)
+                });
+        if let Err(e) = created {
+            log::warn!("cannot reopen service {service_id}: {e}");
+            self.lock().views.remove(service_id);
+            emit_status(app, service_id, None);
         }
         self.sync_layout(app);
-        Ok(())
     }
 
     /// The certificate a service failed to load with, and the page it was
@@ -546,23 +617,18 @@ impl ViewManager {
             Err(_) => builder,
         };
 
-        // On Linux the proxy and user agent are set below, on the profile's
-        // web context, which outlives the webview.
-        #[cfg(not(target_os = "linux"))]
+        // WebView2 takes the user agent when the view is created; elsewhere
+        // the proxy and user agent are set below, and can change later.
+        #[cfg(target_os = "windows")]
         let builder = match &service.user_agent {
             Some(agent) => builder.user_agent(agent),
-            None => builder,
-        };
-        #[cfg(not(target_os = "linux"))]
-        let builder = match service.proxy.as_deref().and_then(|p| Url::parse(p).ok()) {
-            Some(proxy) => builder.proxy_url(proxy),
             None => builder,
         };
 
         // WebView2 throttles the timers of hidden webviews and can suspend
         // them, so chat apps stop syncing in the background. Keep the
-        // renderers running. These arguments replace wry's defaults, so
-        // repeat them, including the proxy of this service.
+        // renderers running. These arguments replace wry's defaults (wry
+        // 0.57), so repeat them, and they carry the proxy of this service.
         #[cfg(target_os = "windows")]
         let builder = {
             let mut args = String::from(concat!(
@@ -571,15 +637,13 @@ impl ViewManager {
                 "--disable-backgrounding-occluded-windows ",
                 "--disable-renderer-backgrounding"
             ));
-            if let Some(proxy) = service.proxy.as_deref().and_then(|p| Url::parse(p).ok()) {
-                let scheme = if proxy.scheme() == "socks5" {
-                    "socks5"
-                } else {
-                    "http"
-                };
-                let host = proxy.host_str().unwrap_or_default();
-                let port = proxy.port().map(|p| p.to_string()).unwrap_or_default();
-                args.push_str(&format!(" --proxy-server={scheme}://{host}:{port}"));
+            if let Some(proxy) = service
+                .proxy
+                .as_deref()
+                .and_then(crate::network::ProxyEndpoint::parse)
+            {
+                args.push_str(" --proxy-server=");
+                args.push_str(&proxy.chromium_proxy_server());
             }
             builder.additional_browser_args(&args)
         };
@@ -592,7 +656,7 @@ impl ViewManager {
         #[cfg(target_os = "linux")]
         crate::linux_layout::adopt(&webview)?;
         attach_platform_handlers(&webview);
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "windows"))]
         apply_network(&webview, service.proxy.clone(), service.user_agent.clone())?;
         if let Some(level) = service.zoom {
             webview.set_zoom(crate::zoom::sanitize(level))?;
@@ -876,18 +940,8 @@ fn new_window_handler<R: Runtime>(
                 Some(agent) => builder.user_agent(agent),
                 None => builder,
             };
-            // On Linux the popup shares the service's web context, and so
-            // its proxy; elsewhere the proxy is set on the popup itself.
-            #[cfg(not(target_os = "linux"))]
-            let builder = match config
-                .service(&service_id)
-                .ok()
-                .and_then(|s| s.proxy.as_deref())
-                .and_then(|p| Url::parse(p).ok())
-            {
-                Some(proxy) => builder.proxy_url(proxy),
-                None => builder,
-            };
+            // The popup shares the service's profile (web context, WebView2
+            // environment or data store), and so its proxy.
             let built = builder
                 .window_features(features)
                 .title(popup_title(None, None, &opener_host, language))
@@ -1348,6 +1402,16 @@ fn capture_favicon<R: Runtime>(view: &webkit2gtk::WebView, app: &AppHandle<R>, s
 #[cfg(target_os = "windows")]
 fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
     crate::webview2::attach(webview);
+}
+
+/// Sets the proxy (on the service's data store) and the user agent.
+#[cfg(target_os = "macos")]
+fn apply_network<R: Runtime>(
+    webview: &Webview<R>,
+    proxy: Option<String>,
+    user_agent: Option<String>,
+) -> AppResult<()> {
+    crate::macos::apply_network(webview, proxy, user_agent)
 }
 
 /// WKWebView's navigation and UI delegates belong to wry, so load failures
