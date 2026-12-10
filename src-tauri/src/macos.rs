@@ -8,7 +8,9 @@ use tauri::{
 
 use block2::RcBlock;
 use objc2::{rc::Retained, runtime::AnyObject, MainThreadMarker, Message};
-use objc2_foundation::{NSError, NSNumber, NSString};
+use objc2_foundation::{
+    ns_string, NSArray, NSError, NSNumber, NSObject, NSObjectNSKeyValueCoding, NSString,
+};
 use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
 
 use crate::{
@@ -109,6 +111,107 @@ pub fn find<R: Runtime>(
         // SAFETY: script evaluation on the main thread; the handler runs on
         // the main thread too.
         unsafe { view.evaluateJavaScript_completionHandler(&count, Some(&handler)) };
+    })
+}
+
+/// Network.framework, which WKWebsiteDataStore takes proxies from.
+mod network_framework {
+    use std::ffi::c_char;
+
+    use objc2_foundation::NSObject;
+
+    #[allow(non_camel_case_types)]
+    pub type nw_object_t = *mut NSObject;
+
+    #[link(name = "Network", kind = "framework")]
+    extern "C" {
+        pub fn nw_endpoint_create_host(host: *const c_char, port: *const c_char) -> nw_object_t;
+        pub fn nw_tls_create_options() -> nw_object_t;
+        pub fn nw_proxy_config_create_http_connect(
+            endpoint: nw_object_t,
+            tls_options: nw_object_t,
+        ) -> nw_object_t;
+        pub fn nw_proxy_config_create_socksv5(endpoint: nw_object_t) -> nw_object_t;
+        pub fn nw_proxy_config_add_excluded_domain(config: nw_object_t, domain: *const c_char);
+        pub fn nw_release(object: nw_object_t);
+    }
+}
+
+/// Hosts on this computer, which never go through the proxy.
+const LOCAL_HOSTS: &[&str] = &["localhost", "127.0.0.1", "::1"];
+
+/// The proxy configuration for `proxy`, or `None` if it cannot be built.
+fn proxy_configuration(proxy: &str) -> Option<Retained<NSObject>> {
+    use crate::network::{ProxyEndpoint, ProxyProtocol};
+    use network_framework::*;
+    use std::ffi::CString;
+
+    let endpoint = ProxyEndpoint::parse(proxy)?;
+    let host = CString::new(endpoint.host).ok()?;
+    let port = CString::new(endpoint.port.to_string()).ok()?;
+    // SAFETY: Network.framework objects are created, configured and released
+    // as its C API describes; the returned configuration is owned.
+    unsafe {
+        let nw_endpoint = nw_endpoint_create_host(host.as_ptr(), port.as_ptr());
+        if nw_endpoint.is_null() {
+            return None;
+        }
+        let config = match endpoint.protocol {
+            ProxyProtocol::Http { tls } => {
+                let tls_options = if tls {
+                    nw_tls_create_options()
+                } else {
+                    std::ptr::null_mut()
+                };
+                let config = nw_proxy_config_create_http_connect(nw_endpoint, tls_options);
+                if !tls_options.is_null() {
+                    nw_release(tls_options);
+                }
+                config
+            }
+            ProxyProtocol::Socks5 => nw_proxy_config_create_socksv5(nw_endpoint),
+            ProxyProtocol::Socks4 => std::ptr::null_mut(),
+        };
+        nw_release(nw_endpoint);
+        if config.is_null() {
+            return None;
+        }
+        for host in LOCAL_HOSTS {
+            if let Ok(host) = CString::new(*host) {
+                nw_proxy_config_add_excluded_domain(config, host.as_ptr());
+            }
+        }
+        Retained::from_raw(config)
+    }
+}
+
+/// Sets the proxy of the service's data store (shared with its popups) and
+/// the user agent of its webview. `None` means the system proxy and the
+/// engine's own user agent.
+pub fn apply_network<R: Runtime>(
+    webview: &Webview<R>,
+    proxy: Option<String>,
+    user_agent: Option<String>,
+) -> AppResult<()> {
+    with_wk_webview(webview, move |view, _| {
+        let configurations: Retained<NSArray<NSObject>> =
+            match proxy.as_deref().map(|p| (p, proxy_configuration(p))) {
+                Some((_, Some(config))) => NSArray::from_retained_slice(&[config]),
+                Some((proxy, None)) => {
+                    log::warn!("cannot use the proxy {proxy}");
+                    NSArray::new()
+                }
+                None => NSArray::new(),
+            };
+        let agent = user_agent.as_deref().map(NSString::from_str);
+        // SAFETY: both are documented, settable properties (the data store's
+        // `proxyConfigurations` since macOS 14), set on the main thread.
+        unsafe {
+            view.setCustomUserAgent(agent.as_deref());
+            view.configuration()
+                .websiteDataStore()
+                .setValue_forKey(Some(&configurations), ns_string!("proxyConfigurations"));
+        }
     })
 }
 

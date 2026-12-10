@@ -7,8 +7,77 @@ use crate::error::{AppError, AppResult};
 
 pub const MAX_USER_AGENT_LEN: usize = 512;
 
-/// Proxy schemes understood by GIO (and so WebKitGTK).
+/// Proxy schemes understood by GIO (WebKitGTK) and Chromium (WebView2).
+#[cfg(not(target_os = "macos"))]
 const PROXY_SCHEMES: &[&str] = &["http", "https", "socks", "socks4", "socks4a", "socks5"];
+/// Network.framework (WKWebView) has no SOCKS4.
+#[cfg(target_os = "macos")]
+const PROXY_SCHEMES: &[&str] = &["http", "https", "socks", "socks5"];
+
+/// How the engine reaches a proxy. WebKitGTK takes the address as it is.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxyProtocol {
+    /// HTTP CONNECT, over plain TCP or (`https://`) over TLS.
+    Http {
+        tls: bool,
+    },
+    Socks4,
+    Socks5,
+}
+
+/// A proxy address taken apart, as WebView2 and WKWebView need it.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyEndpoint {
+    pub protocol: ProxyProtocol,
+    /// Host name or IP address, without brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+impl ProxyEndpoint {
+    /// Parses an address `normalize_proxy` accepted. GIO's `socks` (SOCKS5,
+    /// falling back to SOCKS4) is taken as SOCKS5.
+    pub fn parse(proxy: &str) -> Option<Self> {
+        let url = Url::parse(proxy).ok()?;
+        let protocol = match url.scheme() {
+            "http" => ProxyProtocol::Http { tls: false },
+            "https" => ProxyProtocol::Http { tls: true },
+            "socks4" | "socks4a" => ProxyProtocol::Socks4,
+            "socks" | "socks5" => ProxyProtocol::Socks5,
+            _ => return None,
+        };
+        let host = match url.host()? {
+            url::Host::Domain(domain) => domain.to_string(),
+            url::Host::Ipv4(ip) => ip.to_string(),
+            url::Host::Ipv6(ip) => ip.to_string(),
+        };
+        Some(Self {
+            protocol,
+            host,
+            port: url.port_or_known_default()?,
+        })
+    }
+
+    /// The value of Chromium's `--proxy-server` switch.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub fn chromium_proxy_server(&self) -> String {
+        let scheme = match self.protocol {
+            ProxyProtocol::Http { tls: false } => "http",
+            ProxyProtocol::Http { tls: true } => "https",
+            ProxyProtocol::Socks4 => "socks4",
+            ProxyProtocol::Socks5 => "socks5",
+        };
+        let host = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        format!("{scheme}://{host}:{}", self.port)
+    }
+}
 
 /// Hosts that never go through the proxy: a proxy elsewhere cannot reach
 /// services on this computer.
@@ -106,6 +175,33 @@ mod tests {
             let err = normalize_proxy(input).unwrap_err();
             assert_eq!(err.code(), "proxy_invalid", "{input}");
         }
+    }
+
+    #[test]
+    fn takes_proxies_apart() {
+        let endpoint = |proxy: &str| ProxyEndpoint::parse(proxy).unwrap();
+        assert_eq!(
+            endpoint("https://proxy.lan:443"),
+            ProxyEndpoint {
+                protocol: ProxyProtocol::Http { tls: true },
+                host: "proxy.lan".into(),
+                port: 443
+            }
+        );
+        assert_eq!(endpoint("socks://[::1]:9050").host, "::1");
+        assert_eq!(
+            endpoint("socks://[::1]:9050").chromium_proxy_server(),
+            "socks5://[::1]:9050"
+        );
+        assert_eq!(
+            endpoint("socks4a://10.0.0.1:1080").chromium_proxy_server(),
+            "socks4://10.0.0.1:1080"
+        );
+        assert_eq!(
+            endpoint("http://proxy.lan:3128").chromium_proxy_server(),
+            "http://proxy.lan:3128"
+        );
+        assert_eq!(ProxyEndpoint::parse("ftp://proxy.lan:21"), None);
     }
 
     #[test]

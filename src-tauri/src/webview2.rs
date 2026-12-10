@@ -10,10 +10,11 @@ use std::{cell::RefCell, rc::Rc};
 use tauri::{AppHandle, Manager, Runtime, Webview};
 use url::Url;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, CoTaskMemPWSTR, FindMatchCountChangedEventHandler,
-    FindStartCompletedHandler, HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
-    NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    NotificationReceivedEventHandler, ServerCertificateErrorDetectedEventHandler,
+    AcceleratorKeyPressedEventHandler, BrowserProcessExitedEventHandler, CoTaskMemPWSTR,
+    FindMatchCountChangedEventHandler, FindStartCompletedHandler, HistoryChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, NotificationReceivedEventHandler,
+    ServerCertificateErrorDetectedEventHandler,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows_core::{Interface, HSTRING, PWSTR};
@@ -334,6 +335,60 @@ unsafe fn match_count(find: &ICoreWebView2Find) -> u32 {
     let mut count = 0i32;
     let _ = find.MatchCount(&mut count);
     u32::try_from(count).unwrap_or(0).min(MAX_FIND_MATCHES)
+}
+
+/// How long to wait for the browser process to end before going on anyway.
+const BROWSER_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Runs `then` on the main thread once the browser process of the webview's
+/// profile has ended, which happens after its last webview is closed: only
+/// then can the profile start again with other browser arguments. Call it
+/// before closing the webview. Should the end not be reported, `then` runs
+/// after a few seconds anyway.
+pub fn when_browser_exits<R: Runtime>(webview: &Webview<R>, then: impl FnOnce() + Send + 'static) {
+    type Pending = std::sync::Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+    let pending: Pending = std::sync::Arc::new(std::sync::Mutex::new(Some(Box::new(then))));
+    let run = |pending: &Pending| {
+        let then = pending.lock().ok().and_then(|mut then| then.take());
+        if let Some(then) = then {
+            then();
+        }
+    };
+
+    let (on_exit, exit_app) = (pending.clone(), webview.app_handle().clone());
+    let registered = webview.with_webview(move |platform| {
+        let result = unsafe {
+            platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_2>()?.Environment())
+                .and_then(|environment| environment.cast::<ICoreWebView2Environment5>())
+                .and_then(|environment| {
+                    let mut token = 0i64;
+                    environment.add_BrowserProcessExited(
+                        &BrowserProcessExitedEventHandler::create(Box::new(move |_, _| {
+                            // Not from inside WebView2's own event.
+                            let on_exit = on_exit.clone();
+                            let _ = exit_app.run_on_main_thread(move || run(&on_exit));
+                            Ok(())
+                        })),
+                        &mut token,
+                    )
+                })
+        };
+        if let Err(e) = result {
+            log::warn!("cannot follow the WebView2 browser process: {e}");
+        }
+    });
+    if let Err(e) = registered {
+        log::warn!("cannot reach the WebView2 controller: {e}");
+    }
+
+    let app = webview.app_handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(BROWSER_EXIT_TIMEOUT);
+        let _ = app.run_on_main_thread(move || run(&pending));
+    });
 }
 
 /// Goes back or forward in a service's history.
