@@ -316,6 +316,8 @@ struct Failure {
     detail: String,
     /// The certificate the server presented, when it was rejected.
     certificate: Option<Vec<u8>>,
+    /// Why the system rejected it (a Security framework error code).
+    trust_error: Option<isize>,
     /// `true` when the failure is a rejected certificate.
     tls: bool,
 }
@@ -437,15 +439,33 @@ impl NavigationDelegate {
         // NSURLErrorSecureConnectionFailed and the certificate errors that
         // follow it (-1200 to -1206).
         let tls = domain == "NSURLErrorDomain" && (-1206..=-1200).contains(&code);
-        let certificate = tls
+        let detail = error.localizedDescription().to_string();
+        let trust = tls
             .then(|| info.objectForKey(ns_string!("NSURLErrorFailingURLPeerTrustErrorKey")))
-            .flatten()
-            .and_then(|trust| leaf_certificate(Retained::as_ptr(&trust).cast()));
-        (self.ivars().failed)(Failure {
-            url: failing_url,
-            detail: error.localizedDescription().to_string(),
-            certificate,
-            tls,
+            .flatten();
+        let Some(trust) = trust else {
+            (self.ivars().failed)(Failure {
+                url: failing_url,
+                detail,
+                certificate: None,
+                trust_error: None,
+                tls,
+            });
+            return;
+        };
+        // The system's verdict tells a revoked certificate, which is never
+        // trusted, from the others.
+        let delegate = self.retain();
+        let trust_pointer: *const SecTrust = Retained::as_ptr(&trust).cast();
+        evaluate_trust(trust_pointer, move |trust_error| {
+            let _keep_alive = &trust;
+            (delegate.ivars().failed)(Failure {
+                url: failing_url.clone(),
+                detail: detail.clone(),
+                certificate: leaf_certificate(trust_pointer),
+                trust_error,
+                tls,
+            });
         });
     }
 
@@ -474,14 +494,29 @@ impl NavigationDelegate {
                     (self.ivars().trusts)(&host, &crate::certificates::fingerprint(&der))
                 });
             if trusted {
-                log::info!("trusted certificate of {host}");
-                // SAFETY: a credential for the server's own trust object.
-                let credential: Retained<NSURLCredential> =
-                    unsafe { msg_send![objc2::class!(NSURLCredential), credentialForTrust: trust] };
-                handler.call((
-                    NSURLSessionAuthChallengeDisposition::UseCredential,
-                    Retained::as_ptr(&credential).cast_mut(),
-                ));
+                // Even a certificate the user trusts is refused once revoked.
+                let (space, handler) = (space.clone(), handler.copy());
+                evaluate_trust(trust, move |trust_error| {
+                    if trust_error == Some(ERR_SEC_CERTIFICATE_REVOKED) {
+                        log::warn!("the trusted certificate of {host} is revoked");
+                        handler.call((
+                            NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+                            std::ptr::null_mut(),
+                        ));
+                        return;
+                    }
+                    log::info!("trusted certificate of {host}");
+                    // SAFETY: a credential for the server's own trust object,
+                    // kept alive by its protection space.
+                    let trust: *mut SecTrust = unsafe { msg_send![&*space, serverTrust] };
+                    let credential: Retained<NSURLCredential> = unsafe {
+                        msg_send![objc2::class!(NSURLCredential), credentialForTrust: trust]
+                    };
+                    handler.call((
+                        NSURLSessionAuthChallengeDisposition::UseCredential,
+                        Retained::as_ptr(&credential).cast_mut(),
+                    ));
+                });
                 return;
             }
         } else if let Some(original) = self.original() {
@@ -510,7 +545,12 @@ fn report<R: Runtime>(app: &AppHandle<R>, service_id: &str, failure: Failure) {
     log::info!("service {service_id} failed to load: {}", failure.detail);
     let certificate = failure.certificate.as_deref().and_then(|der| {
         let config = app.state::<ConfigStore>().snapshot();
-        certificate_info(&failure.url, der, config.service(service_id).ok())
+        certificate_info(
+            &failure.url,
+            der,
+            failure.trust_error,
+            config.service(service_id).ok(),
+        )
     });
     let status = ViewStatus::Failed {
         code: if failure.tls {
@@ -531,6 +571,7 @@ fn report<R: Runtime>(app: &AppHandle<R>, service_id: &str, failure: Failure) {
 fn certificate_info(
     url: &str,
     der: &[u8],
+    trust_error: Option<isize>,
     service: Option<&crate::config::Service>,
 ) -> Option<CertificateInfo> {
     let host = crate::certificates::host_of(&Url::parse(url).ok()?)?;
@@ -540,10 +581,16 @@ fn certificate_info(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or_default();
-    let problems = summary
+    let mut problems = summary
         .as_ref()
         .map(|summary| summary.problems(&host, now, true))
         .unwrap_or_else(|| vec![CertificateProblem::Other]);
+    if let Some(problem) = trust_error.and_then(trust_problem) {
+        if !problems.contains(&problem) {
+            problems.retain(|p| *p != CertificateProblem::Other);
+            problems.push(problem);
+        }
+    }
     Some(CertificateInfo {
         changed: service.is_some_and(|s| s.trusts_other_certificate(&host, &fingerprint)),
         subject: summary.as_ref().and_then(|s| s.subject.clone()),
@@ -573,6 +620,67 @@ unsafe impl RefEncode for SecTrust {
 extern "C" {
     fn SecTrustCopyCertificateChain(trust: *const SecTrust) -> *const c_void;
     fn SecCertificateCopyData(certificate: *const c_void) -> *const c_void;
+    fn SecTrustEvaluateAsyncWithError(
+        trust: *const SecTrust,
+        queue: *const c_void,
+        result: &block2::DynBlock<dyn Fn(*mut SecTrust, objc2::runtime::Bool, *const c_void)>,
+    ) -> i32;
+}
+
+extern "C" {
+    /// The main dispatch queue (`dispatch_get_main_queue()`).
+    static _dispatch_main_q: c_void;
+}
+
+/// Security framework error codes (`SecBase.h`).
+const ERR_SEC_CERTIFICATE_REVOKED: isize = -67820;
+const ERR_SEC_HOST_NAME_MISMATCH: isize = -67602;
+const ERR_SEC_CERTIFICATE_EXPIRED: isize = -67818;
+const ERR_SEC_CERTIFICATE_NOT_VALID_YET: isize = -67819;
+const ERR_SEC_NOT_TRUSTED: isize = -67843;
+
+/// What a trust evaluation error says about the certificate.
+fn trust_problem(code: isize) -> Option<CertificateProblem> {
+    Some(match code {
+        ERR_SEC_CERTIFICATE_REVOKED => CertificateProblem::Revoked,
+        ERR_SEC_HOST_NAME_MISMATCH => CertificateProblem::OtherName,
+        ERR_SEC_CERTIFICATE_EXPIRED => CertificateProblem::Expired,
+        ERR_SEC_CERTIFICATE_NOT_VALID_YET => CertificateProblem::NotYetValid,
+        ERR_SEC_NOT_TRUSTED => CertificateProblem::UnknownAuthority,
+        _ => return None,
+    })
+}
+
+/// Evaluates a server trust away from the main thread (it may check
+/// revocation over the network) and calls `then` on the main thread with
+/// the error code: `None` if the system trusts the certificate. Call it on
+/// the main thread; `trust` must stay alive until `then` runs.
+fn evaluate_trust(trust: *const SecTrust, then: impl Fn(Option<isize>) + 'static) {
+    let block = RcBlock::new(
+        move |_trust: *mut SecTrust, trusted: objc2::runtime::Bool, error: *const c_void| {
+            let code = (!trusted.as_bool()).then(|| {
+                if error.is_null() {
+                    ERR_SEC_NOT_TRUSTED
+                } else {
+                    // SAFETY: the error of a failed evaluation is a CFError.
+                    unsafe { CFErrorGetCode(error) }
+                }
+            });
+            then(code);
+        },
+    );
+    // SAFETY: called on the main thread, answering on the main queue.
+    let status = unsafe {
+        SecTrustEvaluateAsyncWithError(trust, std::ptr::addr_of!(_dispatch_main_q), &block)
+    };
+    if status != 0 {
+        log::warn!("cannot evaluate a server certificate: error {status}");
+        block.call((
+            std::ptr::null_mut(),
+            objc2::runtime::Bool::NO,
+            std::ptr::null(),
+        ));
+    }
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -582,6 +690,7 @@ extern "C" {
     fn CFDataGetLength(data: *const c_void) -> isize;
     fn CFDataGetBytePtr(data: *const c_void) -> *const u8;
     fn CFRelease(object: *const c_void);
+    fn CFErrorGetCode(error: *const c_void) -> isize;
 }
 
 /// The DER bytes of the server's own certificate in a trust object.
