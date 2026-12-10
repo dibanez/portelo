@@ -1,17 +1,124 @@
-//! macOS specifics: the "Go" menu with the keyboard shortcuts, and what can be
-//! read from a service's WKWebView (its delegates belong to wry).
+//! macOS specifics: the "Go" menu with the keyboard shortcuts, and what
+//! Portelo does with a service's WKWebView beyond what Tauri offers.
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     AppHandle, Manager, Runtime, Webview,
 };
 
+use block2::RcBlock;
+use objc2::{rc::Retained, runtime::AnyObject, MainThreadMarker, Message};
+use objc2_foundation::{NSError, NSNumber, NSString};
+use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
+
 use crate::{
     config::ConfigStore,
+    error::AppResult,
     i18n::texts,
     shortcuts::Shortcut,
-    views::{emit_navigation, forward_shortcut, service_id_from_label},
+    views::{
+        emit_find_result, emit_navigation, forward_shortcut, service_id_from_label,
+        MAX_FIND_MATCHES,
+    },
 };
+
+/// Runs `f` with the service's WKWebView, on the main thread.
+fn with_wk_webview<R: Runtime>(
+    webview: &Webview<R>,
+    f: impl FnOnce(&WKWebView, MainThreadMarker) + Send + 'static,
+) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        let view = platform.inner().cast::<WKWebView>();
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        // SAFETY: `inner` is the service's WKWebView (wry's subclass of it),
+        // alive while this runs on the main thread.
+        if let Some(view) = unsafe { view.as_ref() } {
+            f(view, mtm);
+        }
+    })?;
+    Ok(())
+}
+
+/// Counts the matches of a search in the page text (case-insensitive, as
+/// the search itself), up to the cap the find bar shows, and clears the
+/// selection so that a new search starts at the top of the page.
+fn count_matches_script(query: &str) -> String {
+    let query = serde_json::to_string(query).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        "(function (q) {{\
+           var text = ((document.body && document.body.innerText) || '').toLowerCase();\
+           var n = 0, i = 0;\
+           while (n < {MAX_FIND_MATCHES} && (i = text.indexOf(q, i)) !== -1) {{ n++; i += q.length; }}\
+           var selection = window.getSelection(); if (selection) selection.removeAllRanges();\
+           return n;\
+         }})({query}.toLowerCase())"
+    )
+}
+
+/// Finds `query` in a service's page, as `views::find_in_page` describes.
+/// WKWebView selects the match and scrolls to it; the count comes from the
+/// page text, since WebKit does not give it.
+pub fn find<R: Runtime>(
+    webview: &Webview<R>,
+    query: String,
+    backwards: bool,
+    again: bool,
+) -> AppResult<()> {
+    let app = webview.app_handle().clone();
+    let id = service_id_from_label(webview.label())
+        .unwrap_or_default()
+        .to_string();
+    with_wk_webview(webview, move |view, mtm| {
+        if query.is_empty() {
+            let clear = NSString::from_str(
+                "window.getSelection() && window.getSelection().removeAllRanges()",
+            );
+            // SAFETY: plain script evaluation on the main thread.
+            unsafe { view.evaluateJavaScript_completionHandler(&clear, None) };
+            return;
+        }
+        let search = NSString::from_str(&query);
+        // SAFETY: a new configuration, used on the main thread.
+        let configuration = unsafe {
+            let configuration = WKFindConfiguration::new(mtm);
+            configuration.setBackwards(backwards);
+            configuration.setCaseSensitive(false);
+            configuration.setWraps(true);
+            configuration
+        };
+        if again {
+            find_string(view, &search, &configuration);
+            return;
+        }
+        let view_ref: Retained<WKWebView> = view.retain();
+        let count = NSString::from_str(&count_matches_script(&query));
+        let handler = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+            // SAFETY: the script returns a number (an NSNumber), or nothing
+            // if the page refused to run it.
+            let matches = unsafe { result.as_ref() }
+                .and_then(|result| result.downcast_ref::<NSNumber>())
+                .map(|n| n.unsignedIntValue().min(MAX_FIND_MATCHES))
+                .unwrap_or(0);
+            emit_find_result(&app, &id, matches);
+            if matches > 0 {
+                find_string(&view_ref, &search, &configuration);
+            }
+        });
+        // SAFETY: script evaluation on the main thread; the handler runs on
+        // the main thread too.
+        unsafe { view.evaluateJavaScript_completionHandler(&count, Some(&handler)) };
+    })
+}
+
+fn find_string(view: &WKWebView, search: &NSString, configuration: &WKFindConfiguration) {
+    let done = RcBlock::new(|_result: std::ptr::NonNull<WKFindResult>| {});
+    // SAFETY: called on the main thread with live objects.
+    unsafe {
+        view.findString_withConfiguration_completionHandler(search, Some(configuration), &done)
+    };
+}
 
 /// Tells the interface whether the service can go back and forward.
 pub fn emit_navigation_state<R: Runtime>(webview: &Webview<R>) {
@@ -114,4 +221,16 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let position = menu.items()?.len().saturating_sub(2);
     menu.insert(&go, position)?;
     Ok(menu)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_count_script_quotes_the_query() {
+        let script = count_matches_script("it's \"x\"\n");
+        assert!(script.ends_with(r#"})("it's \"x\"\n".toLowerCase())"#));
+        assert!(script.contains(&format!("n < {MAX_FIND_MATCHES}")));
+    }
 }

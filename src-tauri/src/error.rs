@@ -70,8 +70,8 @@ pub enum AppError {
     ImportInvalid(String),
     #[error("the export comes from a newer version of Portelo")]
     ImportNewer,
-    #[error("find in page is not available on this platform")]
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    #[error("this feature is not available on this platform")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Unsupported,
     #[error("configuration storage error: {0}")]
     Storage(String),
