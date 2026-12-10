@@ -527,6 +527,31 @@ impl ViewManager {
             None => builder,
         };
 
+        // WebView2 throttles the timers of hidden webviews and can suspend
+        // them, so chat apps stop syncing in the background. Keep the
+        // renderers running. These arguments replace wry's defaults, so
+        // repeat them, including the proxy of this service.
+        #[cfg(target_os = "windows")]
+        let builder = {
+            let mut args = String::from(concat!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
+                "--disable-background-timer-throttling ",
+                "--disable-backgrounding-occluded-windows ",
+                "--disable-renderer-backgrounding"
+            ));
+            if let Some(proxy) = service.proxy.as_deref().and_then(|p| Url::parse(p).ok()) {
+                let scheme = if proxy.scheme() == "socks5" {
+                    "socks5"
+                } else {
+                    "http"
+                };
+                let host = proxy.host_str().unwrap_or_default();
+                let port = proxy.port().map(|p| p.to_string()).unwrap_or_default();
+                args.push_str(&format!(" --proxy-server={scheme}://{host}:{port}"));
+            }
+            builder.additional_browser_args(&args)
+        };
+
         let webview = window.add_child(
             builder,
             LogicalPosition::new(bounds.x, bounds.y),
