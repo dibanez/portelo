@@ -94,8 +94,163 @@ pub fn pem_to_der(pem: &str) -> Option<Vec<u8>> {
     STANDARD.decode(compact).ok().filter(|der| !der.is_empty())
 }
 
+/// What a DER certificate says about itself, read without the engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub struct CertificateSummary {
+    /// Distinguished names, most specific part first (`CN=…, O=…, C=…`).
+    pub subject: Option<String>,
+    pub issuer: Option<String>,
+    /// Validity, in seconds since 1970.
+    pub not_before: Option<i64>,
+    pub not_after: Option<i64>,
+}
+
+/// Reads the subject, issuer and validity of a DER (X.509) certificate.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub fn summarize(der: &[u8]) -> Option<CertificateSummary> {
+    let (_, certificate, _) = der::read(der, der::SEQUENCE)?;
+    let (_, mut tbs, _) = der::read(certificate, der::SEQUENCE)?;
+    // [0] version, absent in version 1 certificates.
+    if tbs.first() == Some(&0xa0) {
+        tbs = der::next(tbs)?.2;
+    }
+    let (_, _serial, rest) = der::next(tbs)?;
+    let (_, _algorithm, rest) = der::next(rest)?;
+    let (_, issuer, rest) = der::read(rest, der::SEQUENCE)?;
+    let (_, validity, rest) = der::read(rest, der::SEQUENCE)?;
+    let (_, subject, _) = der::read(rest, der::SEQUENCE)?;
+    let (before_tag, before, rest) = der::next(validity)?;
+    let (after_tag, after, _) = der::next(rest)?;
+    Some(CertificateSummary {
+        subject: der::name(subject),
+        issuer: der::name(issuer),
+        not_before: der::time(before_tag, before),
+        not_after: der::time(after_tag, after),
+    })
+}
+
+/// Just enough DER to read the names and dates of a certificate.
+mod der {
+    pub const SEQUENCE: u8 = 0x30;
+    const SET: u8 = 0x31;
+    const OID: u8 = 0x06;
+    const UTC_TIME: u8 = 0x17;
+    const GENERALIZED_TIME: u8 = 0x18;
+
+    /// The next element: its tag, its contents and what follows it.
+    pub fn next(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+        let (&tag, rest) = input.split_first()?;
+        let (&first, rest) = rest.split_first()?;
+        let (length, rest) = if first < 0x80 {
+            (usize::from(first), rest)
+        } else {
+            let bytes = usize::from(first & 0x7f);
+            if bytes == 0 || bytes > 4 || rest.len() < bytes {
+                return None;
+            }
+            let length = rest[..bytes]
+                .iter()
+                .fold(0usize, |length, &b| (length << 8) | usize::from(b));
+            (length, &rest[bytes..])
+        };
+        (rest.len() >= length).then(|| (tag, &rest[..length], &rest[length..]))
+    }
+
+    /// The next element, which must have tag `tag`.
+    pub fn read(input: &[u8], tag: u8) -> Option<(u8, &[u8], &[u8])> {
+        next(input).filter(|(found, _, _)| *found == tag)
+    }
+
+    /// A Name as `CN=…, O=…`, most specific part first (RFC 4514 order).
+    pub fn name(mut sets: &[u8]) -> Option<String> {
+        let mut parts = Vec::new();
+        while !sets.is_empty() {
+            let (_, set, rest) = read(sets, SET)?;
+            sets = rest;
+            let mut attributes = set;
+            while !attributes.is_empty() {
+                let (_, attribute, rest) = read(attributes, SEQUENCE)?;
+                attributes = rest;
+                let (_, oid, value) = read(attribute, OID)?;
+                let (tag, value, _) = next(value)?;
+                if let (Some(label), Some(value)) = (label(oid), text(tag, value)) {
+                    parts.push(format!("{label}={value}"));
+                }
+            }
+        }
+        parts.reverse();
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+
+    fn label(oid: &[u8]) -> Option<&'static str> {
+        Some(match oid {
+            [0x55, 0x04, 0x03] => "CN",
+            [0x55, 0x04, 0x06] => "C",
+            [0x55, 0x04, 0x07] => "L",
+            [0x55, 0x04, 0x08] => "ST",
+            [0x55, 0x04, 0x0a] => "O",
+            [0x55, 0x04, 0x0b] => "OU",
+            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x01] => "E",
+            _ => return None,
+        })
+    }
+
+    fn text(tag: u8, value: &[u8]) -> Option<String> {
+        match tag {
+            // UTF8String, PrintableString, IA5String
+            0x0c | 0x13 | 0x16 => String::from_utf8(value.to_vec()).ok(),
+            // TeletexString, taken as Latin-1
+            0x14 => Some(value.iter().map(|&b| char::from(b)).collect()),
+            // BMPString
+            0x1e => {
+                let units: Vec<u16> = value
+                    .chunks_exact(2)
+                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                    .collect();
+                String::from_utf16(&units).ok()
+            }
+            _ => None,
+        }
+    }
+
+    /// UTCTime (`YYMMDDHHMMSSZ`) or GeneralizedTime (`YYYYMMDDHHMMSSZ`),
+    /// in seconds since 1970.
+    pub fn time(tag: u8, value: &[u8]) -> Option<i64> {
+        let text = std::str::from_utf8(value).ok()?.strip_suffix('Z')?;
+        let (year, rest) = match tag {
+            UTC_TIME => {
+                let year: i64 = text.get(..2)?.parse().ok()?;
+                (
+                    if year < 50 { 2000 + year } else { 1900 + year },
+                    &text[2..],
+                )
+            }
+            GENERALIZED_TIME => (text.get(..4)?.parse().ok()?, &text[4..]),
+            _ => return None,
+        };
+        if rest.len() != 10 || !rest.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let field = |i: usize| rest[i..i + 2].parse::<i64>().ok();
+        let (month, day) = (field(0)?, field(2)?);
+        let (hour, minute, second) = (field(4)?, field(6)?, field(8)?);
+        Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second)
+    }
+
+    /// Days since 1970-01-01 of a date of the proleptic Gregorian calendar.
+    fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+        let year = if month <= 2 { year - 1 } else { year };
+        let era = year.div_euclid(400);
+        let year_of_era = year - era * 400;
+        let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+        let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+        era * 146_097 + day_of_era - 719_468
+    }
+}
+
 /// ISO 8601 date (UTC) of a time in seconds since 1970; `None` if unset.
-#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn iso_date(seconds: f64) -> Option<String> {
     if !seconds.is_finite() || seconds <= 0.0 {
         return None;
@@ -114,6 +269,45 @@ pub fn iso_date(seconds: f64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `openssl req -x509 -subj "/C=ES/O=Test Org/CN=grafana.lan"`, valid
+    /// from 2024-01-02 03:04:05 (UTCTime) to 2050-06-07 08:09:10
+    /// (GeneralizedTime).
+    const TEST_CERTIFICATE: &str = "MIIBwzCCAWmgAwIBAgIUcgPCK2bCQ4APiQd9mkzR8yhbX+kwCgYIKoZIzj0EAwIwNjELMAkGA1UEBhMCRVMxETAPBgNVBAoMCFRlc3QgT3JnMRQwEgYDVQQDDAtncmFmYW5hLmxhbjAgFw0yNDAxMDIwMzA0MDVaGA8yMDUwMDYwNzA4MDkxMFowNjELMAkGA1UEBhMCRVMxETAPBgNVBAoMCFRlc3QgT3JnMRQwEgYDVQQDDAtncmFmYW5hLmxhbjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABBJ++CvvkdwzMk952Ooyl/4mj/nxCquS/9HjkFlNyFsYu4oKxw6RW9jJDzlxf780Zc5tdHMFCMM5g0wJLkPWaR2jUzBRMB0GA1UdDgQWBBQqC4xXuebJ9r0tMAGFKjOcdHq3uDAfBgNVHSMEGDAWgBQqC4xXuebJ9r0tMAGFKjOcdHq3uDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIGcKN8B6xUF4ma41/wPmm6LAni2ZBugp6rcfLbbVWN2QAiEAgMKBCBWEv6i/sNBrtDtrC3cXqjnf6JWtu6yON8QC09k=";
+
+    #[test]
+    fn reads_a_certificate() {
+        use base64::Engine;
+        let der = base64::engine::general_purpose::STANDARD
+            .decode(TEST_CERTIFICATE)
+            .unwrap();
+        let summary = summarize(&der).unwrap();
+        assert_eq!(
+            summary.subject.as_deref(),
+            Some("CN=grafana.lan, O=Test Org, C=ES")
+        );
+        assert_eq!(summary.issuer, summary.subject);
+        assert_eq!(
+            summary
+                .not_before
+                .and_then(|s| iso_date(s as f64))
+                .as_deref(),
+            Some("2024-01-02T03:04:05Z")
+        );
+        assert_eq!(
+            summary
+                .not_after
+                .and_then(|s| iso_date(s as f64))
+                .as_deref(),
+            Some("2050-06-07T08:09:10Z")
+        );
+        assert_eq!(
+            fingerprint(&der),
+            "75:1A:22:2C:F8:59:5F:7F:D1:12:33:32:92:97:25:1A:E4:A5:62:61:45:76:3C:9C:13:50:0D:02:D8:06:2E:CB"
+        );
+        assert_eq!(summarize(&der[..der.len() / 2]), None);
+        assert_eq!(summarize(b"not a certificate"), None);
+    }
 
     #[test]
     fn formats_sha256_fingerprints() {

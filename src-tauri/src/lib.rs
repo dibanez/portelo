@@ -26,6 +26,8 @@ mod validation;
 mod views;
 #[cfg(target_os = "windows")]
 mod webview2;
+#[cfg(target_os = "macos")]
+mod wkwebview;
 mod zoom;
 
 use std::path::PathBuf;

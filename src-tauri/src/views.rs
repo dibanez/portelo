@@ -578,7 +578,7 @@ impl ViewManager {
                 let app = webview.app_handle();
                 app.state::<ViewManager>().set_status(app, id, status);
                 #[cfg(target_os = "macos")]
-                crate::macos::emit_navigation_state(&webview);
+                crate::wkwebview::emit_navigation_state(&webview);
             })
             .on_document_title_changed(|webview, title| {
                 if let Some(id) = service_id_from_label(webview.label()) {
@@ -594,7 +594,7 @@ impl ViewManager {
                     // Pages that change their address without loading
                     // (pushState) usually change their title too.
                     #[cfg(target_os = "macos")]
-                    crate::macos::emit_navigation_state(&webview);
+                    crate::wkwebview::emit_navigation_state(&webview);
                 }
             });
 
@@ -812,7 +812,7 @@ fn find_in_page<R: Runtime>(
     backwards: bool,
     again: bool,
 ) -> AppResult<()> {
-    crate::macos::find(webview, query, backwards, again)
+    crate::wkwebview::find(webview, query, backwards, again)
 }
 
 pub(crate) fn emit_find_result<R: Runtime>(app: &AppHandle<R>, service_id: &str, matches: u32) {
@@ -1424,7 +1424,7 @@ fn apply_network<R: Runtime>(
     proxy: Option<String>,
     user_agent: Option<String>,
 ) -> AppResult<()> {
-    crate::macos::apply_network(webview, proxy, user_agent)
+    crate::wkwebview::apply_network(webview, proxy, user_agent)
 }
 
 /// WKWebView's navigation and UI delegates belong to wry, so load failures
