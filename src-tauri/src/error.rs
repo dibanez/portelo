@@ -70,9 +70,6 @@ pub enum AppError {
     ImportInvalid(String),
     #[error("the export comes from a newer version of Portelo")]
     ImportNewer,
-    #[error("this feature is not available on this platform")]
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    Unsupported,
     #[error("configuration storage error: {0}")]
     Storage(String),
 }
@@ -113,7 +110,6 @@ impl AppError {
             AppError::Update(_) => "update_failed",
             AppError::ImportInvalid(_) => "import_invalid",
             AppError::ImportNewer => "import_newer",
-            AppError::Unsupported => "unsupported",
             AppError::Storage(_) => "storage_error",
         }
     }
@@ -175,7 +171,6 @@ mod tests {
             AppError::Update(String::new()),
             AppError::ImportInvalid(String::new()),
             AppError::ImportNewer,
-            AppError::Unsupported,
             AppError::Storage(String::new()),
         ]
     }

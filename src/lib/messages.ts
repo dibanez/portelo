@@ -37,7 +37,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   update_failed: N_("No se pudo actualizar Portelo. Inténtalo más tarde."),
   import_invalid: N_("El fichero no es una exportación de Portelo válida."),
   import_newer: N_("El fichero viene de una versión más reciente de Portelo: actualízalo antes de importarlo."),
-  unsupported: N_("Esta función no está disponible en este sistema."),
   storage_error: N_("No se pudo guardar la configuración en disco."),
 };
 

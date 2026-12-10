@@ -20,7 +20,9 @@ use objc2_foundation::{
     NSURLSessionAuthChallengeDisposition,
 };
 use objc2_web_kit::{
-    WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationDelegate, WKWebView,
+    WKContentWorld, WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationDelegate,
+    WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKUserScript,
+    WKUserScriptInjectionTime, WKWebView,
 };
 use tauri::{AppHandle, Manager, Runtime, Webview};
 use url::Url;
@@ -261,14 +263,50 @@ pub fn emit_navigation_state<R: Runtime>(webview: &Webview<R>) {
     }
 }
 
+/// Notifications and sound of service pages (see the script).
+const PAGE_SCRIPT: &str = include_str!("wkwebview.js");
+
+/// Name of the message handler the page script posts to.
+const MESSAGE_HANDLER: &str = "portelo";
+
+/// Adds a script that runs at the start of every document, in every frame,
+/// after the ones added before it.
+fn add_user_script(view: &WKWebView, mtm: MainThreadMarker, source: &str) {
+    // SAFETY: a new user script added to the webview's own controller, on
+    // the main thread.
+    unsafe {
+        let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+            WKUserScript::alloc(mtm),
+            &NSString::from_str(source),
+            WKUserScriptInjectionTime::AtDocumentStart,
+            false,
+        );
+        view.configuration()
+            .userContentController()
+            .addUserScript(&script);
+    }
+}
+
 /// Puts Portelo's navigation delegate in front of wry's, for load failures
-/// and certificates.
+/// and certificates, and adds the page script and its message handler.
 pub fn attach<R: Runtime>(webview: &Webview<R>) {
     let app = webview.app_handle().clone();
     let Some(service_id) = service_id_from_label(webview.label()).map(str::to_string) else {
         return;
     };
     let result = with_wk_webview(webview, move |view, mtm| {
+        add_user_script(view, mtm, PAGE_SCRIPT);
+        let handler = ScriptMessageHandler::new(mtm, app.clone(), service_id.clone());
+        // SAFETY: the controller keeps the handler while the webview lives.
+        unsafe {
+            view.configuration()
+                .userContentController()
+                .addScriptMessageHandler_name(
+                    ProtocolObject::from_ref(&*handler),
+                    &NSString::from_str(MESSAGE_HANDLER),
+                );
+        }
+
         // SAFETY: reading and setting the delegate on the main thread.
         let original = unsafe { view.navigationDelegate() };
         let delegate = NavigationDelegate::new(mtm, original.as_deref(), app, service_id);
@@ -287,6 +325,194 @@ pub fn attach<R: Runtime>(webview: &Webview<R>) {
     });
     if let Err(e) = result {
         log::warn!("cannot attach the navigation delegate: {e}");
+    }
+}
+
+/// A message of the page script.
+#[derive(Debug, serde::Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum PageMessage {
+    Show {
+        id: u64,
+        title: String,
+        body: String,
+        tag: String,
+        silent: bool,
+    },
+    Close {
+        id: u64,
+        tag: String,
+    },
+}
+
+/// Longest message a page may send: a notification's title and text.
+const MAX_MESSAGE_LEN: usize = 16 * 1024;
+
+/// Cuts a text the page sent to a sane length for a notification.
+fn clip(text: String, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text,
+    }
+}
+
+/// Handles what the page script of a service sends.
+fn page_message<R: Runtime>(app: &AppHandle<R>, service_id: &str, message: &str) {
+    if message.len() > MAX_MESSAGE_LEN {
+        return;
+    }
+    let Ok(message) = serde_json::from_str::<PageMessage>(message) else {
+        return;
+    };
+    match message {
+        PageMessage::Show {
+            id,
+            title,
+            body,
+            tag,
+            silent,
+        } => {
+            let config = app.state::<ConfigStore>().snapshot();
+            // Silenced services (or "do not disturb") show no notifications.
+            if config.notifications_silenced(service_id) {
+                log::debug!("notification of service {service_id} silenced");
+                return;
+            }
+            let Ok(service) = config.service(service_id) else {
+                return;
+            };
+            crate::user_notifications::show(
+                app,
+                crate::user_notifications::WebNotification {
+                    service_id: service_id.to_string(),
+                    service_name: service.name.clone(),
+                    page_id: id,
+                    title: clip(title, 200),
+                    body: clip(body, 1000),
+                    tag: clip(tag, 200),
+                    sound: !silent && !service.audio_muted,
+                },
+            );
+        }
+        PageMessage::Close { id, tag } => {
+            crate::user_notifications::close(service_id, &clip(tag, 200), id);
+        }
+    }
+}
+
+/// Receives the page script's messages of one service.
+struct MessageIvars {
+    received: Box<dyn Fn(&str)>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "PorteloScriptMessageHandler"]
+    #[ivars = MessageIvars]
+    struct ScriptMessageHandler;
+
+    unsafe impl NSObjectProtocol for ScriptMessageHandler {}
+
+    unsafe impl WKScriptMessageHandler for ScriptMessageHandler {
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn did_receive_script_message(
+            &self,
+            _controller: &WKUserContentController,
+            message: &WKScriptMessage,
+        ) {
+            // SAFETY: the message body, read on the main thread.
+            let body = unsafe { message.body() };
+            if let Ok(text) = body.downcast::<NSString>() {
+                (self.ivars().received)(&text.to_string());
+            }
+        }
+    }
+);
+
+impl ScriptMessageHandler {
+    fn new<R: Runtime>(
+        mtm: MainThreadMarker,
+        app: AppHandle<R>,
+        service_id: String,
+    ) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(MessageIvars {
+            received: Box::new(move |message| page_message(&app, &service_id, message)),
+        });
+        // SAFETY: NSObject's designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// Mutes or unmutes a service's pages: the open ones at once, and the ones
+/// loaded later (a script after the page script).
+pub fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<()> {
+    with_wk_webview(webview, move |view, mtm| {
+        let source = format!("window.__porteloSetMuted && window.__porteloSetMuted({muted});");
+        add_user_script(view, mtm, &source);
+        // SAFETY: plain script evaluation on the main thread.
+        unsafe { view.evaluateJavaScript_completionHandler(&NSString::from_str(&source), None) };
+    })
+}
+
+/// Fetches the page's icon from inside the page (with its cookies), for
+/// sites that only serve it to real browsers: only from the page's own
+/// origin, and returned as base64.
+const FAVICON_SCRIPT: &str = r#"
+const link = document.querySelector('link[rel~="icon" i]') ||
+  document.querySelector('link[rel~="apple-touch-icon" i]');
+const address = new URL(link ? link.href : "/favicon.ico", location.href);
+if (address.origin !== location.origin) return null;
+const response = await fetch(address, { credentials: "include" });
+if (!response.ok) return null;
+const bytes = new Uint8Array(await response.arrayBuffer());
+if (bytes.length === 0 || bytes.length > 1048576) return null;
+let binary = "";
+for (let i = 0; i < bytes.length; i += 0x8000) {
+  binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+}
+return btoa(binary);
+"#;
+
+/// Saves the icon of a service's page, when it has none yet.
+pub fn capture_favicon<R: Runtime>(webview: &Webview<R>) {
+    let app = webview.app_handle().clone();
+    let Some(service_id) = service_id_from_label(webview.label()).map(str::to_string) else {
+        return;
+    };
+    if crate::views::has_icon(&app, &service_id) {
+        return;
+    }
+    let result = with_wk_webview(webview, move |view, mtm| {
+        let done = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+            // SAFETY: the script returns a string, or null.
+            let Some(encoded) = unsafe { result.as_ref() }
+                .and_then(|result| result.downcast_ref::<NSString>())
+                .map(|encoded| encoded.to_string())
+            else {
+                return;
+            };
+            use base64::Engine;
+            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) {
+                if !crate::views::has_icon(&app, &service_id) {
+                    crate::views::store_page_favicon(&app, &service_id, &bytes);
+                }
+            }
+        });
+        // SAFETY: an async function run in Portelo's own script world (the
+        // page cannot see or change it), on the main thread.
+        unsafe {
+            view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(FAVICON_SCRIPT),
+                None,
+                None,
+                &WKContentWorld::defaultClientWorld(mtm),
+                Some(&done),
+            );
+        }
+    });
+    if let Err(e) = result {
+        log::warn!("cannot read the favicon of the page: {e}");
     }
 }
 
@@ -722,6 +948,27 @@ fn leaf_certificate(trust: *const SecTrust) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_page_messages() {
+        let message: PageMessage = serde_json::from_str(
+            r#"{"kind":"show","id":3,"title":"Ana","body":"Hola","tag":"","silent":false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            message,
+            PageMessage::Show {
+                id: 3,
+                title: "Ana".into(),
+                body: "Hola".into(),
+                tag: String::new(),
+                silent: false
+            }
+        );
+        assert!(serde_json::from_str::<PageMessage>(r#"{"kind":"run","id":1}"#).is_err());
+        assert_eq!(clip("añadir".into(), 3), "aña…");
+        assert_eq!(clip("abc".into(), 3), "abc");
+    }
 
     #[test]
     fn the_count_script_quotes_the_query() {

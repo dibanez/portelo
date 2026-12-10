@@ -22,6 +22,8 @@ mod shortcuts;
 mod theme;
 mod tray;
 mod updates;
+#[cfg(target_os = "macos")]
+mod user_notifications;
 mod validation;
 mod views;
 #[cfg(target_os = "windows")]

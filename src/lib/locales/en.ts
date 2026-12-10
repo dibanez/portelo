@@ -126,7 +126,6 @@ const en: Record<string, string> = {
   "Espacios, servicios, sus opciones y estos ajustes, para llevarlos a otro equipo. No incluye las sesiones.": "Workspaces, services, their options and these settings, to take them to another computer. Sessions are not included.",
   "Esta copia de Portelo se actualiza con su gestor de paquetes (o es una versión de desarrollo).": "This copy of Portelo is updated by its package manager (or is a development build).",
   "Esta copia de Portelo se actualiza con su gestor de paquetes.": "This copy of Portelo is updated by its package manager.",
-  "Esta función no está disponible en este sistema.": "This feature is not available on this system.",
   "Este espacio está vacío": "This workspace is empty",
   "Está emitido para otro nombre.": "It is issued for another name.",
   "Está vacío.": "It is empty.",

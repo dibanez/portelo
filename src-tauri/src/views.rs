@@ -40,10 +40,9 @@ const SERVICE_LABEL_PREFIX: &str = "service-";
 const POPUP_LABEL_PREFIX: &str = "popup-";
 pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const ICON_EVENT: &str = "service-icon";
 pub const FIND_EVENT: &str = "find-result";
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub const NOTIFICATION_EVENT: &str = "notification-clicked";
 pub const NAVIGATION_EVENT: &str = "service-navigation";
 /// Gives service webviews fake microphones and cameras (end-to-end tests).
@@ -153,7 +152,7 @@ pub struct ViewManager {
     popup_counter: AtomicU64,
 }
 
-fn service_label(id: &str) -> String {
+pub(crate) fn service_label(id: &str) -> String {
     format!("{SERVICE_LABEL_PREFIX}{id}")
 }
 
@@ -577,7 +576,12 @@ impl ViewManager {
                 let app = webview.app_handle();
                 app.state::<ViewManager>().set_status(app, id, status);
                 #[cfg(target_os = "macos")]
-                crate::wkwebview::emit_navigation_state(&webview);
+                {
+                    crate::wkwebview::emit_navigation_state(&webview);
+                    if payload.event() == PageLoadEvent::Finished {
+                        crate::wkwebview::capture_favicon(&webview);
+                    }
+                }
             })
             .on_document_title_changed(|webview, title| {
                 if let Some(id) = service_id_from_label(webview.label()) {
@@ -689,11 +693,11 @@ fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<(
     crate::webview2::set_audio_muted(webview, muted)
 }
 
-/// WKWebView can only mute a page through a private API, which Portelo
-/// does not use.
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-fn set_audio_muted<R: Runtime>(_webview: &Webview<R>, _muted: bool) -> AppResult<()> {
-    Err(AppError::Unsupported)
+/// WKWebView can only mute a page through a private API: the page script
+/// mutes its media instead.
+#[cfg(target_os = "macos")]
+fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<()> {
+    crate::wkwebview::set_audio_muted(webview, muted)
 }
 
 #[cfg(target_os = "linux")]
@@ -1387,22 +1391,18 @@ fn capture_favicon<R: Runtime>(view: &webkit2gtk::WebView, app: &AppHandle<R>, s
 
 /// Whether a service already has a cached icon, so the page's favicon is
 /// not needed.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn has_icon<R: Runtime>(app: &AppHandle<R>, service_id: &str) -> bool {
     crate::icons::exists(app.state::<ConfigStore>().data_dir(), service_id)
 }
 
-/// Saves the favicon (PNG) the engine loaded for a service's page, for
-/// sites that only serve it to real browsers, and shows it.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-pub(crate) fn store_page_favicon<R: Runtime>(app: &AppHandle<R>, service_id: &str, png: &[u8]) {
+/// Saves the favicon the engine loaded for a service's page, for sites that
+/// only serve it to real browsers, and shows it.
+pub(crate) fn store_page_favicon<R: Runtime>(app: &AppHandle<R>, service_id: &str, image: &[u8]) {
+    let Some(format) = crate::icons::IconFormat::sniff(image) else {
+        return;
+    };
     let store = app.state::<ConfigStore>();
-    match crate::icons::save(
-        store.data_dir(),
-        service_id,
-        png,
-        crate::icons::IconFormat::Png,
-    ) {
+    match crate::icons::save(store.data_dir(), service_id, image, format) {
         Ok(icon) => {
             let payload = serde_json::json!({ "serviceId": service_id, "icon": icon });
             let _ = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), ICON_EVENT, payload);
