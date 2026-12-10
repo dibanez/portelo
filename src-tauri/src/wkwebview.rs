@@ -5,17 +5,34 @@
 //!
 //! WebKit calls all of this on the main thread.
 
+use std::ffi::c_void;
+
 use block2::RcBlock;
-use objc2::{rc::Retained, runtime::AnyObject, MainThreadMarker, Message};
+use objc2::{
+    define_class, msg_send,
+    rc::{Retained, Weak},
+    runtime::{AnyObject, NSObjectProtocol, ProtocolObject, Sel},
+    DefinedClass, Encoding, MainThreadMarker, MainThreadOnly, Message, RefEncode,
+};
 use objc2_foundation::{
     ns_string, NSArray, NSError, NSNumber, NSObject, NSObjectNSKeyValueCoding, NSString,
+    NSURLAuthenticationChallenge, NSURLCredential, NSURLErrorCancelled,
+    NSURLSessionAuthChallengeDisposition,
 };
-use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
-use tauri::{Manager, Runtime, Webview};
+use objc2_web_kit::{
+    WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationDelegate, WKWebView,
+};
+use tauri::{AppHandle, Manager, Runtime, Webview};
+use url::Url;
 
 use crate::{
+    certificates::{CertificateInfo, CertificateProblem},
+    config::ConfigStore,
     error::AppResult,
-    views::{emit_find_result, emit_navigation, service_id_from_label, MAX_FIND_MATCHES},
+    views::{
+        emit_find_result, emit_navigation, service_id_from_label, ViewManager, ViewStatus,
+        MAX_FIND_MATCHES,
+    },
 };
 
 /// Runs `f` with the service's WKWebView, on the main thread.
@@ -241,6 +258,355 @@ pub fn emit_navigation_state<R: Runtime>(webview: &Webview<R>) {
     });
     if let Err(e) = result {
         log::warn!("cannot read the history of service: {e}");
+    }
+}
+
+/// Puts Portelo's navigation delegate in front of wry's, for load failures
+/// and certificates.
+pub fn attach<R: Runtime>(webview: &Webview<R>) {
+    let app = webview.app_handle().clone();
+    let Some(service_id) = service_id_from_label(webview.label()).map(str::to_string) else {
+        return;
+    };
+    let result = with_wk_webview(webview, move |view, mtm| {
+        // SAFETY: reading and setting the delegate on the main thread.
+        let original = unsafe { view.navigationDelegate() };
+        let delegate = NavigationDelegate::new(mtm, original.as_deref(), app, service_id);
+        // SAFETY: `navigationDelegate` is a weak property: the webview keeps
+        // the delegate alive (and releases it with itself) as an associated
+        // object.
+        unsafe {
+            view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            objc2::ffi::objc_setAssociatedObject(
+                (view as *const WKWebView).cast_mut().cast(),
+                std::ptr::addr_of!(DELEGATE_KEY).cast(),
+                Retained::as_ptr(&delegate).cast_mut().cast(),
+                objc2::ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
+            );
+        }
+    });
+    if let Err(e) = result {
+        log::warn!("cannot attach the navigation delegate: {e}");
+    }
+}
+
+/// WebKit's answer to an authentication challenge.
+type ChallengeHandler =
+    block2::DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>;
+
+/// Key of the associated object that keeps a webview's delegate alive.
+static DELEGATE_KEY: u8 = 0;
+
+/// Whether the service trusts a certificate: (host, fingerprint).
+type TrustCheck = dyn Fn(&str, &str) -> bool;
+
+/// What the delegate reports to Portelo.
+struct NavigationIvars {
+    /// wry's delegate, which keeps handling everything else.
+    original: Option<Weak<ProtocolObject<dyn WKNavigationDelegate>>>,
+    /// Whether the service trusts a certificate.
+    trusts: Box<TrustCheck>,
+    /// A page failed to load.
+    failed: Box<dyn Fn(Failure)>,
+}
+
+/// A load failure of the main frame.
+struct Failure {
+    url: String,
+    detail: String,
+    /// The certificate the server presented, when it was rejected.
+    certificate: Option<Vec<u8>>,
+    /// `true` when the failure is a rejected certificate.
+    tls: bool,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "PorteloNavigationDelegate"]
+    #[ivars = NavigationIvars]
+    struct NavigationDelegate;
+
+    impl NavigationDelegate {
+        /// What wry's delegate answers is answered too, by forwarding.
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            // SAFETY: asks the superclass, as the method's own implementation.
+            let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+            own || self
+                .original()
+                .is_some_and(|original| original.respondsToSelector(selector))
+        }
+
+        #[unsafe(method(forwardingTargetForSelector:))]
+        fn forwarding_target(&self, _selector: Sel) -> *mut AnyObject {
+            // wry keeps its delegate alive for as long as the webview.
+            self.original()
+                .map_or(std::ptr::null_mut(), |original| {
+                    Retained::as_ptr(&original).cast_mut().cast()
+                })
+        }
+    }
+
+    unsafe impl NSObjectProtocol for NavigationDelegate {}
+
+    unsafe impl WKNavigationDelegate for NavigationDelegate {
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional_navigation(
+            &self,
+            webview: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            self.report_failure(webview, error);
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail_navigation(
+            &self,
+            webview: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            self.report_failure(webview, error);
+        }
+
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn did_receive_authentication_challenge(
+            &self,
+            webview: &WKWebView,
+            challenge: &NSURLAuthenticationChallenge,
+            handler: &ChallengeHandler,
+        ) {
+            self.answer_challenge(webview, challenge, handler);
+        }
+    }
+);
+
+impl NavigationDelegate {
+    fn new<R: Runtime>(
+        mtm: MainThreadMarker,
+        original: Option<&ProtocolObject<dyn WKNavigationDelegate>>,
+        app: AppHandle<R>,
+        service_id: String,
+    ) -> Retained<Self> {
+        let (trust_app, trust_id) = (app.clone(), service_id.clone());
+        let trusts = move |host: &str, fingerprint: &str| {
+            trust_app
+                .state::<ConfigStore>()
+                .snapshot()
+                .service(&trust_id)
+                .is_ok_and(|service| service.trusts_certificate(host, fingerprint))
+        };
+        let failed = move |failure: Failure| report(&app, &service_id, failure);
+        let this = Self::alloc(mtm).set_ivars(NavigationIvars {
+            original: original.map(Weak::from),
+            trusts: Box::new(trusts),
+            failed: Box::new(failed),
+        });
+        // SAFETY: NSObject's designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn original(&self) -> Option<Retained<ProtocolObject<dyn WKNavigationDelegate>>> {
+        self.ivars().original.as_ref().and_then(Weak::load)
+    }
+
+    fn report_failure(&self, webview: &WKWebView, error: &NSError) {
+        let domain = error.domain().to_string();
+        let code = error.code();
+        // Cancelled loads (another navigation, a download, a denied
+        // navigation) are not failures the user needs to see.
+        let cancelled = (domain == "NSURLErrorDomain" && code == NSURLErrorCancelled)
+            || (domain == "WebKitErrorDomain" && matches!(code, 101 | 102));
+        if cancelled {
+            return;
+        }
+        let info = error.userInfo();
+        let failing_url = info
+            .objectForKey(ns_string!("NSErrorFailingURLStringKey"))
+            .and_then(|url| url.downcast::<NSString>().ok())
+            .map(|url| url.to_string())
+            // SAFETY: a plain property read on the main thread.
+            .or_else(|| {
+                unsafe { webview.URL() }
+                    .and_then(|url| url.absoluteString())
+                    .map(|url| url.to_string())
+            })
+            .unwrap_or_default();
+        // NSURLErrorSecureConnectionFailed and the certificate errors that
+        // follow it (-1200 to -1206).
+        let tls = domain == "NSURLErrorDomain" && (-1206..=-1200).contains(&code);
+        let certificate = tls
+            .then(|| info.objectForKey(ns_string!("NSURLErrorFailingURLPeerTrustErrorKey")))
+            .flatten()
+            .and_then(|trust| leaf_certificate(Retained::as_ptr(&trust).cast()));
+        (self.ivars().failed)(Failure {
+            url: failing_url,
+            detail: error.localizedDescription().to_string(),
+            certificate,
+            tls,
+        });
+    }
+
+    /// A server certificate the service trusts is accepted; everything else
+    /// gets WebKit's own handling (which rejects untrusted certificates), or
+    /// wry's if it has an answer.
+    fn answer_challenge(
+        &self,
+        webview: &WKWebView,
+        challenge: &NSURLAuthenticationChallenge,
+        handler: &ChallengeHandler,
+    ) {
+        let space = challenge.protectionSpace();
+        let method = space.authenticationMethod();
+        if &*method.to_string() == "NSURLAuthenticationMethodServerTrust" {
+            // SAFETY: the server trust of a server trust challenge.
+            let trust: *mut SecTrust = unsafe { msg_send![&*space, serverTrust] };
+            // As `certificates::host_of` names it: IPv6 without brackets.
+            let host = space
+                .host()
+                .to_string()
+                .trim_matches(['[', ']'])
+                .to_ascii_lowercase();
+            let trusted = !trust.is_null()
+                && leaf_certificate(trust).is_some_and(|der| {
+                    (self.ivars().trusts)(&host, &crate::certificates::fingerprint(&der))
+                });
+            if trusted {
+                log::info!("trusted certificate of {host}");
+                // SAFETY: a credential for the server's own trust object.
+                let credential: Retained<NSURLCredential> =
+                    unsafe { msg_send![objc2::class!(NSURLCredential), credentialForTrust: trust] };
+                handler.call((
+                    NSURLSessionAuthChallengeDisposition::UseCredential,
+                    Retained::as_ptr(&credential).cast_mut(),
+                ));
+                return;
+            }
+        } else if let Some(original) = self.original() {
+            let selector =
+                objc2::sel!(webView:didReceiveAuthenticationChallenge:completionHandler:);
+            if original.respondsToSelector(selector) {
+                // SAFETY: wry's delegate implements the method, with this
+                // signature.
+                unsafe {
+                    original.webView_didReceiveAuthenticationChallenge_completionHandler(
+                        webview, challenge, handler,
+                    )
+                };
+                return;
+            }
+        }
+        handler.call((
+            NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+            std::ptr::null_mut(),
+        ));
+    }
+}
+
+/// Shows Portelo's error card for a failed load.
+fn report<R: Runtime>(app: &AppHandle<R>, service_id: &str, failure: Failure) {
+    log::info!("service {service_id} failed to load: {}", failure.detail);
+    let certificate = failure.certificate.as_deref().and_then(|der| {
+        let config = app.state::<ConfigStore>().snapshot();
+        certificate_info(&failure.url, der, config.service(service_id).ok())
+    });
+    let status = ViewStatus::Failed {
+        code: if failure.tls {
+            "tls_error"
+        } else {
+            "load_failed"
+        }
+        .to_string(),
+        detail: failure.detail,
+        url: failure.url,
+        certificate: certificate.map(Box::new),
+    };
+    app.state::<ViewManager>()
+        .set_status(app, service_id, status);
+}
+
+/// What the user needs to decide about a certificate WebKit rejected.
+fn certificate_info(
+    url: &str,
+    der: &[u8],
+    service: Option<&crate::config::Service>,
+) -> Option<CertificateInfo> {
+    let host = crate::certificates::host_of(&Url::parse(url).ok()?)?;
+    let fingerprint = crate::certificates::fingerprint(der);
+    let summary = crate::certificates::summarize(der);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    let problems = summary
+        .as_ref()
+        .map(|summary| summary.problems(&host, now, true))
+        .unwrap_or_else(|| vec![CertificateProblem::Other]);
+    Some(CertificateInfo {
+        changed: service.is_some_and(|s| s.trusts_other_certificate(&host, &fingerprint)),
+        subject: summary.as_ref().and_then(|s| s.subject.clone()),
+        issuer: summary.as_ref().and_then(|s| s.issuer.clone()),
+        expires: summary
+            .as_ref()
+            .and_then(|s| s.not_after)
+            .and_then(|end| crate::certificates::iso_date(end as f64)),
+        problems,
+        host,
+        fingerprint,
+    })
+}
+
+/// Security.framework's trust object (`SecTrustRef`).
+#[repr(C)]
+struct SecTrust {
+    _private: [u8; 0],
+}
+
+// SAFETY: `SecTrustRef` is a pointer to the opaque `struct __SecTrust`.
+unsafe impl RefEncode for SecTrust {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__SecTrust", &[]));
+}
+
+#[link(name = "Security", kind = "framework")]
+extern "C" {
+    fn SecTrustCopyCertificateChain(trust: *const SecTrust) -> *const c_void;
+    fn SecCertificateCopyData(certificate: *const c_void) -> *const c_void;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFArrayGetCount(array: *const c_void) -> isize;
+    fn CFArrayGetValueAtIndex(array: *const c_void, index: isize) -> *const c_void;
+    fn CFDataGetLength(data: *const c_void) -> isize;
+    fn CFDataGetBytePtr(data: *const c_void) -> *const u8;
+    fn CFRelease(object: *const c_void);
+}
+
+/// The DER bytes of the server's own certificate in a trust object.
+fn leaf_certificate(trust: *const SecTrust) -> Option<Vec<u8>> {
+    // SAFETY: Core Foundation objects created ("Copy") here are released
+    // here; the certificate in the chain is only borrowed from it.
+    unsafe {
+        let chain = SecTrustCopyCertificateChain(trust);
+        if chain.is_null() {
+            return None;
+        }
+        let der = (CFArrayGetCount(chain) > 0)
+            .then(|| SecCertificateCopyData(CFArrayGetValueAtIndex(chain, 0)))
+            .filter(|data| !data.is_null())
+            .map(|data| {
+                let bytes = std::slice::from_raw_parts(
+                    CFDataGetBytePtr(data),
+                    CFDataGetLength(data).max(0) as usize,
+                )
+                .to_vec();
+                CFRelease(data);
+                bytes
+            });
+        CFRelease(chain);
+        der
     }
 }
 
