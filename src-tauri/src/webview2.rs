@@ -11,10 +11,10 @@ use tauri::{AppHandle, Manager, Runtime, Webview};
 use url::Url;
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, BrowserProcessExitedEventHandler, CoTaskMemPWSTR,
-    FindMatchCountChangedEventHandler, FindStartCompletedHandler, HistoryChangedEventHandler,
-    Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, NotificationReceivedEventHandler,
-    ServerCertificateErrorDetectedEventHandler,
+    FaviconChangedEventHandler, FindMatchCountChangedEventHandler, FindStartCompletedHandler,
+    GetFaviconCompletedHandler, HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NotificationReceivedEventHandler, ServerCertificateErrorDetectedEventHandler,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows_core::{Interface, HSTRING, PWSTR};
@@ -24,8 +24,8 @@ use crate::{
     config::ConfigStore,
     error::AppResult,
     views::{
-        emit_find_result, emit_navigation, forward_shortcut, service_id_from_label, ViewManager,
-        ViewStatus, MAX_FIND_MATCHES,
+        emit_find_result, emit_navigation, forward_shortcut, has_icon, service_id_from_label,
+        store_page_favicon, ViewManager, ViewStatus, MAX_FIND_MATCHES,
     },
 };
 
@@ -196,6 +196,36 @@ unsafe fn attach_to<R: Runtime>(
                     emit_find_result(&app, &id, match_count(&find));
                 }
                 Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+
+    // The favicon the page loads, kept when the service has no icon yet.
+    if let Ok(core15) = core.cast::<ICoreWebView2_15>() {
+        let (app, id) = (app.clone(), service_id.clone());
+        core15.add_FaviconChanged(
+            &FaviconChangedEventHandler::create(Box::new(move |sender, _| {
+                if has_icon(&app, &id) {
+                    return Ok(());
+                }
+                let Some(core15) = sender.and_then(|core| core.cast::<ICoreWebView2_15>().ok())
+                else {
+                    return Ok(());
+                };
+                let (app, id) = (app.clone(), id.clone());
+                core15.GetFavicon(
+                    COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+                    &GetFaviconCompletedHandler::create(Box::new(move |result, stream| {
+                        result?;
+                        if let Some(png) = stream.and_then(|stream| read_stream(&stream)) {
+                            if !png.is_empty() && !has_icon(&app, &id) {
+                                store_page_favicon(&app, &id, &png);
+                            }
+                        }
+                        Ok(())
+                    })),
+                )
             })),
             &mut token,
         )?;
@@ -408,6 +438,31 @@ pub fn history_step<R: Runtime>(webview: &Webview<R>, forward: bool) -> AppResul
         }
     })?;
     Ok(())
+}
+
+/// Reads a whole stream (a favicon: a few kilobytes), up to a sane limit.
+unsafe fn read_stream(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
+    const LIMIT: usize = 4 * 1024 * 1024;
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        let mut read = 0u32;
+        stream
+            .Read(
+                chunk.as_mut_ptr().cast(),
+                chunk.len() as u32,
+                Some(&mut read),
+            )
+            .ok()
+            .ok()?;
+        if read == 0 {
+            return Some(data);
+        }
+        data.extend_from_slice(&chunk[..read as usize]);
+        if data.len() > LIMIT {
+            return None;
+        }
+    }
 }
 
 /// Reads a string WebView2 allocates, freeing it.

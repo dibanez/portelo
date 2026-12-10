@@ -40,7 +40,7 @@ const SERVICE_LABEL_PREFIX: &str = "service-";
 const POPUP_LABEL_PREFIX: &str = "popup-";
 pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const ICON_EVENT: &str = "service-icon";
 pub const FIND_EVENT: &str = "find-result";
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -1372,31 +1372,44 @@ fn capture_favicon<R: Runtime>(view: &webkit2gtk::WebView, app: &AppHandle<R>, s
     }
     let (app, service_id) = (app.clone(), service_id.to_string());
     view.connect_favicon_notify(move |view| {
-        let store = app.state::<ConfigStore>();
-        if crate::icons::exists(store.data_dir(), &service_id) {
+        if has_icon(&app, &service_id) {
             return;
         }
-        let Some(png) = view.favicon().and_then(|surface| {
+        if let Some(png) = view.favicon().and_then(|surface| {
             let image = cairo::ImageSurface::try_from(surface).ok()?;
             let mut png = Vec::new();
             image.write_to_png(&mut png).ok()?;
             Some(png)
-        }) else {
-            return;
-        };
-        match crate::icons::save(
-            store.data_dir(),
-            &service_id,
-            &png,
-            crate::icons::IconFormat::Png,
-        ) {
-            Ok(icon) => {
-                let payload = serde_json::json!({ "serviceId": service_id, "icon": icon });
-                let _ = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), ICON_EVENT, payload);
-            }
-            Err(e) => log::warn!("cannot store favicon: {e}"),
+        }) {
+            store_page_favicon(&app, &service_id, &png);
         }
     });
+}
+
+/// Whether a service already has a cached icon, so the page's favicon is
+/// not needed.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn has_icon<R: Runtime>(app: &AppHandle<R>, service_id: &str) -> bool {
+    crate::icons::exists(app.state::<ConfigStore>().data_dir(), service_id)
+}
+
+/// Saves the favicon (PNG) the engine loaded for a service's page, for
+/// sites that only serve it to real browsers, and shows it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn store_page_favicon<R: Runtime>(app: &AppHandle<R>, service_id: &str, png: &[u8]) {
+    let store = app.state::<ConfigStore>();
+    match crate::icons::save(
+        store.data_dir(),
+        service_id,
+        png,
+        crate::icons::IconFormat::Png,
+    ) {
+        Ok(icon) => {
+            let payload = serde_json::json!({ "serviceId": service_id, "icon": icon });
+            let _ = app.emit_to(EventTarget::webview(MAIN_WEBVIEW), ICON_EVENT, payload);
+        }
+        Err(e) => log::warn!("cannot store favicon: {e}"),
+    }
 }
 
 #[cfg(target_os = "windows")]
