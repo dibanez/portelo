@@ -28,6 +28,9 @@ struct Harness {
 
 impl Drop for Harness {
     fn drop(&mut self) {
+        self.app
+            .state::<crate::autostart::Autostart>()
+            .clean_up_tests();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -40,7 +43,7 @@ fn harness() -> Harness {
         .manage(DownloadManager::default())
         .manage(TrayState::default())
         .manage(MediaRequests::default())
-        .manage(crate::autostart::Autostart::in_dir(dir.join("autostart")))
+        .manage(crate::autostart::Autostart::for_tests(&dir))
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::validate_service_url,
@@ -929,26 +932,15 @@ fn launches_at_login_and_reports_updates() {
         json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null,
                 "launchAtLogin": launch, "checkUpdates": check })
     };
-    let entry = h.dir.join("autostart").join(crate::autostart::ENTRY_FILE);
-    // Launching at login is only implemented on Linux.
-    #[cfg(not(target_os = "linux"))]
-    assert_eq!(
-        h.error_code("update_settings", settings(true, false)),
-        "unsupported"
-    );
-    #[cfg(target_os = "linux")]
-    {
-        let config = h.ok("update_settings", settings(true, false));
-        assert_eq!(config["launchAtLogin"], true);
-        assert_eq!(config["checkUpdates"], false);
-        assert!(std::fs::read_to_string(&entry)
-            .unwrap()
-            .contains("--hidden"));
-    }
+    let autostart = h.app.state::<crate::autostart::Autostart>();
+    let config = h.ok("update_settings", settings(true, false));
+    assert_eq!(config["launchAtLogin"], true);
+    assert_eq!(config["checkUpdates"], false);
+    assert!(autostart.is_set());
     let config = h.ok("update_settings", settings(false, true));
     assert!(config.get("launchAtLogin").is_none());
     assert!(config.get("checkUpdates").is_none());
-    assert!(!entry.exists());
+    assert!(!autostart.is_set());
 
     // Without the updater configuration (any build but a release), updates
     // are not available.
