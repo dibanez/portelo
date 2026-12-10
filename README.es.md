@@ -16,7 +16,7 @@
 
 Portelo es una aplicación de escritorio de código abierto que reúne servicios web como Slack, Telegram, Grafana o tus paneles internos en una sola ventana. Los servicios se agrupan en espacios de trabajo y puedes tener abiertas varias cuentas del mismo servicio a la vez: cada una tiene su propio perfil de navegación, aislado y persistente.
 
-Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript + Vite + Tailwind CSS** (interfaz). La plataforma principal es Linux (Ubuntu); hay versiones para Windows y macOS, aún sin verificar (ver [Plataformas](#plataformas)).
+Está hecha con **Rust + Tauri 2** (ventana y webviews) y **Vue 3 + TypeScript + Vite + Tailwind CSS** (interfaz). La plataforma principal es Linux (Ubuntu); Windows ya se ha probado en una máquina real y macOS aún no (ver [Plataformas](#plataformas)).
 
 > **Estado:** MVP inicial (0.1). La interfaz está en español y en inglés.
 
@@ -216,22 +216,24 @@ Con el secreto `SNAPCRAFT_STORE_CREDENTIALS` en ese mismo entorno, el flujo tamb
 
 ## Plataformas
 
-Linux es la plataforma principal y, de momento, la única probada a mano. Windows 10/11 (WebView2) y macOS 14 o posterior (WKWebView) compilan y pasan sus tests de Rust en la CI, y el flujo de versiones los empaqueta, pero aún no se han probado en una máquina real (ver [docs/manual-testing.md](docs/manual-testing.md), sección 17). Lo que cambia respecto a Linux:
+Linux es la plataforma principal. El instalador de Windows 10/11 (WebView2) de la v0.1.0 se ha probado en una máquina real; macOS 14 o posterior (WKWebView) aún no se ha ejecutado en ninguna. Los dos compilan y pasan sus tests de Rust en la CI y el flujo de versiones los empaqueta; las funciones de abajo que Linux ya tenía se les añadieron después de la v0.1.0 y de momento solo se han compilado de forma cruzada desde Linux (ver [docs/manual-testing.md](docs/manual-testing.md), sección 17). Todas las funciones van en las tres plataformas salvo donde la tabla dice otra cosa; lo que cambia respecto a Linux:
 
 | Tema | Windows (WebView2) | macOS (WKWebView) |
 | --- | --- | --- |
 | Aislamiento de perfiles | `data_directory` crea un entorno WebView2 por perfil (un proceso de navegador por perfil, más memoria). | Un almacén de datos persistente con el UUID del servicio (`data_store_identifier`), que **requiere macOS 14**; la aplicación no se abre en versiones anteriores. |
 | Borrado del perfil | La carpeta se borra cuando su entorno se ha cerrado; si no, se reintenta en el siguiente arranque. | El almacén de datos se borra con el servicio. |
-| Fallos de carga | Se detectan (`NavigationCompleted`): aparece la tarjeta de error, con *Reintentar*. | No se detectan: wry controla el delegado de navegación, así que una página que falla se queda en blanco. |
-| Certificados | Los errores se detectan (`ServerCertificateErrorDetected`) y la tarjeta de error ofrece confiar en ese certificado para el servicio, como en Linux. | No se detectan: un servidor con un certificado no confiable se queda en blanco. |
+| Fallos de carga | Se detectan (`NavigationCompleted`): aparece la tarjeta de error, con *Reintentar*. | Los detecta un delegado de navegación puesto delante del de wry, con la misma tarjeta. |
+| Certificados | Los errores se detectan (`ServerCertificateErrorDetected`) y la tarjeta de error ofrece confiar en ese certificado para el servicio, como en Linux. | Igual que en Windows: el delegado responde él mismo a la comprobación del servidor, y el sistema sigue rechazando un certificado revocado aunque el usuario confiara en él. |
 | Micrófono y cámara | Se aplica la respuesta recordada para el sitio; si no hay, WebView2 pregunta con su propio aviso, que nombra el sitio. | Igual que en Windows, con el aviso del sistema; la aplicación declara para qué usa la cámara y el micrófono (`Info.plist`, *entitlements*). |
-| Notificaciones | Las muestra WebView2; silenciar un servicio o *No molestar* las descarta. Al pulsar una, Portelo no pasa al frente. | WKWebView no admite notificaciones web. |
+| Notificaciones | Las muestra WebView2; silenciar un servicio o *No molestar* las descarta. Al pulsar una, Portelo no pasa al frente. | WKWebView no tiene: un script en cada marco convierte `new Notification()` en una notificación del sistema (pidiendo permiso la primera vez). Al pulsar una se abre su servicio y se avisa a la página. Necesitan la aplicación instalada: una versión de desarrollo (`npm run tauri dev`) no tiene *bundle* y no muestra ninguna. |
 | Estado de atrás/adelante | Se actualiza en cada navegación (`HistoryChanged`). | Se lee tras cada carga y cambio de título. |
 | Atajos dentro de un servicio | Se capturan antes que la página (`AcceleratorKeyPressed`), como en Linux. | Un menú *Ir* en la barra de menús los lleva (⌘[ y ⌘] para atrás y adelante, ⌘1–9 para los espacios…), así que funcionan tenga el foco quien lo tenga. |
-| Silenciar el sonido de un servicio | Funciona (`IsMuted`). | No disponible: WKWebView no tiene API pública para ello; la opción se guarda pero el sonido sigue. |
-| Buscar en la página, uso de memoria, guardar el favicon que carga la página | Sin implementar: la búsqueda avisa de que no está disponible y *Ajustes*, de que no se puede medir la memoria. Los iconos se siguen buscando por HTTP. La descarga de vistas inactivas funciona. | Igual que en Windows. |
-| Proxy y user agent | Se fijan al crear la vista y sus ventanas emergentes: hay que descargarla para aplicar un cambio. | Igual que en Windows (*feature* `macos-proxy` de Tauri). |
-| Abrir al iniciar sesión | Sin implementar: la opción avisa de que no está disponible. | Igual que en Windows. |
+| Silenciar el sonido de un servicio | Nativo (`IsMuted`). | WKWebView no tiene API pública para ello: el script de la página silencia los elementos `<audio>` y `<video>` y Web Audio en todos los marcos. Se escapa el sonido de un *plugin* o de medios que la página no reproduce por esas vías. |
+| Buscar en la página | Nativo (`ICoreWebView2_28::Find`), con el número de coincidencias. | `findString`; el número lo cuenta un script, porque WKWebView no lo da. |
+| Uso de memoria | La memoria privada de Portelo y de todos sus procesos hijos, incluidos los de WebView2. | No se muestra: los procesos de WKWebView no pertenecen a Portelo y solo una API privada los encuentra. |
+| Guardar el favicon que carga la página | Lo da WebView2 (`FaviconChanged`). | Se descarga desde dentro de la página al terminar de cargar, solo de su mismo origen. |
+| Proxy y user agent | Un cambio reinicia la vista: WebView2 fija el proxy al arrancar su proceso de navegador. | Se aplican a la vista cargada (`proxyConfigurations`, `customUserAgent`) y la página se recarga. SOCKS4 no está disponible. |
+| Abrir al iniciar sesión | Un valor `Run` del registro del usuario, que el desinstalador borra. | Un LaunchAgent en `~/Library/LaunchAgents`. |
 | Colocación de vistas, arrastrar para reordenar | `set_bounds` nativo; la webview principal desactiva el manejador de arrastre de Tauri para que funcione el arrastre HTML5. | `set_bounds` nativo. |
 
 Windows recibe un instalador NSIS para el usuario actual (sin permisos de administrador; en inglés y español) y macOS un `.dmg` universal (Apple silicon e Intel). Los dos se actualizan solos, como el AppImage. La versión de macOS solo se firma y se notariza si el entorno `release` tiene los secretos de Apple (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`); sin ellos, macOS pide permitirla en *Ajustes del Sistema* → *Privacidad y seguridad* la primera vez. El instalador de Windows no va firmado, así que SmartScreen avisa antes de ejecutarlo.
