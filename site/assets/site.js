@@ -11,6 +11,17 @@ const TEXT = {
     fileTypes: { linux: "AppImage", windows: "installer", macos: "disk image" },
     published: (version, date) => `Latest version: ${version}, published ${date}.`,
     unread: (n) => (n === 1 ? "1 unread" : `${n} unread`),
+    due: (n) => (n === 1 ? "1 due" : `${n} due`),
+    quiet: "Outside its notification hours",
+    reminders: "Reminders",
+    focusStart: "Start a pomodoro",
+    focusRunning: "Focus time running: stop it",
+    reminder: {
+      text: "Call Ana about the quote",
+      service: [0, 0],
+      open: (name) => `Open ${name}`,
+      done: "Done",
+    },
     workspaces: [
       {
         name: "Personal",
@@ -39,6 +50,7 @@ const TEXT = {
       {
         name: "Home lab",
         letter: "H",
+        quiet: true,
         services: [
           { name: "Dashboards", color: "#d0812a", host: "grafana.home.lan", kind: "bars", unread: 0,
             note: "Self-hosted apps are added by their address. A self-signed certificate can be trusted for this service only." },
@@ -55,6 +67,17 @@ const TEXT = {
     fileTypes: { linux: "AppImage", windows: "instalador", macos: "imagen de disco" },
     published: (version, date) => `Última versión: ${version}, publicada el ${date}.`,
     unread: (n) => (n === 1 ? "1 sin leer" : `${n} sin leer`),
+    due: (n) => (n === 1 ? "1 pendiente" : `${n} pendientes`),
+    quiet: "Fuera de su horario de avisos",
+    reminders: "Recordatorios",
+    focusStart: "Empezar un pomodoro",
+    focusRunning: "Concentración en marcha: pararla",
+    reminder: {
+      text: "Llamar a Ana por el presupuesto",
+      service: [0, 0],
+      open: (name) => `Abrir ${name}`,
+      done: "Hecho",
+    },
     workspaces: [
       {
         name: "Personal",
@@ -83,6 +106,7 @@ const TEXT = {
       {
         name: "Casa",
         letter: "C",
+        quiet: true,
         services: [
           { name: "Paneles", color: "#d0812a", host: "grafana.casa.lan", kind: "bars", unread: 0,
             note: "Las aplicaciones autoalojadas se añaden por su dirección. Un certificado autofirmado se puede aceptar solo para este servicio." },
@@ -101,9 +125,12 @@ const TEXT = {
 
 const demo = {
   workspaces: TEXT.workspaces,
-  workspace: 0,
-  // Selected service per workspace, as the app remembers it.
-  selected: TEXT.workspaces.map(() => 0),
+  // The open service, as [workspace, service].
+  open: [0, 0],
+  folded: new Set(),
+  reminderDone: false,
+  // When the running pomodoro ends, in ms; 0 when stopped.
+  focusEnds: 0,
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -117,6 +144,26 @@ function el(tag, attrs = {}, children = []) {
   }
   for (const child of children) if (child) node.append(child);
   return node;
+}
+
+const ICONS = {
+  chevron: "M6 9l6 6 6-6",
+  timer: "M10 2h4M12 14l3-3M12 22a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
+  checklist: "M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5",
+  bell: "M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16zM10 21h4",
+  bellOff: "M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l1.5 2H7M10 21h4M3 3l18 18",
+  reminder: "M12 8v4l2.5 2.5M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("icon");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
 }
 
 function initials(name) {
@@ -189,89 +236,193 @@ function fakePage(kind, color) {
   }
 }
 
-function renderDemo(focus) {
-  const root = document.getElementById("demo");
-  if (!root) return;
-  const ws = demo.workspaces[demo.workspace];
-  const service = ws.services[demo.selected[demo.workspace]];
-  const total = demo.workspaces.reduce((sum, w) => sum + workspaceUnread(w), 0);
+function serviceAt([w, s]) {
+  return demo.workspaces[w].services[s];
+}
 
+function focusLeft() {
+  const ms = Math.max(0, demo.focusEnds - Date.now());
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** Rebuilds the sidebar, keeping the keyboard focus on the same control. */
+function renderSidebar() {
+  const root = document.getElementById("demo");
+  const sidebar = root.querySelector(".sidebar");
+  const focused = sidebar.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const total = demo.workspaces.reduce((sum, w) => sum + workspaceUnread(w), 0);
   root.querySelector(".titlebar").textContent = total > 0 ? `(${total}) Portelo` : "Portelo";
 
-  const rail = root.querySelector(".rail");
-  rail.replaceChildren(
-    ...demo.workspaces.map((w, i) => {
-      const unread = workspaceUnread(w);
-      const label = unread > 0 ? `${w.name}, ${TEXT.unread(unread)}` : w.name;
-      return el(
-        "button",
-        {
-          class: "tile",
-          type: "button",
-          "aria-pressed": String(i === demo.workspace),
-          "aria-label": label,
-          title: w.name,
-          onclick: () => {
-            demo.workspace = i;
-            openService(demo.selected[i], "tile");
-          },
+  const groups = demo.workspaces.map((ws, w) => {
+    const folded = demo.folded.has(w);
+    const unread = workspaceUnread(ws);
+    const header = el(
+      "button",
+      {
+        class: "group",
+        type: "button",
+        "data-key": `ws-${w}`,
+        "aria-expanded": String(!folded),
+        "aria-label": unread > 0 && folded ? `${ws.name}, ${TEXT.unread(unread)}` : ws.name,
+        title: ws.name,
+        onclick: () => {
+          if (folded) demo.folded.delete(w);
+          else demo.folded.add(w);
+          renderSidebar();
         },
-        [document.createTextNode(w.letter), countBadge(unread)],
-      );
-    }),
-  );
+      },
+      [
+        icon("chevron"),
+        el("span", { class: "tile", "aria-hidden": "true", text: ws.letter }),
+        el("span", { class: "name", text: ws.name }),
+        ws.quiet ? el("span", { class: "quiet", title: TEXT.quiet, "aria-label": TEXT.quiet }, [icon("bellOff")]) : null,
+        folded ? countBadge(unread) : null,
+      ],
+    );
+    const services = folded
+      ? []
+      : ws.services.map((s, i) => {
+          const open = demo.open[0] === w && demo.open[1] === i;
+          return el(
+            "button",
+            {
+              class: "service",
+              type: "button",
+              "data-key": `s-${w}-${i}`,
+              "aria-pressed": String(open),
+              "aria-label": s.unread > 0 ? `${s.name}, ${TEXT.unread(s.unread)}` : s.name,
+              title: s.name,
+              onclick: () => openService([w, i]),
+            },
+            [
+              el("span", { class: "avatar", style: `background:${s.color}`, "aria-hidden": "true", text: initials(s.name) }),
+              el("span", { class: "name", text: s.name }),
+              countBadge(s.unread),
+            ],
+          );
+        });
+    return el("div", { class: "workspace" }, [header, ...services]);
+  });
 
-  const sidebar = root.querySelector(".sidebar");
-  sidebar.replaceChildren(
-    el("div", { class: "sidebar-title", text: ws.name }),
-    ...ws.services.map((s, i) =>
-      el(
-        "button",
-        {
-          class: "service",
-          type: "button",
-          "aria-pressed": String(i === demo.selected[demo.workspace]),
-          "aria-label": s.unread > 0 ? `${s.name}, ${TEXT.unread(s.unread)}` : s.name,
-          title: s.name,
-          onclick: () => openService(i, "service"),
-        },
-        [
-          el("span", { class: "avatar", style: `background:${s.color}`, "aria-hidden": "true", text: initials(s.name) }),
-          el("span", { class: "name", text: s.name }),
-          countBadge(s.unread),
-        ],
-      ),
+  const running = demo.focusEnds > Date.now();
+  const due = demo.reminderDone ? 0 : 1;
+  const foot = el("div", { class: "sidebar-foot" }, [
+    el(
+      "button",
+      {
+        class: `foot-button${running ? " running" : ""}`,
+        type: "button",
+        "data-key": "focus",
+        "aria-pressed": String(running),
+        title: running ? TEXT.focusRunning : TEXT.focusStart,
+        "aria-label": running ? TEXT.focusRunning : TEXT.focusStart,
+        onclick: toggleFocus,
+      },
+      [icon("timer"), running ? el("span", { class: "timer", text: focusLeft() }) : null],
     ),
-  );
+    el(
+      "button",
+      {
+        class: "foot-button",
+        type: "button",
+        "data-key": "reminders",
+        title: TEXT.reminders,
+        "aria-label": due ? `${TEXT.reminders}, ${TEXT.due(due)}` : TEXT.reminders,
+        onclick: () => {
+          if (due) document.querySelector("#demo .reminder-bar button")?.focus();
+        },
+      },
+      [icon("checklist"), countBadge(due)],
+    ),
+    el("span", { class: "spacer" }),
+    el("span", { class: "foot-icon", "aria-hidden": "true" }, [icon("bell")]),
+  ]);
 
+  sidebar.replaceChildren(el("div", { class: "groups" }, groups), foot);
+  if (focused) sidebar.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+function renderContent() {
+  const root = document.getElementById("demo");
+  const service = serviceAt(demo.open);
   root.querySelector(".address").textContent = `https://${service.host}/`;
+
+  const bar = root.querySelector(".reminder-bar");
+  if (demo.reminderDone) {
+    bar.hidden = true;
+  } else {
+    const [w, s] = TEXT.reminder.service;
+    const target = demo.workspaces[w].services[s];
+    bar.hidden = false;
+    bar.replaceChildren(
+      icon("reminder"),
+      el("span", { class: "reminder-text", text: TEXT.reminder.text }),
+      el("button", { type: "button", class: "ghost", onclick: () => openService([w, s]) }, [
+        document.createTextNode(TEXT.reminder.open(target.name)),
+      ]),
+      el("button", {
+        type: "button",
+        class: "done",
+        text: TEXT.reminder.done,
+        onclick: () => {
+          demo.reminderDone = true;
+          renderContent();
+          renderSidebar();
+          document.querySelector('#demo [data-key="reminders"]')?.focus();
+        },
+      }),
+    );
+  }
+
   const page = root.querySelector(".page");
   page.replaceChildren(fakePage(service.kind, service.color), el("p", { class: "page-label", text: service.note }));
   page.classList.remove("enter");
   void page.offsetWidth;
   page.classList.add("enter");
+}
 
-  if (focus === "tile") rail.children[demo.workspace]?.focus();
-  if (focus === "service") sidebar.querySelectorAll(".service")[demo.selected[demo.workspace]]?.focus();
+let focusTimer = 0;
+
+function toggleFocus() {
+  clearInterval(focusTimer);
+  if (demo.focusEnds > Date.now()) {
+    demo.focusEnds = 0;
+  } else {
+    demo.focusEnds = Date.now() + 25 * 60 * 1000;
+    focusTimer = setInterval(() => {
+      const timer = document.querySelector("#demo .timer");
+      if (demo.focusEnds <= Date.now()) {
+        clearInterval(focusTimer);
+        renderSidebar();
+      } else if (timer) timer.textContent = focusLeft();
+    }, 1000);
+  }
+  renderSidebar();
 }
 
 let readTimer = 0;
 
-function openService(index, focus) {
-  demo.selected[demo.workspace] = index;
-  renderDemo(focus);
+function openService(at) {
+  demo.open = at;
+  demo.folded.delete(at[0]);
+  renderSidebar();
+  renderContent();
   // Opening a service reads it: its count clears a moment later.
   clearTimeout(readTimer);
-  const service = demo.workspaces[demo.workspace].services[index];
+  const service = serviceAt(at);
   if (service.unread > 0) {
     readTimer = setTimeout(() => {
       service.unread = 0;
-      renderDemo(document.activeElement?.closest?.("#demo .rail") ? "tile" : document.activeElement?.closest?.("#demo .sidebar") ? "service" : undefined);
+      renderSidebar();
     }, 1200);
   }
 }
 
-renderDemo();
+if (document.getElementById("demo")) {
+  renderSidebar();
+  renderContent();
+}
 
 // ---------------------------------------------------------------------------
 // Downloads

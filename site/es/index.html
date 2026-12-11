@@ -47,12 +47,11 @@
       </div>
 
       <div class="demo-stage">
-        <p class="demo-hint" id="demo-hint">Esta ventana funciona: elige un espacio a la izquierda y después un servicio.</p>
+        <p class="demo-hint" id="demo-hint">Esta ventana funciona: abre un servicio, pliega un espacio o empieza un pomodoro.</p>
         <div class="window" id="demo" role="group" aria-labelledby="demo-hint">
           <div class="titlebar" aria-hidden="true">Portelo</div>
           <div class="app">
-            <nav class="rail" aria-label="Espacios de trabajo"></nav>
-            <nav class="sidebar" aria-label="Servicios"></nav>
+            <nav class="sidebar" aria-label="Espacios y servicios"></nav>
             <div class="content">
               <div class="toolbar" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -61,6 +60,7 @@
                 <span class="address"></span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
               </div>
+              <div class="reminder-bar" hidden></div>
               <div class="page" aria-live="polite"></div>
             </div>
           </div>
@@ -82,7 +82,7 @@
         </li>
         <li>
           <h3>Espacios de trabajo</h3>
-          <p>Agrupa los servicios como trabajas: lo personal, un cliente, el servidor de casa. Arrástralos para ordenarlos, o suelta un servicio en otro espacio para moverlo con su sesión.</p>
+          <p>Agrupa los servicios como trabajas: lo personal, un cliente, el servidor de casa. Cada espacio es un grupo de la barra lateral que se pliega. Arrástralos para ordenarlos, o suelta un servicio en otro espacio para moverlo con su sesión.</p>
         </li>
         <li>
           <h3>Un catálogo, o cualquier dirección</h3>
@@ -99,6 +99,27 @@
         <li>
           <h3>Preparado para tus servidores</h3>
           <p>Acepta un certificado autofirmado para un solo servicio después de comprobar su huella, y da a cualquier servicio su propio proxy o agente de usuario.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section wrap" id="concentracion" aria-labelledby="focus-title">
+      <div class="section-head">
+        <h2 id="focus-title">En silencio cuando lo necesitas, a tiempo cuando importa</h2>
+        <p>Decide cuándo puede interrumpirte cada servicio y deja que Portelo te recuerde lo que tienes que hacer.</p>
+      </div>
+      <ul class="features">
+        <li>
+          <h3>Horario de avisos por espacio</h3>
+          <p>Dale a un espacio sus días y sus horas. Fuera de ellos sus servicios no avisan, así que el chat del trabajo espera al lunes por la mañana.</p>
+        </li>
+        <li>
+          <h3>Un pomodoro en la barra lateral</h3>
+          <p>Empieza a concentrarte con un clic y solo podrán interrumpirte los servicios que elijas. Una notificación te avisa cuando empieza el descanso y cuando acaba.</p>
+        </li>
+        <li>
+          <h3>Recordatorios</h3>
+          <p>Devolver una llamada, enviar ese correo: añádelo con hora o sin ella, repítelo cada día, de lunes a viernes, cada semana o cada mes, y lígalo al servicio donde vas a hacerlo.</p>
         </li>
       </ul>
     </section>

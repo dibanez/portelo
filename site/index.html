@@ -47,12 +47,11 @@
       </div>
 
       <div class="demo-stage">
-        <p class="demo-hint" id="demo-hint">This is a working miniature: pick a workspace on the left, then a service.</p>
+        <p class="demo-hint" id="demo-hint">This is a working miniature: open a service, fold a workspace or start a pomodoro.</p>
         <div class="window" id="demo" role="group" aria-labelledby="demo-hint">
           <div class="titlebar" aria-hidden="true">Portelo</div>
           <div class="app">
-            <nav class="rail" aria-label="Workspaces"></nav>
-            <nav class="sidebar" aria-label="Services"></nav>
+            <nav class="sidebar" aria-label="Workspaces and services"></nav>
             <div class="content">
               <div class="toolbar" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -61,6 +60,7 @@
                 <span class="address"></span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
               </div>
+              <div class="reminder-bar" hidden></div>
               <div class="page" aria-live="polite"></div>
             </div>
           </div>
@@ -82,7 +82,7 @@
         </li>
         <li>
           <h3>Workspaces</h3>
-          <p>Group services as you work: personal, a client, the home server. Drag to reorder them, or drop a service on another workspace to move it with its session.</p>
+          <p>Group services as you work: personal, a client, the home server. Each workspace is a group in the sidebar that folds away. Drag to reorder them, or drop a service on another workspace to move it with its session.</p>
         </li>
         <li>
           <h3>A catalog, or any address</h3>
@@ -99,6 +99,27 @@
         <li>
           <h3>Ready for your own servers</h3>
           <p>Trust a self-signed certificate for one service after checking its fingerprint, and give any service its own proxy or user agent.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section wrap" id="focus" aria-labelledby="focus-title">
+      <div class="section-head">
+        <h2 id="focus-title">Quiet when you need it, on time when it matters</h2>
+        <p>Decide when each service may interrupt you, and let Portelo remind you of what you have to do.</p>
+      </div>
+      <ul class="features">
+        <li>
+          <h3>Notification hours per workspace</h3>
+          <p>Give a workspace its days and hours. Outside them its services stay silent, so the work chat waits until Monday morning.</p>
+        </li>
+        <li>
+          <h3>A pomodoro in the sidebar</h3>
+          <p>Start focus time with one click and only the services you choose can interrupt. A notification tells you when the break starts and when it ends.</p>
+        </li>
+        <li>
+          <h3>Reminders</h3>
+          <p>Call someone back, send that email: add it with or without a time, repeat it every day, on weekdays, every week or every month, and link it to the service where you will do it.</p>
         </li>
       </ul>
     </section>
