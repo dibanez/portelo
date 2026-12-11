@@ -229,10 +229,10 @@ Linux es la plataforma principal. El instalador de Windows 10/11 (WebView2) de l
 | Estado de atrás/adelante | Se actualiza en cada navegación (`HistoryChanged`). | Se lee tras cada carga y cambio de título. |
 | Atajos dentro de un servicio | Se capturan antes que la página (`AcceleratorKeyPressed`), como en Linux. | Un menú *Ir* en la barra de menús los lleva (⌘[ y ⌘] para atrás y adelante, ⌘1–9 para los espacios…), así que funcionan tenga el foco quien lo tenga. |
 | Silenciar el sonido de un servicio | Nativo (`IsMuted`). | WKWebView no tiene API pública para ello: el script de la página silencia los elementos `<audio>` y `<video>` y Web Audio en todos los marcos. Se escapa el sonido de un *plugin* o de medios que la página no reproduce por esas vías. |
-| Buscar en la página | Nativo (`ICoreWebView2_28::Find`), con el número de coincidencias. | `findString`; el número lo cuenta un script, porque WKWebView no lo da. |
+| Buscar en la página | Nativo (`ICoreWebView2_28::Find`), con el número de coincidencias. | `findString`; el número lo cuenta un script, porque WKWebView no lo da, y solo mira la página principal: lo que solo está dentro de marcos o de *shadow DOM* se encuentra, pero cuenta como una coincidencia. |
 | Uso de memoria | La memoria privada de Portelo y de todos sus procesos hijos, incluidos los de WebView2. | No se muestra: los procesos de WKWebView no pertenecen a Portelo y solo una API privada los encuentra. |
 | Guardar el favicon que carga la página | Lo da WebView2 (`FaviconChanged`). | Se descarga desde dentro de la página al terminar de cargar, solo de su mismo origen. |
-| Proxy y user agent | Un cambio reinicia la vista: WebView2 fija el proxy al arrancar su proceso de navegador. | Se aplican a la vista cargada (`proxyConfigurations`, `customUserAgent`) y la página se recarga. SOCKS4 no está disponible. |
+| Proxy y user agent | Un cambio reinicia la vista: WebView2 fija el proxy al arrancar su proceso de navegador. | Se aplican a la vista cargada (`proxyConfigurations`, `customUserAgent`) y la página se recarga. SOCKS4 no está disponible: un servicio configurado con uno no carga. |
 | Abrir al iniciar sesión | Un valor `Run` del registro del usuario, que el desinstalador borra. | Un LaunchAgent en `~/Library/LaunchAgents`. |
 | Colocación de vistas, arrastrar para reordenar | `set_bounds` nativo; la webview principal desactiva el manejador de arrastre de Tauri para que funcione el arrastre HTML5. | `set_bounds` nativo. |
 

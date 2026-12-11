@@ -229,10 +229,10 @@ Linux is the main platform. The Windows 10/11 (WebView2) installer of v0.1.0 has
 | Back/forward availability | Updated on every navigation (`HistoryChanged`). | Read after each load and title change. |
 | Shortcuts inside a service | Caught before the page (`AcceleratorKeyPressed`), as on Linux. | A *Go* menu in the menu bar carries them (⌘[ and ⌘] for back and forward, ⌘1–9 for workspaces…), so they work wherever the focus is. |
 | Muting a service's sound | Native (`IsMuted`). | WKWebView has no public API for it: the page script mutes `<audio>` and `<video>` elements and Web Audio in every frame. Sound from a plugin or from media the page never plays through those slips through. |
-| Find in page | Native (`ICoreWebView2_28::Find`), with the match count. | `findString`; the count comes from a script, as WKWebView does not give one. |
+| Find in page | Native (`ICoreWebView2_28::Find`), with the match count. | `findString`; the count comes from a script, as WKWebView does not give one, and only covers the main page: matches only inside frames or shadow DOM are found but counted as one. |
 | Memory usage | The private memory of Portelo and every process under it, WebView2's included. | Not shown: WKWebView's processes do not belong to Portelo and only a private API finds them. |
 | Saving the favicon a page loads | From WebView2 (`FaviconChanged`). | Fetched from inside the page after it loads, only from its own origin. |
-| Proxy and user agent | A change restarts the view: WebView2 fixes the proxy when its browser process starts. | Applied to the loaded view (`proxyConfigurations`, `customUserAgent`) and the page is reloaded. SOCKS4 is not available. |
+| Proxy and user agent | A change restarts the view: WebView2 fixes the proxy when its browser process starts. | Applied to the loaded view (`proxyConfigurations`, `customUserAgent`) and the page is reloaded. SOCKS4 is not available: a service set to use one does not load. |
 | Launch at login | A `Run` registry value for the current user, removed by the uninstaller. | A LaunchAgent in `~/Library/LaunchAgents`. |
 | View placement, drag to reorder | Native `set_bounds`; the main webview disables Tauri's drag-and-drop handler so HTML5 drag works. | Native `set_bounds`. |
 

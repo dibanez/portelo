@@ -29,8 +29,8 @@ use crate::views::{MAIN_WEBVIEW, NOTIFICATION_EVENT};
 pub struct WebNotification {
     pub service_id: String,
     pub service_name: String,
-    /// The page's own number for it, to tell the page about a click.
-    pub page_id: u64,
+    /// The page's own id for it, to tell the page about a click.
+    pub page_id: String,
     pub title: String,
     pub body: String,
     /// Notifications with the same tag replace each other.
@@ -39,9 +39,9 @@ pub struct WebNotification {
 }
 
 /// The page number of each notification shown, by its identifier.
-static SHOWN: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+static SHOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
-fn shown() -> std::sync::MutexGuard<'static, Option<HashMap<String, u64>>> {
+fn shown() -> std::sync::MutexGuard<'static, Option<HashMap<String, String>>> {
     SHOWN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -49,7 +49,7 @@ fn shown() -> std::sync::MutexGuard<'static, Option<HashMap<String, u64>>> {
 
 /// The notification's identifier: `<service>/<tag>`, so that a tag
 /// replaces the previous notification, or `<service>/#<page id>`.
-fn identifier(service_id: &str, tag: &str, page_id: u64) -> String {
+fn identifier(service_id: &str, tag: &str, page_id: &str) -> String {
     if tag.is_empty() {
         format!("{service_id}/#{page_id}")
     } else {
@@ -77,11 +77,11 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, notification: WebNotification) {
     let id = identifier(
         &notification.service_id,
         &notification.tag,
-        notification.page_id,
+        &notification.page_id,
     );
     shown()
         .get_or_insert_with(HashMap::new)
-        .insert(id.clone(), notification.page_id);
+        .insert(id.clone(), notification.page_id.clone());
 
     let content = UNMutableNotificationContent::new();
     let title = if notification.title.is_empty() {
@@ -119,13 +119,22 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, notification: WebNotification) {
 }
 
 /// Removes a notification the page closed.
-pub fn close(service_id: &str, tag: &str, page_id: u64) {
+pub fn close(service_id: &str, tag: &str, page_id: &str) {
     if !available() {
         return;
     }
     let id = identifier(service_id, tag, page_id);
-    if let Some(shown) = shown().as_mut() {
-        shown.remove(&id);
+    // Only the notification on screen under that identifier: a later one
+    // with the same tag replaced the one the page closes.
+    let current = shown().as_mut().is_some_and(|shown| {
+        let current = shown.get(&id).is_some_and(|shown| shown == page_id);
+        if current {
+            shown.remove(&id);
+        }
+        current
+    });
+    if !current {
+        return;
     }
     let identifiers = NSArray::from_retained_slice(&[NSString::from_str(&id)]);
     UNUserNotificationCenter::currentNotificationCenter()
@@ -209,7 +218,8 @@ fn clicked<R: Runtime>(app: &AppHandle<R>, id: &str) {
         app.get_webview(&crate::views::service_label(service_id)),
     ) {
         let _ = webview.eval(format!(
-            "window.__porteloNotificationClicked && window.__porteloNotificationClicked({page_id})"
+            "window.__porteloNotificationClicked && window.__porteloNotificationClicked({})",
+            serde_json::Value::String(page_id)
         ));
     }
 }
@@ -220,8 +230,11 @@ mod tests {
 
     #[test]
     fn tags_replace_notifications() {
-        assert_eq!(identifier("s1", "", 7), "s1/#7");
-        assert_eq!(identifier("s1", "chat-3", 7), "s1/chat-3");
-        assert_eq!(identifier("s1", "chat-3", 8), identifier("s1", "chat-3", 7));
+        assert_eq!(identifier("s1", "", "ab12-7"), "s1/#ab12-7");
+        assert_eq!(identifier("s1", "chat-3", "ab12-7"), "s1/chat-3");
+        assert_eq!(
+            identifier("s1", "chat-3", "cd34-1"),
+            identifier("s1", "chat-3", "ab12-7")
+        );
     }
 }

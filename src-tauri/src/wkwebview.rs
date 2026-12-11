@@ -30,7 +30,7 @@ use url::Url;
 use crate::{
     certificates::{CertificateInfo, CertificateProblem},
     config::ConfigStore,
-    error::AppResult,
+    error::{AppError, AppResult},
     views::{
         emit_find_result, emit_navigation, service_id_from_label, ViewManager, ViewStatus,
         MAX_FIND_MATCHES,
@@ -104,7 +104,7 @@ pub fn find<R: Runtime>(
             configuration
         };
         if again {
-            find_string(view, &search, &configuration);
+            find_string(view, &search, &configuration, |_| {});
             return;
         }
         let view_ref: Retained<WKWebView> = view.retain();
@@ -116,10 +116,13 @@ pub fn find<R: Runtime>(
                 .and_then(|result| result.downcast_ref::<NSNumber>())
                 .map(|n| n.unsignedIntValue().min(MAX_FIND_MATCHES))
                 .unwrap_or(0);
-            emit_find_result(&app, &id, matches);
-            if matches > 0 {
-                find_string(&view_ref, &search, &configuration);
-            }
+            // The script only sees the main frame's light DOM: WebKit's own
+            // search also looks in shadow roots and frames, so it always
+            // runs, and a match it finds counts even if the script saw none.
+            let (app, id) = (app.clone(), id.clone());
+            find_string(&view_ref, &search, &configuration, move |found| {
+                emit_find_result(&app, &id, matches.max(u32::from(found)));
+            });
         });
         // SAFETY: script evaluation on the main thread; the handler runs on
         // the main thread too.
@@ -206,13 +209,27 @@ pub fn apply_network<R: Runtime>(
     proxy: Option<String>,
     user_agent: Option<String>,
 ) -> AppResult<()> {
+    // A proxy macOS cannot use fails the service rather than letting it
+    // connect directly (a SOCKS4 proxy set on Linux, say).
+    if let Some(proxy) = proxy.as_deref() {
+        let usable = crate::network::ProxyEndpoint::parse(proxy)
+            .is_some_and(|endpoint| endpoint.protocol != crate::network::ProxyProtocol::Socks4);
+        if !usable {
+            return Err(AppError::ProxyInvalid(format!(
+                "{proxy} is not available on macOS"
+            )));
+        }
+    }
     with_wk_webview(webview, move |view, _| {
         let configurations: Retained<NSArray<NSObject>> =
             match proxy.as_deref().map(|p| (p, proxy_configuration(p))) {
                 Some((_, Some(config))) => NSArray::from_retained_slice(&[config]),
                 Some((proxy, None)) => {
-                    log::warn!("cannot use the proxy {proxy}");
-                    NSArray::new()
+                    // Keeps the proxy it had, and stops: never direct.
+                    log::error!("cannot set up the proxy {proxy}");
+                    // SAFETY: on the main thread.
+                    unsafe { view.stopLoading() };
+                    return;
                 }
                 None => NSArray::new(),
             };
@@ -228,8 +245,17 @@ pub fn apply_network<R: Runtime>(
     })
 }
 
-fn find_string(view: &WKWebView, search: &NSString, configuration: &WKFindConfiguration) {
-    let done = RcBlock::new(|_result: std::ptr::NonNull<WKFindResult>| {});
+/// Moves to the next match of `search`; `then` learns whether there is one.
+fn find_string(
+    view: &WKWebView,
+    search: &NSString,
+    configuration: &WKFindConfiguration,
+    then: impl Fn(bool) + 'static,
+) {
+    let done = RcBlock::new(move |result: std::ptr::NonNull<WKFindResult>| {
+        // SAFETY: WebKit hands a live result to its completion handler.
+        then(unsafe { result.as_ref().matchFound() });
+    });
     // SAFETY: called on the main thread with live objects.
     unsafe {
         view.findString_withConfiguration_completionHandler(search, Some(configuration), &done)
@@ -333,14 +359,14 @@ pub fn attach<R: Runtime>(webview: &Webview<R>) {
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum PageMessage {
     Show {
-        id: u64,
+        id: String,
         title: String,
         body: String,
         tag: String,
         silent: bool,
     },
     Close {
-        id: u64,
+        id: String,
         tag: String,
     },
 }
@@ -356,6 +382,11 @@ fn clip(text: String, max_chars: usize) -> String {
     }
 }
 
+/// A notification id of the page script: letters, digits and dashes.
+fn valid_page_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 /// Handles what the page script of a service sends.
 fn page_message<R: Runtime>(app: &AppHandle<R>, service_id: &str, message: &str) {
     if message.len() > MAX_MESSAGE_LEN {
@@ -364,6 +395,12 @@ fn page_message<R: Runtime>(app: &AppHandle<R>, service_id: &str, message: &str)
     let Ok(message) = serde_json::from_str::<PageMessage>(message) else {
         return;
     };
+    let id = match &message {
+        PageMessage::Show { id, .. } | PageMessage::Close { id, .. } => id,
+    };
+    if !valid_page_id(id) {
+        return;
+    }
     match message {
         PageMessage::Show {
             id,
@@ -395,7 +432,7 @@ fn page_message<R: Runtime>(app: &AppHandle<R>, service_id: &str, message: &str)
             );
         }
         PageMessage::Close { id, tag } => {
-            crate::user_notifications::close(service_id, &clip(tag, 200), id);
+            crate::user_notifications::close(service_id, &clip(tag, 200), &id);
         }
     }
 }
@@ -696,9 +733,11 @@ impl NavigationDelegate {
         let domain = error.domain().to_string();
         let code = error.code();
         // Cancelled loads (another navigation, a download, a denied
-        // navigation) are not failures the user needs to see.
+        // navigation, media handed to the player) are not failures the user
+        // needs to see.
         let cancelled = (domain == "NSURLErrorDomain" && code == NSURLErrorCancelled)
-            || (domain == "WebKitErrorDomain" && matches!(code, 101 | 102));
+            // 204: a media file opened as a page plays in WebKit's own player.
+            || (domain == "WebKitErrorDomain" && matches!(code, 101 | 102 | 204));
         if cancelled {
             return;
         }
@@ -1021,20 +1060,23 @@ mod tests {
     #[test]
     fn reads_page_messages() {
         let message: PageMessage = serde_json::from_str(
-            r#"{"kind":"show","id":3,"title":"Ana","body":"Hola","tag":"","silent":false}"#,
+            r#"{"kind":"show","id":"k2x9-3","title":"Ana","body":"Hola","tag":"","silent":false}"#,
         )
         .unwrap();
         assert_eq!(
             message,
             PageMessage::Show {
-                id: 3,
+                id: "k2x9-3".into(),
                 title: "Ana".into(),
                 body: "Hola".into(),
                 tag: String::new(),
                 silent: false
             }
         );
-        assert!(serde_json::from_str::<PageMessage>(r#"{"kind":"run","id":1}"#).is_err());
+        assert!(serde_json::from_str::<PageMessage>(r#"{"kind":"run","id":"a-1"}"#).is_err());
+        assert!(valid_page_id("k2x9-3"));
+        assert!(!valid_page_id(""));
+        assert!(!valid_page_id("1);alert(1"));
         assert_eq!(clip("añadir".into(), 3), "aña…");
         assert_eq!(clip("abc".into(), 3), "abc");
     }
