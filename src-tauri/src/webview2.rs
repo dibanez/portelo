@@ -5,7 +5,7 @@
 //!
 //! WebView2 calls these handlers on the main thread, one at a time.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use tauri::{AppHandle, Manager, Runtime, Webview};
 use url::Url;
@@ -377,7 +377,13 @@ const BROWSER_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// after a few seconds anyway.
 pub fn when_browser_exits<R: Runtime>(webview: &Webview<R>, then: impl FnOnce() + Send + 'static) {
     type Pending = std::sync::Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>;
-    let pending: Pending = std::sync::Arc::new(std::sync::Mutex::new(Some(Box::new(then))));
+    static NEXT_WATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let watch = NEXT_WATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Runs on the main thread, where the environment is kept.
+    let pending: Pending = std::sync::Arc::new(std::sync::Mutex::new(Some(Box::new(move || {
+        stop_watching(watch);
+        then();
+    }))));
     let run = |pending: &Pending| {
         let then = pending.lock().ok().and_then(|mut then| then.take());
         if let Some(then) = then {
@@ -403,7 +409,13 @@ pub fn when_browser_exits<R: Runtime>(webview: &Webview<R>, then: impl FnOnce() 
                             Ok(())
                         })),
                         &mut token,
-                    )
+                    )?;
+                    // wry lets go of the environment with the webview: keep
+                    // it, or the event never comes.
+                    WATCHED.with(|watched| {
+                        watched.borrow_mut().insert(watch, (environment, token));
+                    });
+                    Ok(())
                 })
         };
         if let Err(e) = result {
@@ -419,6 +431,22 @@ pub fn when_browser_exits<R: Runtime>(webview: &Webview<R>, then: impl FnOnce() 
         std::thread::sleep(BROWSER_EXIT_TIMEOUT);
         let _ = app.run_on_main_thread(move || run(&pending));
     });
+}
+
+thread_local! {
+    /// The environments `when_browser_exits` waits on, with their handler
+    /// tokens (main thread).
+    static WATCHED: RefCell<HashMap<u64, (ICoreWebView2Environment5, i64)>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Lets go of an environment `when_browser_exits` was waiting on.
+fn stop_watching(watch: u64) {
+    let watched = WATCHED.with(|watched| watched.borrow_mut().remove(&watch));
+    if let Some((environment, token)) = watched {
+        // SAFETY: the handler this call added, on the main thread.
+        let _ = unsafe { environment.remove_BrowserProcessExited(token) };
+    }
 }
 
 /// Goes back or forward in a service's history.

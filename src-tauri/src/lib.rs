@@ -136,7 +136,7 @@ pub fn run() {
             // Refresh the launch at login: the program may have moved (a new
             // AppImage file, say).
             if app.state::<ConfigStore>().snapshot().launch_at_login {
-                if let Err(e) = app.state::<autostart::Autostart>().set(true) {
+                if let Err(e) = app.state::<autostart::Autostart>().refresh() {
                     log::warn!("cannot refresh the launch at login: {e}");
                 }
             }

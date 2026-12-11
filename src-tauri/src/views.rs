@@ -128,6 +128,10 @@ struct ViewState {
     overlay_open: bool,
     /// When each loaded service stopped being the visible one.
     inactive_since: HashMap<String, Instant>,
+    /// Services whose webview is closed and waits to be created again
+    /// (`recreate`): showing them must not create it meanwhile.
+    #[cfg(target_os = "windows")]
+    recreating: std::collections::HashSet<String>,
 }
 
 impl ViewState {
@@ -203,6 +207,9 @@ impl ViewManager {
                     .views
                     .insert(service_id.to_string(), ViewStatus::Loading);
             }
+            // `reopen` creates the webview of a service being recreated.
+            #[cfg(target_os = "windows")]
+            let exists = exists || state.recreating.contains(service_id);
             !exists
         };
         if needs_webview {
@@ -363,6 +370,7 @@ impl ViewManager {
         url: Option<Url>,
     ) -> AppResult<()> {
         self.set_status(app, service_id, ViewStatus::Loading);
+        self.lock().recreating.insert(service_id.to_string());
         crate::media::cancel_service(app, service_id);
         close_popups(app, service_id);
         let (reopen_app, id) = (app.clone(), service_id.to_string());
@@ -371,7 +379,10 @@ impl ViewManager {
                 .state::<ViewManager>()
                 .reopen(&reopen_app, &id, url);
         });
-        webview.close()?;
+        if let Err(e) = webview.close() {
+            self.lock().recreating.remove(service_id);
+            return Err(e.into());
+        }
         Ok(())
     }
 
@@ -380,7 +391,8 @@ impl ViewManager {
     fn reopen<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str, url: Option<Url>) {
         // The service may have been unloaded, deleted or shown again since.
         let bounds = {
-            let state = self.lock();
+            let mut state = self.lock();
+            state.recreating.remove(service_id);
             if !state.views.contains_key(service_id) {
                 return;
             }
