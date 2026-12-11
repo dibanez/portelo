@@ -26,7 +26,7 @@ PORTELO_DATA_DIR=/tmp/portelo-test npm run tauri dev
 4. Add a second Telegram with another name: the QR code appears again (independent profile) and you can sign in with another account.
 5. Enable notifications in Telegram's settings and check that they reach the desktop while Portelo is in the background.
 6. Check that the `(n)` unread counter from the page title shows up in the sidebar.
-7. A long chat scrolls with the mouse wheel and the scrollbar, emoji and custom emoji show as images, and the pointer is a hand over links and buttons (Telegram Web changes all three when it thinks it runs in its own desktop app).
+7. A long chat scrolls with the mouse wheel and the scrollbar, the emoji list shows its images, and emoji in messages show as images. The catalog uses Telegram Web K: version A (`/a/`) does not scroll its chats on Linux.
 
 ## 3. Slack
 

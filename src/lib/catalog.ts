@@ -86,7 +86,8 @@ export const CATEGORIES: CatalogCategory[] = [
 
 export const CATALOG: CatalogEntry[] = [
   // Messaging
-  { id: "telegram", icon: siTelegram, name: "Telegram", category: "Mensajería", color: "#2aabee", url: "https://web.telegram.org/a/" },
+  // Version K: version A does not scroll its chats in Portelo on Linux.
+  { id: "telegram", icon: siTelegram, name: "Telegram", category: "Mensajería", color: "#2aabee", url: "https://web.telegram.org/k/" },
   { id: "whatsapp", icon: siWhatsapp, name: "WhatsApp", category: "Mensajería", color: "#25d366", url: "https://web.whatsapp.com/" },
   { id: "slack", iconPage: "https://slack.com/", name: "Slack", category: "Mensajería", color: "#e8a3d6", url: "https://app.slack.com/client" },
   { id: "discord", icon: siDiscord, name: "Discord", category: "Mensajería", color: "#8c93f5", url: "https://discord.com/app" },

@@ -212,11 +212,11 @@ describe("ServiceDialog", () => {
     const dialog = await open();
     await tile(dialog, "Telegram")?.trigger("click");
     await flush();
-    expect(dialog.text()).toContain("https://web.telegram.org/a/");
+    expect(dialog.text()).toContain("https://web.telegram.org/k/");
     await dialog.find("form").trigger("submit");
     await flush();
     expect(backend.callsTo("add_service")[0]).toEqual({
-      input: { name: "Telegram", url: "https://web.telegram.org/a/", workspaceId: "w1", catalogId: "telegram" },
+      input: { name: "Telegram", url: "https://web.telegram.org/k/", workspaceId: "w1", catalogId: "telegram" },
     });
     expect(dialog.emitted("close")).toHaveLength(1);
   });
