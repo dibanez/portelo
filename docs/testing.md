@@ -21,7 +21,7 @@ sudo apt install webkit2gtk-driver xvfb
 cargo install tauri-driver --locked
 
 npm run tauri build -- --debug --no-bundle
-xvfb-run --auto-servernum npm run test:e2e     # or just `npm run test:e2e` on a desktop
+xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" npm run test:e2e   # or just `npm run test:e2e` on a desktop
 ```
 
 The tests use a temporary data directory (`PORTELO_DATA_DIR`), a temporary downloads folder (through `XDG_CONFIG_HOME/user-dirs.dirs`) and the local pages in `tests/manual/`, so they never touch your sessions or reach external services. They set `LANGUAGE=es`, so the interface is in Spanish whatever the machine's locale. Set `PORTELO_APP` to test another binary.

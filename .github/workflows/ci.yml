@@ -82,7 +82,7 @@ jobs:
       - run: npm ci
       - run: cargo install tauri-driver --locked
       - run: npm run tauri build -- --debug --no-bundle
-      - run: xvfb-run --auto-servernum npm run test:e2e
+      - run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" npm run test:e2e
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           PORTELO_E2E_LOGS: ${{ runner.temp }}/e2e-logs

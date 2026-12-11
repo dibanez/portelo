@@ -252,7 +252,7 @@ onBeforeUnmount(() => {
       </button>
     </header>
 
-    <div class="flex-1 overflow-y-auto pb-2" :class="collapsed ? 'px-1.5' : 'px-2'" @scroll="menu = null">
+    <div data-sidebar-list class="flex-1 overflow-y-auto pb-2" :class="collapsed ? 'px-1.5' : 'px-2'" @scroll="menu = null">
       <section
         v-for="(ws, index) in store.workspaces.value"
         :key="ws.id"

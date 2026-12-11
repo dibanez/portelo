@@ -491,6 +491,13 @@ test("reorders workspaces and moves a service by dragging", async (t) => {
 
   const service = config().services.find((s) => s.name === "Historial");
   const target = config().workspaces.find((w) => w.id !== service.workspaceId);
+  // The sidebar list scrolls: bring the row and the workspace into view together.
+  await session.execute(
+    `const list = document.querySelector("[data-sidebar-list]");
+     const tops = [...arguments].map((s) => document.querySelector(s).getBoundingClientRect().top);
+     list.scrollTop += Math.min(...tops) - list.getBoundingClientRect().top - 8;`,
+    ['[aria-label="Opciones de Historial"]', `aside [aria-label="${target.name}"]`],
+  );
   const [sx, sy] = await screenCenter(`[aria-label="Opciones de Historial"]`);
   const [wx, wy] = await screenCenter(`aside [aria-label="${target.name}"]`);
   // Drag the row by its name, left of the options button.
