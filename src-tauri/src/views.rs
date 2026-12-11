@@ -672,7 +672,11 @@ impl ViewManager {
         crate::linux_layout::adopt(&webview)?;
         attach_platform_handlers(&webview);
         #[cfg(not(target_os = "windows"))]
-        apply_network(&webview, service.proxy.clone(), service.user_agent.clone())?;
+        if let Err(e) = apply_network(&webview, service.proxy.clone(), service.user_agent.clone()) {
+            // Never load the service without the network settings it asks for.
+            let _ = webview.close();
+            return Err(e);
+        }
         if let Some(level) = service.zoom {
             webview.set_zoom(crate::zoom::sanitize(level))?;
         }
