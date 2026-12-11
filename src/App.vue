@@ -9,6 +9,8 @@ import DeleteWorkspaceDialog from "./components/DeleteWorkspaceDialog.vue";
 import DownloadsBar from "./components/DownloadsBar.vue";
 import PermissionBar from "./components/PermissionBar.vue";
 import QuickSwitcher from "./components/QuickSwitcher.vue";
+import ReminderBar from "./components/ReminderBar.vue";
+import RemindersDialog from "./components/RemindersDialog.vue";
 import ServiceDialog from "./components/ServiceDialog.vue";
 import ServiceToolbar from "./components/ServiceToolbar.vue";
 import UpdateBar from "./components/UpdateBar.vue";
@@ -68,6 +70,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           <AppIcon name="close" :size="16" />
         </button>
       </div>
+      <ReminderBar />
       <PermissionBar />
       <UpdateBar />
       <DownloadsBar />
@@ -87,8 +90,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       :workspace-id="dialog.workspaceId"
       @close="dialog = null"
     />
-    <QuickSwitcher v-if="store.state.quickSwitch && !dialog" @close="store.closeQuickSwitch()" />
+    <QuickSwitcher v-if="store.state.quickSwitch && !dialog && !store.state.remindersOpen" @close="store.closeQuickSwitch()" />
     <SettingsDialog v-if="dialog?.kind === 'settings'" @close="dialog = null" />
+    <RemindersDialog v-if="store.state.remindersOpen && !dialog" @close="store.state.remindersOpen = false" />
     <DeleteServiceDialog v-if="dialog?.kind === 'delete'" :service="dialog.service" @close="dialog = null" />
   </div>
 </template>

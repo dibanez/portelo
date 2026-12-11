@@ -2,6 +2,7 @@
 import { t } from "../lib/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { store } from "../lib/store";
+import { countdown } from "../lib/schedule";
 import { badgeText } from "../lib/unread";
 import type { Service, Workspace } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
@@ -92,14 +93,34 @@ const isSelected = (ws: Workspace) => ws.id === store.selectedWorkspaceId.value;
 
 // --- Options menus ---------------------------------------------------------
 
-type MenuTarget = { kind: "service"; service: Service } | { kind: "workspace"; workspace: Workspace };
+type MenuTarget =
+  | { kind: "service"; service: Service }
+  | { kind: "workspace"; workspace: Workspace }
+  | { kind: "focus" };
 const menu = ref<(MenuTarget & { left: number; top: number }) | null>(null);
 const aside = ref<HTMLElement | null>(null);
 
 function menuKey(target: MenuTarget) {
+  if (target.kind === "focus") return "focus";
   return target.kind === "service" ? `s:${target.service.id}` : `w:${target.workspace.id}`;
 }
 const openMenuKey = computed(() => (menu.value ? menuKey(menu.value) : null));
+// --- Pomodoro --------------------------------------------------------------
+
+const focus = computed(() => store.state.focus);
+const focusLeft = computed(() => (focus.value ? countdown(focus.value.endsAt, store.state.now) : ""));
+const focusMinutesLeft = computed(() =>
+  focus.value ? Math.max(0, Math.ceil((focus.value.endsAt - store.state.now) / 60_000)) : 0,
+);
+const focusTitle = computed(() => {
+  if (!focus.value) return t("Pomodoro");
+  return focus.value.phase === "focus"
+    ? t("Concentración: quedan {time}", { time: focusLeft.value })
+    : t("Descanso: quedan {time}", { time: focusLeft.value });
+});
+/** Services that may notify during the focus time. */
+const focusExceptions = computed(() => (store.state.config?.services ?? []).filter((s) => s.notifyDuringFocus));
+
 const menuWorkspace = computed(() => (menu.value?.kind === "workspace" ? menu.value.workspace : null));
 /** The service of the open menu, as it is now (its flags change while the menu is open). */
 const menuService = computed(() => {
@@ -305,6 +326,14 @@ onBeforeUnmount(() => {
             >
               {{ ws.name }}
             </span>
+            <AppIcon
+              v-if="!collapsed && store.outsideHours(ws.id)"
+              name="bellOff"
+              :size="13"
+              class="shrink-0 text-navy-300"
+              role="img"
+              :aria-label="t('Fuera de su horario: no avisa')"
+            />
             <span
               v-if="unreadOfGroup(ws.id) > 0"
               class="rounded-full bg-clay text-center font-bold text-white"
@@ -446,32 +475,64 @@ onBeforeUnmount(() => {
         </ul>
       </section>
 
-      <button
-        class="mt-3 flex items-center text-sm text-navy-300 hover:text-white"
-        :class="
-          collapsed
-            ? 'mx-auto size-9 justify-center rounded-xl hover:bg-navy-800'
-            : 'w-full gap-2 rounded-lg px-2 py-1.5 hover:bg-navy-800'
-        "
-        :title="t('Nuevo espacio de trabajo')"
-        :aria-label="t('Nuevo espacio de trabajo')"
-        @click="emit('createWorkspace')"
-      >
-        <AppIcon name="plus" :size="16" /><span v-if="!collapsed">{{ t("Nuevo espacio") }}</span>
-      </button>
+      <div class="mt-3 space-y-0.5" :class="collapsed ? 'flex flex-col items-center' : ''">
+        <button
+          class="flex items-center text-sm text-navy-300 hover:text-white"
+          :class="collapsed ? 'size-9 justify-center rounded-xl hover:bg-navy-800' : 'w-full gap-2 rounded-lg px-2 py-1.5 hover:bg-navy-800'"
+          data-action="add-service"
+          :title="t('Añadir servicio')"
+          :aria-label="collapsed ? t('Añadir servicio') : undefined"
+          @click="emit('addService', null)"
+        >
+          <AppIcon name="plus" :size="16" /><span v-if="!collapsed">{{ t("Añadir servicio") }}</span>
+        </button>
+        <button
+          class="flex items-center text-sm text-navy-300 hover:text-white"
+          :class="collapsed ? 'size-9 justify-center rounded-xl hover:bg-navy-800' : 'w-full gap-2 rounded-lg px-2 py-1.5 hover:bg-navy-800'"
+          :title="t('Nuevo espacio de trabajo')"
+          :aria-label="t('Nuevo espacio de trabajo')"
+          @click="emit('createWorkspace')"
+        >
+          <AppIcon name="folderPlus" :size="16" /><span v-if="!collapsed">{{ t("Nuevo espacio") }}</span>
+        </button>
+      </div>
     </div>
 
     <footer class="flex shrink-0 gap-1 border-t border-navy-700 p-2" :class="collapsed ? 'flex-col items-center' : 'items-center'">
       <button
-        class="flex items-center justify-center gap-2 rounded-[10px] text-sm font-semibold text-navy-200 ring-[1.5px] ring-navy-600 ring-inset hover:text-white hover:ring-sea"
-        :class="collapsed ? 'size-10' : 'flex-1 py-2'"
-        data-action="add-service"
-        :title="collapsed ? t('Añadir servicio') : undefined"
-        :aria-label="collapsed ? t('Añadir servicio') : undefined"
-        @click="emit('addService', null)"
+        data-row
+        data-sidebar-menu
+        class="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 font-semibold tabular-nums transition"
+        :class="[
+          focus ? (focus.phase === 'focus' ? 'bg-sea text-navy-950 hover:bg-sea/90' : 'bg-navy-700 text-white hover:bg-navy-600') : 'text-navy-300 hover:bg-navy-700 hover:text-white',
+          collapsed ? 'w-10 px-0 text-[11px]' : 'min-w-10 text-sm',
+        ]"
+        :title="focusTitle"
+        :aria-label="t('Pomodoro')"
+        :aria-expanded="openMenuKey === 'focus'"
+        data-action="focus"
+        @click="toggleMenu({ kind: 'focus' }, $event)"
       >
-        <AppIcon name="plus" :size="16" /><span v-if="!collapsed">{{ t("Añadir servicio") }}</span>
+        <AppIcon v-if="!focus || !collapsed" name="timer" />
+        <span v-if="focus">{{ collapsed ? `${focusMinutesLeft}′` : focusLeft }}</span>
       </button>
+      <button
+        class="relative flex size-10 shrink-0 items-center justify-center rounded-xl text-navy-300 transition hover:bg-navy-700 hover:text-white"
+        :title="t('Recordatorios')"
+        :aria-label="t('Recordatorios')"
+        data-action="reminders"
+        @click="store.state.remindersOpen = true"
+      >
+        <AppIcon name="checklist" />
+        <span
+          v-if="store.dueReminders.value.length"
+          class="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-clay px-1 text-center text-[9px] font-bold leading-4 text-white ring-2 ring-navy-900"
+          :title="t('{n} pendientes', { n: store.dueReminders.value.length })"
+        >
+          {{ store.dueReminders.value.length }}
+        </span>
+      </button>
+      <span v-if="!collapsed" class="flex-1" />
       <button
         class="flex size-10 shrink-0 items-center justify-center rounded-xl transition"
         :class="store.state.config?.doNotDisturb ? 'bg-clay/90 text-white hover:bg-clay' : 'text-navy-300 hover:bg-navy-700 hover:text-white'"
@@ -533,6 +594,46 @@ onBeforeUnmount(() => {
           <AppIcon name="trash" :size="16" /> {{ t("Eliminar…") }}
         </button>
       </template>
+      <template v-else-if="menu.kind === 'focus'">
+        <div class="border-b border-mist-200 px-3 pb-2 pt-1.5" data-focus-status>
+          <template v-if="focus">
+            <div class="font-medium text-navy-900">{{ focus.phase === "focus" ? t("Concentración") : t("Descanso") }}</div>
+            <div class="font-display text-2xl font-bold tabular-nums text-navy-900">{{ focusLeft }}</div>
+          </template>
+          <template v-else>
+            <div class="font-medium text-navy-900">{{ t("Pomodoro") }}</div>
+            <div class="text-xs text-mist-400">
+              {{
+                t("{focus} min de concentración y {pause} min de descanso", {
+                  focus: store.state.config?.focusMinutes ?? 25,
+                  pause: store.state.config?.breakMinutes ?? 5,
+                })
+              }}
+            </div>
+          </template>
+        </div>
+        <button v-if="!focus" class="menu-item" role="menuitem" @click="menuAction(() => store.startFocus())">
+          <AppIcon name="play" :size="16" /> {{ t("Empezar a concentrarme") }}
+        </button>
+        <template v-else-if="focus.phase === 'focus'">
+          <button class="menu-item" role="menuitem" @click="menuAction(() => store.endFocusPhase(false))">
+            <AppIcon name="skip" :size="16" /> {{ t("Pasar al descanso") }}
+          </button>
+          <button class="menu-item" role="menuitem" @click="menuAction(() => store.endFocusPhase(true))">
+            <AppIcon name="stop" :size="16" /> {{ t("Parar") }}
+          </button>
+        </template>
+        <button v-else class="menu-item" role="menuitem" @click="menuAction(() => store.endFocusPhase(true))">
+          <AppIcon name="stop" :size="16" /> {{ t("Terminar el descanso") }}
+        </button>
+        <p class="border-t border-mist-200 px-3 pb-1.5 pt-2 text-xs text-mist-400">
+          {{
+            focusExceptions.length
+              ? t("Durante la concentración solo avisan: {names}.", { names: focusExceptions.map((s) => s.name).join(", ") })
+              : t("Durante la concentración no avisa ningún servicio. Para que alguno pueda, usa «Avisar durante la concentración» en su menú.")
+          }}
+        </p>
+      </template>
       <template v-else-if="menuService">
         <div v-if="collapsed" class="border-b border-mist-200 px-3 pb-2 pt-1.5">
           <div class="truncate font-medium text-navy-900">{{ menuService.name }}</div>
@@ -550,6 +651,18 @@ onBeforeUnmount(() => {
         <button class="menu-item" role="menuitem" @click="menuAction(() => store.setMuted(menuService!.id, !menuService!.muted))">
           <AppIcon :name="menuService.muted ? 'bell' : 'bellOff'" :size="16" />
           {{ menuService.muted ? t("Activar notificaciones") : t("Silenciar notificaciones") }}
+        </button>
+        <button
+          class="menu-item"
+          role="menuitemcheckbox"
+          :aria-checked="menuService.notifyDuringFocus ? 'true' : 'false'"
+          :title="t('Sus notificaciones se muestran aunque estés en un pomodoro')"
+          data-action="notify-during-focus"
+          @click="menuAction(() => store.setNotifyDuringFocus(menuService!.id, !menuService!.notifyDuringFocus))"
+        >
+          <AppIcon name="timer" :size="16" />
+          <span class="flex-1 text-left">{{ t("Avisar durante la concentración") }}</span>
+          <AppIcon v-if="menuService.notifyDuringFocus" name="check" :size="14" class="text-sea-deep" />
         </button>
         <button class="menu-item" role="menuitem" @click="menuAction(() => store.setAudioMuted(menuService!.id, !menuService!.audioMuted))">
           <AppIcon :name="menuService.audioMuted ? 'volume' : 'volumeOff'" :size="16" />

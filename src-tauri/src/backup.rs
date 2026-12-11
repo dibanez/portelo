@@ -416,6 +416,7 @@ pub fn apply(
                 config.workspaces.push(Workspace {
                     id: id.clone(),
                     name: imported.name.clone(),
+                    notification_hours: None,
                 });
                 summary.workspaces += 1;
                 if let Some(logo) = imported.logo.as_deref().and_then(|l| decode_image(l).ok()) {
@@ -462,6 +463,7 @@ pub fn apply(
                 },
                 proxy: service.proxy.clone().filter(|_| keep_sensitive),
                 user_agent: service.user_agent.clone(),
+                notify_during_focus: false,
             });
             summary.services += 1;
         }
@@ -531,6 +533,7 @@ mod tests {
         let work = Workspace {
             id: new_id(),
             name: "Work".into(),
+            notification_hours: None,
         };
         config.workspaces.push(work.clone());
         let mut chat = service("Chat", "https://chat.example.com/", &personal);
@@ -564,6 +567,7 @@ mod tests {
             trusted_certificates: Vec::new(),
             proxy: None,
             user_agent: None,
+            notify_during_focus: false,
         }
     }
 

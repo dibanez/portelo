@@ -514,6 +514,40 @@ test("reorders workspaces and moves a service by dragging", async (t) => {
   await waitUntil(() => config().services.find((s) => s.id === service.id).workspaceId === target.id, "service moved");
 });
 
+test("reminds of something due and lets it be done", async () => {
+  await (await session.waitFor('[data-action="reminders"]')).click();
+  await (await session.waitFor('[data-field="reminder-text"]')).type("Llamar a Ana");
+  // A minute ago, so it is due at once.
+  await session.execute(`
+    const input = document.querySelector('[data-field="reminder-due"]');
+    const d = new Date(Date.now() - 60000);
+    const p = (n) => String(n).padStart(2, "0");
+    input.value = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+    input.dispatchEvent(new Event("input"));
+  `);
+  await (await session.button("Añadir recordatorio")).click();
+  const stored = () => config().reminders?.find((r) => r.text === "Llamar a Ana");
+  await waitUntil(() => stored(), "reminder stored");
+  await (await session.waitFor('[aria-label="Cerrar"]')).click();
+  // The backend's clock shows it within seconds, and the bar offers to finish it.
+  await session.waitFor("[data-reminder-bar]", { timeout: 20000 });
+  await waitUntil(() => stored()?.fired, "reminder fired");
+  await (await session.button("Hecho")).click();
+  await waitUntil(() => stored()?.done, "reminder done");
+});
+
+test("runs and stops a pomodoro", async () => {
+  await (await session.waitFor('[data-action="focus"]')).click();
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Empezar a concentrarme')]", { using: "xpath" })).click();
+  await waitUntil(
+    async () => /^\d+:\d\d$/.test((await (await session.waitFor('[data-action="focus"]')).text()).trim()) || undefined,
+    "countdown shown",
+  );
+  await (await session.waitFor('[data-action="focus"]')).click();
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Parar')]", { using: "xpath" })).click();
+  await waitUntil(async () => (await (await session.waitFor('[data-action="focus"]')).text()).trim() === "" || undefined, "pomodoro stopped");
+});
+
 test("switches the interface to English and back", async () => {
   await (await session.waitFor('[aria-label="Ajustes"]')).click();
   await (await session.waitFor("//select[@data-field='language']/option[contains(., 'English')]", { using: "xpath" })).click();

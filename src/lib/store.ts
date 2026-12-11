@@ -1,13 +1,16 @@
 import { computed, reactive, watch } from "vue";
 import {
   api,
+  onConfigChanged,
   onDoNotDisturbChanged,
+  onFocusChanged,
   onDownload,
   onFindResult,
   onNotificationClicked,
   onOpenInService,
   onPermissionRequest,
   onPermissionRequestDone,
+  onReminderClicked,
   onServiceNavigation,
   onServiceIcon,
   onServiceStatus,
@@ -26,10 +29,13 @@ import type {
   AppState,
   Bounds,
   Download,
+  FocusStatus,
   ImportSummary,
   MediaPermission,
   NavigationState,
+  NotificationHours,
   PermissionPrompt,
+  ReminderInput,
   Service,
   ServiceInput,
   Language,
@@ -38,6 +44,7 @@ import type {
   ViewStatus,
   ZoomStep,
 } from "./types";
+import { hoursAllow } from "./schedule";
 import { unreadFromTitle } from "./unread";
 
 interface Notice {
@@ -80,6 +87,14 @@ const state = reactive({
   navigation: {} as Record<string, NavigationState>,
   /** Downloads hidden from the downloads bar. */
   dismissedDownloads: [] as number[],
+  /** The pomodoro in progress, if any. */
+  focus: null as FocusStatus | null,
+  /** The current time, updated every second for countdowns and hours. */
+  now: Date.now(),
+  /** The reminders panel is open. */
+  remindersOpen: false,
+  /** Reminder to show highlighted when the panel opens. */
+  highlightedReminder: null as string | null,
   /** Find in page of the active service. */
   find: {
     open: false,
@@ -118,6 +133,15 @@ const unreadByService = computed(() => {
   }
   return counts;
 });
+/** Reminders waiting for the user: their time came. */
+const dueReminders = computed(() => (state.config?.reminders ?? []).filter((r) => r.fired && !r.done));
+
+/** Whether a workspace's hours silence its services right now. */
+function outsideHours(workspaceId: string): boolean {
+  const hours = state.config?.workspaces.find((w) => w.id === workspaceId)?.notificationHours;
+  return !!hours && !hoursAllow(hours, new Date(state.now));
+}
+
 const totalUnread = computed(() => Object.values(unreadByService.value).reduce((a, b) => a + b, 0));
 /** Downloads shown in the downloads bar, newest first. */
 const visibleDownloads = computed(() =>
@@ -188,6 +212,7 @@ function applyState(next: AppState) {
   state.customIcons = next.customIcons ?? {};
   state.systemLanguage = next.systemLanguage ?? "es";
   if (next.updates) state.updates = next.updates;
+  state.focus = next.focus ?? null;
 }
 
 function upsertDownload(download: Download) {
@@ -222,6 +247,8 @@ export const store = {
   activeServiceId,
   activeService,
   servicesOf,
+  dueReminders,
+  outsideHours,
   totalUnread,
   visibleDownloads,
 
@@ -254,6 +281,14 @@ export const store = {
     await onUpdateAvailable((update) => {
       state.updates.available = update;
     });
+    await onFocusChanged((status) => {
+      state.now = Date.now();
+      state.focus = status;
+    });
+    await onConfigChanged((config) => {
+      state.config = config;
+    });
+    await onReminderClicked((id) => void store.openReminder(id));
     await onDoNotDisturbChanged((enabled) => {
       if (state.config) state.config.doNotDisturb = enabled;
     });
@@ -282,6 +317,9 @@ export const store = {
       fail(error);
     }
     state.ready = true;
+    setInterval(() => {
+      state.now = Date.now();
+    }, 1000);
     watch(totalUnread, (count) => void api.setUnreadCount(count).catch(() => undefined), {
       immediate: true,
     });
@@ -614,6 +652,8 @@ export const store = {
         ...summary.settings,
         launchAtLogin: config.launchAtLogin ?? false,
         checkUpdates: config.checkUpdates ?? true,
+        focusMinutes: config.focusMinutes ?? 25,
+        breakMinutes: config.breakMinutes ?? 5,
       });
     }
     applyState(await api.getState());
@@ -707,6 +747,65 @@ export const store = {
   },
 
   /** Hides every finished download from the bar. */
+  async setWorkspaceHours(id: string, hours: NotificationHours | null) {
+    state.config = await api.setWorkspaceHours(id, hours);
+  },
+
+  async setNotifyDuringFocus(id: string, allowed: boolean) {
+    const config = await attempt(() => api.setNotifyDuringFocus(id, allowed));
+    if (config) state.config = config;
+  },
+
+  async startFocus() {
+    const status = await attempt(() => api.startFocus());
+    state.now = Date.now();
+    if (status) state.focus = status;
+  },
+
+  /** Ends the current phase (focus goes on to the break), or the pomodoro with `stop`. */
+  async endFocusPhase(stop: boolean) {
+    const status = await attempt(() => api.endFocusPhase(stop));
+    state.now = Date.now();
+    if (status !== undefined) state.focus = status;
+  },
+
+  async addReminder(input: ReminderInput) {
+    state.config = await api.addReminder(input);
+  },
+
+  async updateReminder(id: string, input: ReminderInput) {
+    state.config = await api.updateReminder(id, input);
+  },
+
+  async deleteReminder(id: string) {
+    const config = await attempt(() => api.deleteReminder(id));
+    if (config) state.config = config;
+  },
+
+  async setReminderDone(id: string, done: boolean) {
+    const config = await attempt(() => api.setReminderDone(id, done));
+    if (config) state.config = config;
+  },
+
+  async snoozeReminder(id: string, minutes: number) {
+    const config = await attempt(() => api.snoozeReminder(id, minutes));
+    if (config) state.config = config;
+  },
+
+  async clearDoneReminders() {
+    const config = await attempt(() => api.clearDoneReminders());
+    if (config) state.config = config;
+  },
+
+  /** A reminder's notification was clicked: show its service, if it has one, and the reminder. */
+  async openReminder(id: string) {
+    const reminder = state.config?.reminders?.find((r) => r.id === id);
+    if (!reminder) return;
+    if (reminder.serviceId) await showService(reminder.serviceId);
+    state.highlightedReminder = id;
+    state.remindersOpen = true;
+  },
+
   async clearDownloads() {
     const downloads = await attempt(() => api.clearDownloads());
     if (downloads) {

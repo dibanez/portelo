@@ -43,6 +43,7 @@ fn harness() -> Harness {
         .manage(DownloadManager::default())
         .manage(TrayState::default())
         .manage(MediaRequests::default())
+        .manage(crate::quiet::Focus::default())
         .manage(crate::autostart::Autostart::for_tests(&dir))
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
@@ -90,6 +91,16 @@ fn harness() -> Harness {
             commands::navigate_service,
             commands::move_service_to_workspace,
             commands::reorder_workspaces,
+            commands::set_workspace_hours,
+            commands::set_notify_during_focus,
+            commands::start_focus,
+            commands::end_focus_phase,
+            commands::add_reminder,
+            commands::update_reminder,
+            commands::delete_reminder,
+            commands::set_reminder_done,
+            commands::snooze_reminder,
+            commands::clear_done_reminders,
         ])
         .build(tauri::generate_context!(test = true))
         .expect("failed to build mock app");
@@ -665,7 +676,7 @@ fn stores_settings_and_keep_loaded() {
     let h = harness();
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "dark", "unloadAfterMinutes": 30, "routeLinks": false, "language": "en", "launchAtLogin": false, "checkUpdates": true }),
+        json!({ "theme": "dark", "unloadAfterMinutes": 30, "routeLinks": false, "language": "en", "launchAtLogin": false, "checkUpdates": true, "focusMinutes": 25, "breakMinutes": 5 }),
     );
     assert_eq!(config["theme"], "dark");
     assert_eq!(config["unloadAfterMinutes"], 30);
@@ -674,13 +685,13 @@ fn stores_settings_and_keep_loaded() {
     assert_eq!(
         h.error_code(
             "update_settings",
-            json!({ "theme": "light", "unloadAfterMinutes": 1, "routeLinks": true, "language": null, "launchAtLogin": false, "checkUpdates": true })
+            json!({ "theme": "light", "unloadAfterMinutes": 1, "routeLinks": true, "language": null, "launchAtLogin": false, "checkUpdates": true, "focusMinutes": 25, "breakMinutes": 5 })
         ),
         "invalid_idle_time"
     );
     let config = h.ok(
         "update_settings",
-        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null, "launchAtLogin": false, "checkUpdates": true }),
+        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null, "launchAtLogin": false, "checkUpdates": true, "focusMinutes": 25, "breakMinutes": 5 }),
     );
     assert!(config.get("theme").is_none());
     assert!(config.get("unloadAfterMinutes").is_none());
@@ -930,7 +941,7 @@ fn launches_at_login_and_reports_updates() {
     let h = harness();
     let settings = |launch: bool, check: bool| {
         json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null,
-                "launchAtLogin": launch, "checkUpdates": check })
+                "launchAtLogin": launch, "checkUpdates": check, "focusMinutes": 25, "breakMinutes": 5 })
     };
     let autostart = h.app.state::<crate::autostart::Autostart>();
     let config = h.ok("update_settings", settings(true, false));
@@ -1008,4 +1019,141 @@ fn previews_and_imports_an_export() {
         ),
         "import_invalid"
     );
+}
+
+#[test]
+fn sets_notification_hours_and_the_pomodoro() {
+    let h = harness();
+    let config = h.ok("get_state", json!({}))["config"].clone();
+    let ws = config["workspaces"][0]["id"].as_str().unwrap().to_string();
+    let config = h.ok(
+        "set_workspace_hours",
+        json!({ "id": ws, "hours": { "days": [4, 0, 1], "from": 540, "to": 1080 } }),
+    );
+    assert_eq!(
+        config["workspaces"][0]["notificationHours"],
+        json!({ "days": [0, 1, 4], "from": 540, "to": 1080 })
+    );
+    assert_eq!(
+        h.error_code(
+            "set_workspace_hours",
+            json!({ "id": ws, "hours": { "days": [], "from": 0, "to": 60 } })
+        ),
+        "invalid_hours"
+    );
+    let config = h.ok("set_workspace_hours", json!({ "id": ws, "hours": null }));
+    assert!(config["workspaces"][0].get("notificationHours").is_none());
+
+    let service = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Chat", "url": "chat.example.com", "workspaceId": ws } }),
+    );
+    let id = service["id"].as_str().unwrap();
+    let config = h.ok(
+        "set_notify_during_focus",
+        json!({ "id": id, "allowed": true }),
+    );
+    assert_eq!(config["services"][0]["notifyDuringFocus"], true);
+
+    let settings = |focus: u32, pause: u32| {
+        json!({ "theme": "system", "unloadAfterMinutes": null, "routeLinks": true, "language": null,
+                "launchAtLogin": false, "checkUpdates": true, "focusMinutes": focus, "breakMinutes": pause })
+    };
+    assert_eq!(
+        h.error_code("update_settings", settings(4, 5)),
+        "invalid_focus_time"
+    );
+    assert_eq!(
+        h.error_code("update_settings", settings(25, 61)),
+        "invalid_break_time"
+    );
+    let config = h.ok("update_settings", settings(50, 10));
+    assert_eq!(
+        (
+            config["focusMinutes"].as_u64(),
+            config["breakMinutes"].as_u64()
+        ),
+        (Some(50), Some(10))
+    );
+
+    assert_eq!(h.ok("get_state", json!({}))["focus"], Value::Null);
+    let status = h.ok("start_focus", json!({}));
+    assert_eq!(
+        (status["phase"].as_str(), status["minutes"].as_u64()),
+        (Some("focus"), Some(50))
+    );
+    assert_eq!(h.ok("get_state", json!({}))["focus"]["phase"], "focus");
+    let status = h.ok("end_focus_phase", json!({ "stop": false }));
+    assert_eq!(
+        (status["phase"].as_str(), status["minutes"].as_u64()),
+        (Some("break"), Some(10))
+    );
+    assert_eq!(
+        h.ok("end_focus_phase", json!({ "stop": false })),
+        Value::Null
+    );
+    h.ok("start_focus", json!({}));
+    assert_eq!(
+        h.ok("end_focus_phase", json!({ "stop": true })),
+        Value::Null
+    );
+    assert_eq!(h.ok("get_state", json!({}))["focus"], Value::Null);
+}
+
+#[test]
+fn keeps_reminders() {
+    let h = harness();
+    let ws = h.ok("get_state", json!({}))["config"]["workspaces"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let service = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Correo", "url": "mail.example.com", "workspaceId": ws } }),
+    );
+    let service_id = service["id"].as_str().unwrap().to_string();
+    let config = h.ok(
+        "add_reminder",
+        json!({ "input": { "text": "Enviar email a Luis", "due": 4_102_444_800_000_i64, "repeat": "weekly", "serviceId": service_id } }),
+    );
+    let reminder = &config["reminders"][0];
+    assert_eq!(reminder["text"], "Enviar email a Luis");
+    assert_eq!(reminder["repeat"], "weekly");
+    let id = reminder["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        h.error_code(
+            "add_reminder",
+            json!({ "input": { "text": "", "due": null, "repeat": "never", "serviceId": null } })
+        ),
+        "reminder_text_empty"
+    );
+
+    let config = h.ok(
+        "update_reminder",
+        json!({ "id": id, "input": { "text": "Llamar a Ana", "due": null, "repeat": "never", "serviceId": null } }),
+    );
+    assert_eq!(config["reminders"][0]["text"], "Llamar a Ana");
+    assert!(config["reminders"][0].get("due").is_none());
+    let config = h.ok("snooze_reminder", json!({ "id": id, "minutes": 10 }));
+    assert!(config["reminders"][0]["snoozedUntil"].is_i64());
+    let config = h.ok("set_reminder_done", json!({ "id": id, "done": true }));
+    assert_eq!(config["reminders"][0]["done"], true);
+    let config = h.ok("clear_done_reminders", json!({}));
+    assert!(config.get("reminders").is_none());
+    assert_eq!(
+        h.error_code("delete_reminder", json!({ "id": id })),
+        "reminder_not_found"
+    );
+
+    // A reminder of a deleted service stays, without it.
+    h.ok(
+        "add_reminder",
+        json!({ "input": { "text": "Responder", "due": null, "repeat": "never", "serviceId": service_id } }),
+    );
+    let config = h.ok("delete_service", json!({ "id": service_id }));
+    assert_eq!(config["reminders"][0]["text"], "Responder");
+    assert!(config["reminders"][0].get("serviceId").is_none());
+    let rid = config["reminders"][0]["id"].as_str().unwrap();
+    let config = h.ok("delete_reminder", json!({ "id": rid }));
+    assert!(config.get("reminders").is_none());
 }

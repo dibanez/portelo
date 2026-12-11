@@ -166,17 +166,14 @@ unsafe fn attach_to<R: Runtime>(
         )?;
     }
 
-    // Silenced services (or "do not disturb") show no notifications.
+    // Silenced services (or "do not disturb", their workspace's hours or a
+    // pomodoro) show no notifications.
     if let Ok(core24) = core.cast::<ICoreWebView2_24>() {
         let (app, id) = (app.clone(), service_id.clone());
         core24.add_NotificationReceived(
             &NotificationReceivedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
-                if app
-                    .state::<ConfigStore>()
-                    .snapshot()
-                    .notifications_silenced(&id)
-                {
+                if crate::quiet::silenced(&app, &id) {
                     log::debug!("notification of service {id} silenced");
                     // Handled without showing anything.
                     args.SetHandled(true)?;

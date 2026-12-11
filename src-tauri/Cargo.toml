@@ -29,6 +29,8 @@ tokio = { version = "1", features = ["net", "time"] }
 tauri-plugin-single-instance = "2"
 sha2 = "0.10"
 tauri-plugin-updater = "2"
+# Local dates and times: notification hours, pomodoro and reminders.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2.0", features = ["v2_40"] }
@@ -36,12 +38,15 @@ gtk = "0.18"
 # Subject, issuer and expiry of rejected certificates.
 gio = { version = "0.18", features = ["v2_70"] }
 cairo-rs = { version = "0.18", features = ["png"] }
+# Portelo's own notifications (reminders, pomodoro), with their clicks.
+notify-rust = "4"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # The versions wry uses, so the WebView2 objects Tauri hands over match.
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
 windows-core = "0.62"
+notify-rust = "4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The versions wry uses, so the WebKit objects Tauri hands over match.

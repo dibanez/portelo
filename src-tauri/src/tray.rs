@@ -364,6 +364,7 @@ mod tests {
                 .map(|i| Workspace {
                     id: format!("w{i}"),
                     name: format!("Espacio {i}"),
+                    notification_hours: None,
                 })
                 .collect(),
             ..AppConfig::default()
@@ -395,6 +396,7 @@ mod tests {
                 .map(|i| Workspace {
                     id: format!("w{i}"),
                     name: format!("{i}"),
+                    notification_hours: None,
                 })
                 .collect(),
             ..AppConfig::default()

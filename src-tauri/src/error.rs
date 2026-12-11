@@ -70,6 +70,22 @@ pub enum AppError {
     ImportInvalid(String),
     #[error("the export comes from a newer version of Portelo")]
     ImportNewer,
+    #[error("the notification hours need at least one day and valid times")]
+    InvalidHours,
+    #[error("the focus time must be between {0} and {1} minutes")]
+    InvalidFocusTime(u32, u32),
+    #[error("the break must be between {0} and {1} minutes")]
+    InvalidBreakTime(u32, u32),
+    #[error("reminder not found: {0}")]
+    ReminderNotFound(String),
+    #[error("the reminder text is empty")]
+    ReminderTextEmpty,
+    #[error("the reminder text is longer than {0} characters")]
+    ReminderTextTooLong(usize),
+    #[error("a repeating reminder needs a date")]
+    ReminderRepeatWithoutDate,
+    #[error("a reminder can be snoozed for up to a week")]
+    InvalidSnooze,
     #[error("configuration storage error: {0}")]
     Storage(String),
 }
@@ -110,6 +126,14 @@ impl AppError {
             AppError::Update(_) => "update_failed",
             AppError::ImportInvalid(_) => "import_invalid",
             AppError::ImportNewer => "import_newer",
+            AppError::InvalidHours => "invalid_hours",
+            AppError::InvalidFocusTime(..) => "invalid_focus_time",
+            AppError::InvalidBreakTime(..) => "invalid_break_time",
+            AppError::ReminderNotFound(_) => "reminder_not_found",
+            AppError::ReminderTextEmpty => "reminder_text_empty",
+            AppError::ReminderTextTooLong(_) => "reminder_text_too_long",
+            AppError::ReminderRepeatWithoutDate => "reminder_repeat_without_date",
+            AppError::InvalidSnooze => "invalid_snooze",
             AppError::Storage(_) => "storage_error",
         }
     }
@@ -171,6 +195,14 @@ mod tests {
             AppError::Update(String::new()),
             AppError::ImportInvalid(String::new()),
             AppError::ImportNewer,
+            AppError::InvalidHours,
+            AppError::InvalidFocusTime(5, 180),
+            AppError::InvalidBreakTime(1, 60),
+            AppError::ReminderNotFound(String::new()),
+            AppError::ReminderTextEmpty,
+            AppError::ReminderTextTooLong(200),
+            AppError::ReminderRepeatWithoutDate,
+            AppError::InvalidSnooze,
             AppError::Storage(String::new()),
         ]
     }

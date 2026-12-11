@@ -118,6 +118,41 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, notification: WebNotification) {
     );
 }
 
+/// Prefix of the identifiers of Portelo's own notifications; a service id
+/// never contains a colon.
+const OWN_PREFIX: &str = "portelo:";
+
+/// Shows one of Portelo's own notifications (a reminder or the pomodoro).
+#[cfg_attr(test, allow(dead_code))]
+pub fn show_own<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str, reminder: Option<&str>) {
+    if !available() {
+        log::info!("no app bundle: notification \"{title}\" not shown");
+        return;
+    }
+    install_delegate(app);
+    let id = format!("{OWN_PREFIX}{}", reminder.unwrap_or("pomodoro"));
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(title));
+    content.setBody(&NSString::from_str(body));
+    content.setSound(Some(&UNNotificationSound::defaultSound()));
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+        &NSString::from_str(&id),
+        &content,
+        None,
+    );
+    let center = UNUserNotificationCenter::currentNotificationCenter();
+    let add_to = center.clone();
+    let then = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
+        if granted.as_bool() {
+            add_to.addNotificationRequest_withCompletionHandler(&request, None);
+        }
+    });
+    center.requestAuthorizationWithOptions_completionHandler(
+        UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+        &then,
+    );
+}
+
 /// Removes a notification the page closed.
 pub fn close(service_id: &str, tag: &str, page_id: &str) {
     if !available() {
@@ -202,6 +237,10 @@ fn install_delegate<R: Runtime>(app: &AppHandle<R>) {
 
 /// Brings Portelo forward on its service and tells the page.
 fn clicked<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    if let Some(own) = id.strip_prefix(OWN_PREFIX) {
+        crate::alerts::clicked(app, (own != "pomodoro").then_some(own));
+        return;
+    }
     let Some((service_id, _)) = id.split_once('/') else {
         return;
     };

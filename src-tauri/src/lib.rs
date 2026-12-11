@@ -1,3 +1,4 @@
+mod alerts;
 mod autostart;
 mod backup;
 mod certificates;
@@ -17,6 +18,8 @@ mod macos;
 mod media;
 mod navigation;
 mod network;
+mod quiet;
+mod reminders;
 mod routing;
 mod shortcuts;
 mod theme;
@@ -89,6 +92,7 @@ pub fn run() {
             app.manage(DownloadManager::default());
             app.manage(TrayState::default());
             app.manage(MediaRequests::default());
+            app.manage(quiet::Focus::default());
             app.manage(autostart::Autostart::from_env());
             app.manage(updates::Updates::new(updates_configured));
 
@@ -118,6 +122,7 @@ pub fn run() {
 
             theme::apply(app.handle(), app.state::<ConfigStore>().snapshot().theme);
             idle::start(app.handle().clone());
+            start_clock(app.handle().clone());
 
             #[cfg(target_os = "macos")]
             if let Err(e) = macos::install_menu(app.handle()) {
@@ -206,7 +211,32 @@ pub fn run() {
             commands::move_service_to_workspace,
             commands::reorder_workspaces,
             commands::answer_permission_request,
+            commands::set_workspace_hours,
+            commands::set_notify_during_focus,
+            commands::start_focus,
+            commands::end_focus_phase,
+            commands::add_reminder,
+            commands::update_reminder,
+            commands::delete_reminder,
+            commands::set_reminder_done,
+            commands::snooze_reminder,
+            commands::clear_done_reminders,
         ])
         .run(context)
         .expect("error while running Portelo");
+}
+
+/// Every few seconds: moves the pomodoro on and shows the reminders that are
+/// due. A reminder is late by at most this long.
+fn start_clock<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    const TICK: std::time::Duration = std::time::Duration::from_secs(5);
+    std::thread::Builder::new()
+        .name("clock".into())
+        .spawn(move || loop {
+            std::thread::sleep(TICK);
+            let now = quiet::now_ms();
+            quiet::tick(&app, now);
+            reminders::tick(&app, now);
+        })
+        .expect("cannot start the clock thread");
 }

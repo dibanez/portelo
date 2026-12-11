@@ -3,8 +3,9 @@ import { t } from "../lib/i18n";
 import { computed, ref } from "vue";
 import { ACCEPTED_IMAGES as ACCEPTED, MAX_IMAGE_BYTES as MAX_LOGO_BYTES, readAsDataUrl } from "../lib/imageFile";
 import { errorMessage } from "../lib/messages";
+import { clock, parseClock } from "../lib/schedule";
 import { store } from "../lib/store";
-import type { Workspace } from "../lib/types";
+import type { NotificationHours, Workspace } from "../lib/types";
 import AppIcon from "./AppIcon.vue";
 import ModalDialog from "./ModalDialog.vue";
 import WorkspaceTile from "./WorkspaceTile.vue";
@@ -60,6 +61,43 @@ function onDrop(event: DragEvent) {
   void pick(event.dataTransfer?.files?.[0]);
 }
 
+/** Days as the hours store them (0 is Monday), with their initial. */
+const DAYS = computed(() => [
+  { day: 0, label: t("L"), name: t("Lunes") },
+  { day: 1, label: t("M"), name: t("Martes") },
+  { day: 2, label: t("X"), name: t("Miércoles") },
+  { day: 3, label: t("J"), name: t("Jueves") },
+  { day: 4, label: t("V"), name: t("Viernes") },
+  { day: 5, label: t("S"), name: t("Sábado") },
+  { day: 6, label: t("D"), name: t("Domingo") },
+]);
+
+const savedHours = props.workspace?.notificationHours ?? null;
+const hoursEnabled = ref(!!savedHours);
+const hoursDays = ref<number[]>(savedHours ? [...savedHours.days] : [0, 1, 2, 3, 4]);
+const hoursFrom = ref(clock(savedHours?.from ?? 9 * 60));
+const hoursTo = ref(clock(savedHours?.to ?? 18 * 60));
+
+function toggleDay(day: number) {
+  hoursDays.value = hoursDays.value.includes(day)
+    ? hoursDays.value.filter((d) => d !== day)
+    : [...hoursDays.value, day].sort((a, b) => a - b);
+}
+
+/** The hours to store, null for always, or a message when they are not valid. */
+function chosenHours(): NotificationHours | null | string {
+  if (!hoursEnabled.value) return null;
+  const from = parseClock(hoursFrom.value);
+  const to = parseClock(hoursTo.value);
+  if (hoursDays.value.length === 0) return t("Elige al menos un día para el horario.");
+  if (from === null || to === null) return t("Escribe las horas del horario como 09:00.");
+  return { days: [...hoursDays.value], from, to };
+}
+
+function sameHours(a: NotificationHours | null, b: NotificationHours | null) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function clearLogo() {
   pendingFile.value = null;
   pendingPreview.value = null;
@@ -67,12 +105,18 @@ function clearLogo() {
 }
 
 async function submit() {
-  busy.value = true;
   error.value = null;
+  const hours = chosenHours();
+  if (typeof hours === "string") {
+    error.value = hours;
+    return;
+  }
+  busy.value = true;
   try {
     let id = props.workspace?.id ?? createdId.value;
     if (id) await store.renameWorkspace(id, name.value);
     else id = createdId.value = await store.createWorkspace(name.value);
+    if (id && !sameHours(hours, savedHours)) await store.setWorkspaceHours(id, hours);
     if (id && pendingFile.value) await store.setWorkspaceLogo(id, pendingFile.value);
     else if (id && removeLogo.value && currentLogo.value) await store.removeWorkspaceLogo(id);
     emit("close");
@@ -130,6 +174,56 @@ async function submit() {
           <input ref="fileInput" type="file" :accept="ACCEPTED" class="hidden" @change="onFileChange" />
         </div>
       </div>
+
+      <fieldset data-hours>
+        <label class="flex items-start gap-3">
+          <input v-model="hoursEnabled" type="checkbox" data-field="hours-enabled" class="mt-1 size-4 accent-sea-deep" />
+          <span>
+            <span class="block text-sm font-medium text-navy-800">{{ t("Avisar solo en un horario") }}</span>
+            <span class="block text-xs text-mist-400">{{ t("Fuera de él, los servicios de este espacio no muestran notificaciones.") }}</span>
+          </span>
+        </label>
+        <div v-if="hoursEnabled" class="mt-3 space-y-3 pl-7">
+          <div class="flex gap-1.5" role="group" :aria-label="t('Días')">
+            <button
+              v-for="d in DAYS"
+              :key="d.day"
+              type="button"
+              class="size-8 rounded-lg text-sm font-medium ring-1 transition"
+              :class="hoursDays.includes(d.day) ? 'bg-sea-foam text-navy-900 ring-sea' : 'text-navy-700 ring-mist-200 hover:bg-mist-100'"
+              :title="d.name"
+              :aria-label="d.name"
+              :aria-pressed="hoursDays.includes(d.day) ? 'true' : 'false'"
+              @click="toggleDay(d.day)"
+            >
+              {{ d.label }}
+            </button>
+          </div>
+          <div class="flex items-center gap-2 text-sm text-navy-700">
+            <label class="flex items-center gap-2">
+              {{ t("De") }}
+              <input
+                v-model="hoursFrom"
+                type="time"
+                data-field="hours-from"
+                class="rounded-lg border border-mist-200 bg-surface px-2 py-1 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+              />
+            </label>
+            <label class="flex items-center gap-2">
+              {{ t("a") }}
+              <input
+                v-model="hoursTo"
+                type="time"
+                data-field="hours-to"
+                class="rounded-lg border border-mist-200 bg-surface px-2 py-1 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+              />
+            </label>
+          </div>
+          <p class="text-xs text-mist-400">
+            {{ t("Si la hora final es anterior a la inicial, el horario sigue hasta esa hora del día siguiente. Con las dos iguales, avisa el día entero.") }}
+          </p>
+        </div>
+      </fieldset>
 
       <p v-if="error" class="text-sm text-clay" role="alert">{{ error }}</p>
       <div class="flex items-center justify-between gap-3 pt-1">

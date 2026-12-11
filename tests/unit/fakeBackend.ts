@@ -4,7 +4,17 @@
  * not its validation rules (those are tested in Rust).
  */
 import { vi } from "vitest";
-import type { AppConfig, Download, PermissionPrompt, Service, UpdateInfo, UpdateStatus, ViewStatus } from "../../src/lib/types";
+import type {
+  AppConfig,
+  Download,
+  FocusStatus,
+  PermissionPrompt,
+  Reminder,
+  Service,
+  UpdateInfo,
+  UpdateStatus,
+  ViewStatus,
+} from "../../src/lib/types";
 
 export interface FakeBackend {
   config: AppConfig;
@@ -23,6 +33,8 @@ export interface FakeBackend {
   downloads: Download[];
   permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;
+  /** The pomodoro in progress. */
+  focus: FocusStatus | null;
   /** Commands that must fail, with the error they reject with. */
   failures: Record<string, { code: string; message: string }>;
   calls: { command: string; args: Record<string, unknown> | undefined }[];
@@ -65,6 +77,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     downloads: [],
     permissionPrompts: [],
     loadWarning: null,
+    focus: null,
     failures: {},
     calls: [],
     listeners: {},
@@ -122,6 +135,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       downloads: structuredClone(backend.downloads),
       permissionPrompts: structuredClone(backend.permissionPrompts),
       loadWarning: backend.loadWarning,
+      focus: backend.focus,
     }),
     validate_service_url: ({ url }) => (/^https?:\/\//.test(url) ? url : `https://${url}`),
     create_workspace: ({ name }) => {
@@ -246,7 +260,11 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     export_config: () => "/home/u/Descargas/portelo-config-2026-12-07.json",
     preview_config_import: ({ content }) => importExport(content, structuredClone(backend.config)),
     import_config: ({ content }) => importExport(content, c()),
-    update_settings: ({ theme, unloadAfterMinutes, routeLinks, language, launchAtLogin, checkUpdates }) => {
+    update_settings: ({ theme, unloadAfterMinutes, routeLinks, language, launchAtLogin, checkUpdates, focusMinutes, breakMinutes }) => {
+      if (focusMinutes === 25) delete c().focusMinutes;
+      else c().focusMinutes = focusMinutes;
+      if (breakMinutes === 5) delete c().breakMinutes;
+      else c().breakMinutes = breakMinutes;
       if (launchAtLogin) c().launchAtLogin = true;
       else delete c().launchAtLogin;
       if (checkUpdates === false) c().checkUpdates = false;
@@ -350,6 +368,82 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       return structuredClone(backend.downloads);
     },
   };
+
+  const reminders = () => (c().reminders ??= []);
+  const reminder = (id: string) => {
+    const found = reminders().find((r) => r.id === id);
+    if (!found) throw { code: "reminder_not_found", message: id };
+    return found;
+  };
+  const fromInput = (input: { text: string; due: number | null; repeat: string; serviceId: string | null }): Partial<Reminder> => {
+    if (!input.text.trim()) throw { code: "reminder_text_empty", message: "" };
+    return {
+      text: input.text.trim(),
+      ...(input.due === null ? {} : { due: input.due }),
+      ...(input.repeat === "never" ? {} : { repeat: input.repeat as Reminder["repeat"] }),
+      ...(input.serviceId ? { serviceId: input.serviceId } : {}),
+    };
+  };
+  const phase = (kind: FocusStatus["phase"], minutes: number): FocusStatus => ({
+    phase: kind,
+    minutes,
+    endsAt: Date.now() + minutes * 60_000,
+  });
+  Object.assign(handlers, {
+    set_workspace_hours: ({ id, hours }: Record<string, any>) => {
+      const ws = c().workspaces.find((w) => w.id === id);
+      if (!ws) throw { code: "workspace_not_found", message: id };
+      if (hours && hours.days.length === 0) throw { code: "invalid_hours", message: "" };
+      if (hours) ws.notificationHours = hours;
+      else delete ws.notificationHours;
+      return snapshot();
+    },
+    set_notify_during_focus: ({ id, allowed }: Record<string, any>) => {
+      const s = c().services.find((x) => x.id === id);
+      if (s && allowed) s.notifyDuringFocus = true;
+      else if (s) delete s.notifyDuringFocus;
+      return snapshot();
+    },
+    start_focus: () => (backend.focus = phase("focus", c().focusMinutes ?? 25)),
+    end_focus_phase: ({ stop }: Record<string, any>) => {
+      backend.focus = !stop && backend.focus?.phase === "focus" ? phase("break", c().breakMinutes ?? 5) : null;
+      return backend.focus;
+    },
+    add_reminder: ({ input }: Record<string, any>) => {
+      reminders().push({ id: newId("r"), ...fromInput(input) } as Reminder);
+      return snapshot();
+    },
+    update_reminder: ({ id, input }: Record<string, any>) => {
+      const r = reminder(id);
+      for (const key of ["due", "repeat", "serviceId", "snoozedUntil", "fired"] as const) delete r[key];
+      Object.assign(r, fromInput(input));
+      return snapshot();
+    },
+    delete_reminder: ({ id }: Record<string, any>) => {
+      reminder(id);
+      c().reminders = reminders().filter((r) => r.id !== id);
+      return snapshot();
+    },
+    set_reminder_done: ({ id, done }: Record<string, any>) => {
+      const r = reminder(id);
+      delete r.fired;
+      delete r.snoozedUntil;
+      if (done && r.repeat && r.due !== undefined) r.due += 24 * 60 * 60_000;
+      else if (done) r.done = true;
+      else delete r.done;
+      return snapshot();
+    },
+    snooze_reminder: ({ id, minutes }: Record<string, any>) => {
+      const r = reminder(id);
+      r.snoozedUntil = Date.now() + minutes * 60_000;
+      delete r.fired;
+      return snapshot();
+    },
+    clear_done_reminders: () => {
+      c().reminders = reminders().filter((r) => !r.done);
+      return snapshot();
+    },
+  });
 
   backend.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
     backend.calls.push({ command, args });

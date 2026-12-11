@@ -72,6 +72,13 @@ pub struct Texts {
     pub popup_of: &'static str,
     pub a_service: &'static str,
     pub not_secure: &'static str,
+    /// Notification of a reminder without a service.
+    pub reminder: &'static str,
+    /// The pomodoro's notifications; `{n}` is the break's minutes.
+    pub focus_ended: &'static str,
+    pub break_of: &'static str,
+    pub break_ended: &'static str,
+    pub start_again: &'static str,
     /// The macOS "Go" menu, which carries the keyboard shortcuts.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu: MenuTexts,
@@ -102,6 +109,11 @@ pub fn texts(language: Language) -> &'static Texts {
             popup_of: "Ventana emergente de",
             a_service: "un servicio",
             not_secure: "no seguro",
+            reminder: "Recordatorio de Portelo",
+            focus_ended: "Fin de la concentración",
+            break_of: "Tómate un descanso de {n} min.",
+            break_ended: "Fin del descanso",
+            start_again: "Empieza otra concentración cuando quieras.",
             menu: MenuTexts {
                 go: "Ir",
                 workspace: "Espacio",
@@ -124,6 +136,11 @@ pub fn texts(language: Language) -> &'static Texts {
             popup_of: "Popup window of",
             a_service: "a service",
             not_secure: "not secure",
+            reminder: "Portelo reminder",
+            focus_ended: "Focus time is over",
+            break_of: "Take a {n} min break.",
+            break_ended: "Break is over",
+            start_again: "Start another focus time whenever you like.",
             menu: MenuTexts {
                 go: "Go",
                 workspace: "Workspace",

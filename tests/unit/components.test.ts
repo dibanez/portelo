@@ -594,7 +594,7 @@ describe("AppSidebar", () => {
   it("keeps a service always loaded", async () => {
     const sidebar = await open();
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
-    const keep = () => sidebar.find('[role="menuitemcheckbox"]');
+    const keep = () => sidebar.findAll('[role="menuitemcheckbox"]').find((b) => b.text().includes("Mantener"))!;
     expect(keep().attributes("aria-checked")).toBe("false");
     await keep().trigger("click");
     await flush();
@@ -803,10 +803,10 @@ describe("SettingsDialog", () => {
     await dialog.find('[data-field="unload"]').setValue("30");
     await dialog.find("form").trigger("submit");
     await flush();
-    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true }]);
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 }]);
     expect(dialog.emitted("close")).toHaveLength(1);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
   });
 
   it("switches the interface to English and back", async () => {
@@ -819,7 +819,7 @@ describe("SettingsDialog", () => {
     const sidebar = track(mount(AppSidebar));
     expect(sidebar.text()).toContain("Add service");
     expect(document.documentElement.lang).toBe("en");
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
     await flush();
     expect(sidebar.text()).toContain("Añadir servicio");
   });
@@ -874,10 +874,10 @@ describe("SettingsDialog", () => {
     expect(store.state.config?.services.map((s) => s.name)).toContain("Wiki");
     // Settings of this computer are kept; the form now shows the imported ones.
     expect(backend.callsTo("update_settings")).toEqual([
-      { theme: "dark", unloadAfterMinutes: 30, routeLinks: false, language: null, launchAtLogin: false, checkUpdates: true },
+      { theme: "dark", unloadAfterMinutes: 30, routeLinks: false, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 },
     ]);
     expect((dialog.find('[data-field="unload"]').element as HTMLSelectElement).value).toBe("30");
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
   });
 
   it("imports without the settings unless asked, and refuses other files", async () => {
@@ -1411,3 +1411,234 @@ describe("UpdateBar", () => {
   });
 });
 
+
+describe("notification hours", () => {
+  async function open(workspace: unknown) {
+    const WorkspaceDialog = await component("WorkspaceDialog");
+    return track(mount(WorkspaceDialog, { props: { workspace }, attachTo: document.body }));
+  }
+
+  it("sets office hours on a workspace", async () => {
+    const dialog = await open({ id: "w1", name: "Work" });
+    expect(dialog.find('[data-field="hours-from"]').exists()).toBe(false);
+    await dialog.find('[data-field="hours-enabled"]').setValue(true);
+    // Monday to Friday is offered; add Saturday.
+    expect(dialog.find('[aria-label="Viernes"]').attributes("aria-pressed")).toBe("true");
+    await dialog.find('[aria-label="Sábado"]').trigger("click");
+    await dialog.find('[data-field="hours-from"]').setValue("08:30");
+    await dialog.find('[data-field="hours-to"]').setValue("15:00");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_workspace_hours")).toEqual([
+      { id: "w1", hours: { days: [0, 1, 2, 3, 4, 5], from: 510, to: 900 } },
+    ]);
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+
+  it("asks for a day and removes the hours when unticked", async () => {
+    const workspace = { id: "w1", name: "Work", notificationHours: { days: [0], from: 540, to: 1080 } };
+    const dialog = await open(workspace);
+    await dialog.find('[aria-label="Lunes"]').trigger("click");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.find('[role="alert"]').text()).toBe("Elige al menos un día para el horario.");
+    expect(backend.callsTo("set_workspace_hours")).toHaveLength(0);
+    await dialog.find('[data-field="hours-enabled"]').setValue(false);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_workspace_hours")).toEqual([{ id: "w1", hours: null }]);
+  });
+
+  it("leaves the hours alone when they did not change", async () => {
+    const dialog = await open({ id: "w1", name: "Work" });
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_workspace_hours")).toHaveLength(0);
+  });
+
+  it("marks a workspace outside its hours in the sidebar", async () => {
+    const tomorrow = (new Date().getDay() + 7) % 7; // Monday-based index of tomorrow
+    await start((b) => (b.config.workspaces[1]!.notificationHours = { days: [tomorrow], from: 0, to: 0 }));
+    const AppSidebar = await component("AppSidebar");
+    const sidebar = track(mount(AppSidebar));
+    expect(sidebar.find('[aria-label="Home"] [aria-label="Fuera de su horario: no avisa"]').exists()).toBe(true);
+    expect(sidebar.find('[aria-label="Work"] [aria-label="Fuera de su horario: no avisa"]').exists()).toBe(false);
+  });
+});
+
+describe("pomodoro", () => {
+  async function sidebar() {
+    const AppSidebar = await component("AppSidebar");
+    return track(mount(AppSidebar, { attachTo: document.body }));
+  }
+  const item = (w: VueWrapper, text: string) => w.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
+
+  it("runs focus time, the break and stops", async () => {
+    const bar = await sidebar();
+    const button = () => bar.find('[data-action="focus"]');
+    await button().trigger("click");
+    await flush();
+    expect(bar.find("[data-focus-status]").text()).toContain("25 min de concentración y 5 min de descanso");
+    await item(bar, "Empezar a concentrarme")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("start_focus")).toHaveLength(1);
+    expect(button().text()).toMatch(/^(25:00|24:59)$/);
+
+    await button().trigger("click");
+    await item(bar, "Pasar al descanso")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("end_focus_phase")).toEqual([{ stop: false }]);
+    expect(store.state.focus?.phase).toBe("break");
+
+    await button().trigger("click");
+    await item(bar, "Terminar el descanso")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("end_focus_phase")[1]).toEqual({ stop: true });
+    expect(store.state.focus).toBeNull();
+    expect(button().text()).toBe("");
+  });
+
+  it("follows the phases the backend moves on to", async () => {
+    const bar = await sidebar();
+    backend.emit("focus-changed", { phase: "break", minutes: 5, endsAt: Date.now() + 5 * 60_000 });
+    await flush();
+    expect(store.state.focus?.phase).toBe("break");
+    backend.emit("focus-changed", null);
+    await flush();
+    expect(bar.find('[data-action="focus"]').text()).toBe("");
+  });
+
+  it("lets chosen services notify during focus time", async () => {
+    const bar = await sidebar();
+    await bar.find('[data-action="focus"]').trigger("click");
+    expect(bar.text()).toContain("Durante la concentración no avisa ningún servicio");
+    await bar.find('[aria-label="Opciones de B"]').trigger("click");
+    await bar.find('[data-action="notify-during-focus"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("set_notify_during_focus")).toEqual([{ id: "b", allowed: true }]);
+    await bar.find('[data-action="focus"]').trigger("click");
+    expect(bar.text()).toContain("Durante la concentración solo avisan: B.");
+    await bar.find('[aria-label="Opciones de B"]').trigger("click");
+    expect(bar.find('[data-action="notify-during-focus"]').attributes("aria-checked")).toBe("true");
+  });
+
+  it("stores the lengths in Settings", async () => {
+    const SettingsDialog = await component("SettingsDialog");
+    const dialog = track(mount(SettingsDialog, { attachTo: document.body }));
+    await flush();
+    await dialog.find('[data-field="focus-minutes"]').setValue(50);
+    await dialog.find('[data-field="break-minutes"]').setValue(10);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_settings")[0]).toMatchObject({ focusMinutes: 50, breakMinutes: 10 });
+    expect(store.state.config?.focusMinutes).toBe(50);
+  });
+});
+
+describe("reminders", () => {
+  async function panel() {
+    const RemindersDialog = await component("RemindersDialog");
+    const dialog = track(mount(RemindersDialog, { attachTo: document.body }));
+    await flush();
+    return dialog;
+  }
+
+  it("adds reminders with and without a date", async () => {
+    const dialog = await panel();
+    expect(dialog.text()).toContain("No tienes recordatorios");
+    await dialog.find('[data-field="reminder-text"]').setValue("Llamar a Ana");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("add_reminder")[0]).toEqual({
+      input: { text: "Llamar a Ana", due: null, repeat: "never", serviceId: null },
+    });
+    expect(dialog.find('[data-group="undated"]').text()).toContain("Llamar a Ana");
+
+    // Repeating needs a date first.
+    expect(dialog.find('[data-field="reminder-repeat"]').attributes("disabled")).toBeDefined();
+    await dialog.find('[data-field="reminder-text"]').setValue("Enviar email a Luis");
+    await dialog.find('[data-field="reminder-due"]').setValue("2099-01-05T09:30");
+    await dialog.find('[data-field="reminder-repeat"]').setValue("weekly");
+    await dialog.find('[data-field="reminder-service"]').setValue("b");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("add_reminder")[1]).toEqual({
+      input: { text: "Enviar email a Luis", due: new Date(2099, 0, 5, 9, 30).getTime(), repeat: "weekly", serviceId: "b" },
+    });
+    const later = dialog.find('[data-group="later"]');
+    expect(later.text()).toContain("Enviar email a Luis");
+    expect(later.text()).toContain("cada semana");
+  });
+
+  it("edits, completes, clears and deletes them", async () => {
+    await start((b) => {
+      b.config.reminders = [
+        { id: "r1", text: "Llamar a Ana" },
+        { id: "r2", text: "Revisar facturas" },
+      ];
+    });
+    const dialog = await panel();
+    await dialog.find('[data-reminder-id="r1"] button').trigger("click");
+    expect((dialog.find('[data-field="reminder-text"]').element as HTMLInputElement).value).toBe("Llamar a Ana");
+    await dialog.find('[data-field="reminder-text"]').setValue("Llamar a Ana mañana");
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("update_reminder")[0]).toMatchObject({ id: "r1", input: { text: "Llamar a Ana mañana" } });
+
+    await dialog.find('[aria-label="Marcar «Llamar a Ana mañana» como hecho"]').trigger("change");
+    await flush();
+    expect(backend.callsTo("set_reminder_done")).toEqual([{ id: "r1", done: true }]);
+    expect(dialog.find('[data-group="done"]').text()).toContain("Llamar a Ana mañana");
+    await dialog.findAll("button").find((b) => b.text() === "Borrar los hechos")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("clear_done_reminders")).toHaveLength(1);
+    expect(dialog.find('[data-group="done"]').exists()).toBe(false);
+
+    await dialog.find('[aria-label="Eliminar «Revisar facturas»"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("delete_reminder")).toEqual([{ id: "r2" }]);
+    expect(dialog.text()).toContain("No tienes recordatorios");
+  });
+
+  it("shows the due ones in a bar until done or snoozed", async () => {
+    await start((b) => {
+      b.config.reminders = [
+        { id: "r1", text: "Llamar a Ana", due: 1, fired: true, serviceId: "b" },
+        { id: "r2", text: "Enviar el informe", due: 2, fired: true },
+      ];
+    });
+    const ReminderBar = await component("ReminderBar");
+    const bar = track(mount(ReminderBar));
+    expect(bar.findAll("[data-reminder]")).toHaveLength(2);
+    const row = (text: string) => bar.findAll("[data-reminder]").find((r) => r.text().includes(text))!;
+    await row("Llamar a Ana").findAll("button").find((b) => b.text() === "Abrir B")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("b");
+    await row("Llamar a Ana").findAll("button").find((b) => b.text() === "10 min más")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("snooze_reminder")).toEqual([{ id: "r1", minutes: 10 }]);
+    await row("Enviar el informe").findAll("button").find((b) => b.text() === "Hecho")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("set_reminder_done")).toEqual([{ id: "r2", done: true }]);
+    expect(bar.find("[data-reminder-bar]").exists()).toBe(false);
+  });
+
+  it("follows reminders that become due and opens a clicked one", async () => {
+    const AppSidebar = await component("AppSidebar");
+    const sidebar = track(mount(AppSidebar));
+    const config = structuredClone(backend.config);
+    config.reminders = [{ id: "r9", text: "Llamar a Ana", due: 1, fired: true, serviceId: "c" }];
+    backend.emit("config-changed", config);
+    await flush();
+    expect(store.dueReminders.value.map((r) => r.id)).toEqual(["r9"]);
+    expect(sidebar.find('[data-action="reminders"]').text()).toBe("1");
+    backend.config.reminders = config.reminders;
+    backend.emit("reminder-clicked", { id: "r9" });
+    await flush();
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("c");
+    expect(store.state.remindersOpen).toBe(true);
+    expect(store.state.highlightedReminder).toBe("r9");
+    await sidebar.find('[data-action="reminders"]').trigger("click");
+    expect(store.state.remindersOpen).toBe(true);
+  });
+});

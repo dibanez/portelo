@@ -1,6 +1,20 @@
 export interface Workspace {
   id: string;
   name: string;
+  /** When its services may notify; absent means always. */
+  notificationHours?: NotificationHours;
+}
+
+/**
+ * Days and hours a workspace notifies. `from` and `to` are minutes after
+ * midnight; `to` before `from` is a night that ends the next day, and
+ * `from === to` is the whole day.
+ */
+export interface NotificationHours {
+  /** 0 (Monday) to 6 (Sunday), in order. */
+  days: number[];
+  from: number;
+  to: number;
 }
 
 export interface Service {
@@ -29,6 +43,8 @@ export interface Service {
   proxy?: string;
   /** User agent its pages announce; absent means the engine's. */
   userAgent?: string;
+  /** It may notify during the focus time of a pomodoro. */
+  notifyDuringFocus?: boolean;
 }
 
 export interface TrustedCertificate {
@@ -79,6 +95,46 @@ export interface AppConfig {
   launchAtLogin?: boolean;
   /** Absent means true. */
   checkUpdates?: boolean;
+  /** Pomodoro focus time in minutes; absent means 25. */
+  focusMinutes?: number;
+  /** Pomodoro break in minutes; absent means 5. */
+  breakMinutes?: number;
+  reminders?: Reminder[];
+}
+
+export type Repeat = "never" | "daily" | "weekdays" | "weekly" | "monthly";
+
+export interface Reminder {
+  id: string;
+  text: string;
+  /** Milliseconds since the Unix epoch; absent is a task without a date. */
+  due?: number;
+  /** Absent means "never". */
+  repeat?: Repeat;
+  serviceId?: string;
+  /** Postponed until then (milliseconds since the Unix epoch). */
+  snoozedUntil?: number;
+  done?: boolean;
+  /** Its notification was shown and it waits for the user. */
+  fired?: boolean;
+}
+
+export interface ReminderInput {
+  text: string;
+  due: number | null;
+  repeat: Repeat;
+  serviceId: string | null;
+}
+
+export type FocusPhase = "focus" | "break";
+
+/** The pomodoro in progress. */
+export interface FocusStatus {
+  phase: FocusPhase;
+  /** When the phase ends, in milliseconds since the Unix epoch. */
+  endsAt: number;
+  /** Length of the phase in minutes. */
+  minutes: number;
 }
 
 export type Language = "es" | "en";
@@ -94,6 +150,8 @@ export interface Settings {
   language: Language | null;
   launchAtLogin: boolean;
   checkUpdates: boolean;
+  focusMinutes: number;
+  breakMinutes: number;
 }
 
 export interface UpdateInfo {
@@ -157,6 +215,8 @@ export interface AppState {
   permissionPrompts: PermissionPrompt[];
   loadWarning: string | null;
   updates?: UpdateStatus;
+  /** The pomodoro in progress, if any. */
+  focus?: FocusStatus | null;
 }
 
 export interface Bounds {

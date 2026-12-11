@@ -418,8 +418,14 @@ fn page_message<R: Runtime>(app: &AppHandle<R>, service_id: &str, message: &str)
             silent,
         } => {
             let config = app.state::<ConfigStore>().snapshot();
-            // Silenced services (or "do not disturb") show no notifications.
-            if config.notifications_silenced(service_id) {
+            // Silenced services (or "do not disturb", their workspace's hours
+            // or a pomodoro) show no notifications.
+            if crate::quiet::notifications_silenced(
+                &config,
+                service_id,
+                app.state::<crate::quiet::Focus>().focusing(),
+                crate::quiet::LocalMoment::now(),
+            ) {
                 log::debug!("notification of service {service_id} silenced");
                 return;
             }
