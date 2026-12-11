@@ -1153,9 +1153,31 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
             webkit2gtk::UserContentManagerExt::remove_all_scripts(&manager);
         }
 
+        // Whether the current load was retried after GIO cancelled it; reset
+        // when a page commits, so a load that keeps failing is shown.
+        let retried = std::rc::Rc::new(std::cell::Cell::new(false));
+        let retried_commit = retried.clone();
+        view.connect_load_changed(move |_, event| {
+            if event == webkit2gtk::LoadEvent::Committed {
+                retried_commit.set(false);
+            }
+        });
+
         let (app_failed, id_failed) = (app.clone(), service_id.clone());
-        view.connect_load_failed(move |_view, _event, uri, error| {
+        view.connect_load_failed(move |view, _event, uri, error| {
             log::info!("service {id_failed} failed to load: {}", error.message());
+            // Right after a certificate is trusted, the network process can
+            // cancel the next connection itself (a GIO error, not WebKit's
+            // own cancellation). Nothing replaces that load: try it again once.
+            if error.matches(gtk::gio::IOErrorEnum::Cancelled) && !retried.get() {
+                retried.set(true);
+                let (view, uri) = (view.clone(), uri.to_string());
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(200),
+                    move || view.load_uri(&uri),
+                );
+                return true;
+            }
             // Cancelled loads (new navigation, downloads, denied navigations)
             // are not failures the user needs to see.
             if error.matches(NetworkError::Cancelled)
