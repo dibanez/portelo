@@ -491,15 +491,24 @@ test("reorders workspaces and moves a service by dragging", async (t) => {
 
   const service = config().services.find((s) => s.name === "Historial");
   const target = config().workspaces.find((w) => w.id !== service.workspaceId);
-  // The sidebar list scrolls: bring the row and the workspace into view together.
-  await session.execute(
+  // The sidebar list scrolls: bring the row and the workspace into view
+  // together, and check both are inside it before dragging.
+  const source = '[aria-label="Opciones de Historial"]';
+  const drop = `aside [aria-label="${target.name}"]`;
+  const layout = await session.execute(
     `const list = document.querySelector("[data-sidebar-list]");
-     const tops = [...arguments].map((s) => document.querySelector(s).getBoundingClientRect().top);
-     list.scrollTop += Math.min(...tops) - list.getBoundingClientRect().top - 8;`,
-    ['[aria-label="Opciones de Historial"]', `aside [aria-label="${target.name}"]`],
+     const rect = (s) => document.querySelector(s).getBoundingClientRect();
+     const tops = [...arguments].map((s) => rect(s).top);
+     list.scrollTop += Math.min(...tops) - list.getBoundingClientRect().top - 8;
+     const box = list.getBoundingClientRect();
+     return [...arguments].map((s) => { const r = rect(s); return [r.top, r.bottom, box.top, box.bottom]; });`,
+    [source, drop],
   );
-  const [sx, sy] = await screenCenter(`[aria-label="Opciones de Historial"]`);
-  const [wx, wy] = await screenCenter(`aside [aria-label="${target.name}"]`);
+  for (const [top, bottom, listTop, listBottom] of layout) {
+    assert.ok(top >= listTop && bottom <= listBottom, `drag ends not both visible: ${JSON.stringify(layout)}`);
+  }
+  const [sx, sy] = await screenCenter(source);
+  const [wx, wy] = await screenCenter(drop);
   // Drag the row by its name, left of the options button.
   xinput(sx - 120, sy, wx, wy);
   await waitUntil(() => config().services.find((s) => s.id === service.id).workspaceId === target.id, "service moved");
