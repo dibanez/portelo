@@ -54,14 +54,24 @@ const MAX_TRUSTED_RELOADS: u32 = 3;
 /// Matches counted by find in page; the UI shows "1000+" beyond it.
 pub(crate) const MAX_FIND_MATCHES: u32 = 1000;
 
-/// Restores the browser-style cursor in Telegram Web.
+// Service pages are not Tauri pages. Tauri puts its own scripts in every
+// webview: `window.isTauri` and its IPC bridge (`__TAURI_INTERNALS__`,
+// `window.ipc`). Service pages need none of them, and some sites change when
+// they see them: Telegram Web takes itself for its desktop app, stops using
+// its service worker (which serves its emoji and media) and turns the
+// browser cursor off. On Linux and macOS they are removed before the service
+// loads (`attach_platform_handlers`); WebView2 cannot remove them, so Windows
+// only gets the cursor back (TELEGRAM_CURSOR_FIX_JS).
+
+/// Restores the browser-style cursor in Telegram Web on Windows.
 ///
-/// Tauri injects `window.isTauri = true` into every webview, and Telegram Web
-/// detects it and sets `body.is-tauri { --custom-cursor: default }`. Unsetting
-/// the variable lets every rule fall back to its own default (pointer, text,
-/// arrows), and the drag classes (`cursor-grabbing`, `cursor-ew-resize`) keep
-/// their cursors. It runs before the document is parsed and on every
-/// navigation, so there is no arrow-cursor flash.
+/// Telegram Web detects `window.isTauri` and sets `body.is-tauri
+/// { --custom-cursor: default }`. Unsetting the variable lets every rule fall
+/// back to its own default (pointer, text, arrows), and the drag classes
+/// (`cursor-grabbing`, `cursor-ew-resize`) keep their cursors. It runs before
+/// the document is parsed and on every navigation, so there is no
+/// arrow-cursor flash.
+#[cfg(target_os = "windows")]
 const TELEGRAM_CURSOR_FIX_JS: &str = r#"
 (function () {
   function inject() {
@@ -613,8 +623,9 @@ impl ViewManager {
                 }
             });
 
-        // Telegram Web shows a native-app cursor when it detects Tauri; put the
-        // browser pointer cursor back (see TELEGRAM_CURSOR_FIX_JS).
+        // Telegram Web shows a native-app cursor when it detects Tauri, which
+        // Windows cannot hide from it: put the browser cursor back.
+        #[cfg(target_os = "windows")]
         let builder = if service.catalog_id.as_deref() == Some("telegram") {
             builder.initialization_script(TELEGRAM_CURSOR_FIX_JS)
         } else {
@@ -1136,6 +1147,11 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
     let result = webview.with_webview(move |platform| {
         let view = platform.inner();
         log::debug!("attaching handlers to service {service_id}");
+        // Service pages run without Tauri's scripts (see the note above
+        // TELEGRAM_CURSOR_FIX_JS).
+        if let Some(manager) = view.user_content_manager() {
+            webkit2gtk::UserContentManagerExt::remove_all_scripts(&manager);
+        }
 
         let (app_failed, id_failed) = (app.clone(), service_id.clone());
         view.connect_load_failed(move |_view, _event, uri, error| {

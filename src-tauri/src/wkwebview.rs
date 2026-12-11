@@ -321,6 +321,14 @@ pub fn attach<R: Runtime>(webview: &Webview<R>) {
         return;
     };
     let result = with_wk_webview(webview, move |view, mtm| {
+        // Service pages run without Tauri's scripts (see the note above
+        // views::TELEGRAM_CURSOR_FIX_JS).
+        // SAFETY: the webview's own controller, on the main thread.
+        unsafe {
+            view.configuration()
+                .userContentController()
+                .removeAllUserScripts()
+        };
         add_user_script(view, mtm, PAGE_SCRIPT);
         let handler = ScriptMessageHandler::new(mtm, app.clone(), service_id.clone());
         // SAFETY: the controller keeps the handler while the webview lives.

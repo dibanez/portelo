@@ -56,7 +56,9 @@
           }
         }
         document.getElementById("ipc").textContent = result;
-        fetch(`/report?instance=${encodeURIComponent(instance)}&ipc=${encodeURIComponent(result)}`);
+        // Sites change when they think they run inside Tauri (Telegram Web).
+        const tauri = typeof window.isTauri;
+        fetch(`/report?instance=${encodeURIComponent(instance)}&ipc=${encodeURIComponent(result)}&tauri=${tauri}`);
       })();
 
       document.getElementById("reset").onclick = () => {
