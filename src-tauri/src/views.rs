@@ -1333,16 +1333,12 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
             false
         });
 
-        // Silenced services (or "do not disturb") show no notifications;
-        // clicking one opens its service.
+        // Silenced services (or "do not disturb", their workspace's hours or
+        // a pomodoro) show no notifications; clicking one opens its service.
         let (app_note, id_note) = (app.clone(), service_id.clone());
         view.connect_show_notification(move |_view, notification| {
             use webkit2gtk::NotificationExt;
-            if app_note
-                .state::<ConfigStore>()
-                .snapshot()
-                .notifications_silenced(&id_note)
-            {
+            if crate::quiet::silenced(&app_note, &id_note) {
                 log::debug!("notification of service {id_note} silenced");
                 return true;
             }

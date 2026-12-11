@@ -2,6 +2,8 @@
 
 use crate::certificates::TrustedCertificate;
 use crate::i18n::Language;
+use crate::quiet::NotificationHours;
+use crate::reminders::Reminder;
 use std::{
     collections::HashMap,
     fs,
@@ -24,6 +26,9 @@ const PROFILES_DIR: &str = "profiles";
 pub struct Workspace {
     pub id: String,
     pub name: String,
+    /// When its services may notify; `None` is always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification_hours: Option<NotificationHours>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -72,6 +77,9 @@ pub struct Service {
     /// User agent its pages announce; `None` is the engine's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_agent: Option<String>,
+    /// It may notify during the focus time of a pomodoro.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub notify_during_focus: bool,
 }
 
 impl Service {
@@ -179,6 +187,37 @@ pub struct AppConfig {
     /// Look for new versions once a day (builds that update themselves).
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub check_updates: bool,
+    /// Length of the pomodoro's focus time, in minutes.
+    #[serde(
+        default = "default_focus_minutes",
+        skip_serializing_if = "is_default_focus"
+    )]
+    pub focus_minutes: u32,
+    /// Length of the pomodoro's break, in minutes.
+    #[serde(
+        default = "default_break_minutes",
+        skip_serializing_if = "is_default_break"
+    )]
+    pub break_minutes: u32,
+    /// Things to remember, with or without a date.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reminders: Vec<Reminder>,
+}
+
+fn default_focus_minutes() -> u32 {
+    25
+}
+
+fn is_default_focus(minutes: &u32) -> bool {
+    *minutes == default_focus_minutes()
+}
+
+fn default_break_minutes() -> u32 {
+    5
+}
+
+fn is_default_break(minutes: &u32) -> bool {
+    *minutes == default_break_minutes()
 }
 
 fn yes() -> bool {
@@ -213,6 +252,7 @@ impl Default for AppConfig {
         let personal = Workspace {
             id: new_id(),
             name: "Personal".to_string(),
+            notification_hours: None,
         };
         Self {
             version: CONFIG_VERSION,
@@ -228,6 +268,9 @@ impl Default for AppConfig {
             language: None,
             launch_at_login: false,
             check_updates: true,
+            focus_minutes: default_focus_minutes(),
+            break_minutes: default_break_minutes(),
+            reminders: Vec::new(),
         }
     }
 }
@@ -251,15 +294,9 @@ impl AppConfig {
             .ok_or_else(|| AppError::ServiceNotFound(id.to_string()))
     }
 
-    /// Whether the desktop notifications of a service must not be shown.
     /// Language in use: the chosen one, or the desktop's.
     pub fn language(&self) -> Language {
         self.language.unwrap_or_else(Language::system)
-    }
-
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    pub fn notifications_silenced(&self, service_id: &str) -> bool {
-        self.do_not_disturb || self.service(service_id).map_or(true, |s| s.muted)
     }
 
     pub fn service_mut(&mut self, id: &str) -> AppResult<&mut Service> {
@@ -427,6 +464,16 @@ impl AppConfig {
                 .iter()
                 .any(|s| &s.id == svc && &s.workspace_id == ws)
         });
+        // A reminder of a deleted service stays, without its service.
+        for reminder in &mut self.reminders {
+            if reminder
+                .service_id
+                .as_ref()
+                .is_some_and(|id| !services.iter().any(|s| &s.id == id))
+            {
+                reminder.service_id = None;
+            }
+        }
     }
 }
 
@@ -582,7 +629,7 @@ fn write_atomic(path: &Path, config: &AppConfig) -> AppResult<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -591,7 +638,7 @@ mod tests {
         dir
     }
 
-    fn service(id: &str, ws: &str) -> Service {
+    pub(crate) fn service(id: &str, ws: &str) -> Service {
         Service {
             id: id.into(),
             name: id.into(),
@@ -608,6 +655,7 @@ mod tests {
             trusted_certificates: Vec::new(),
             proxy: None,
             user_agent: None,
+            notify_during_focus: false,
         }
     }
 
@@ -666,6 +714,7 @@ mod tests {
         c.workspaces.push(Workspace {
             id: "w2".into(),
             name: "Work".into(),
+            notification_hours: None,
         });
         c.services = vec![
             service("a", &ws),
@@ -692,6 +741,7 @@ mod tests {
         c.workspaces.push(Workspace {
             id: "w2".into(),
             name: "Work".into(),
+            notification_hours: None,
         });
         c.services = vec![service("a", "w2"), service("x", &ws), service("b", "w2")];
         c.selected_workspace_id = Some("w2".into());
@@ -789,20 +839,6 @@ mod tests {
         );
         assert_eq!(web_origin("data:text/html,hi"), None);
         assert_eq!(web_origin("about:blank"), None);
-    }
-
-    #[test]
-    fn silences_muted_services_and_do_not_disturb() {
-        let mut c = AppConfig::default();
-        let ws = c.workspaces[0].id.clone();
-        c.services = vec![service("a", &ws), service("b", &ws)];
-        c.services[0].muted = true;
-        assert!(c.notifications_silenced("a"));
-        assert!(!c.notifications_silenced("b"));
-        // Notifications of unknown (deleted) services are dropped.
-        assert!(c.notifications_silenced("gone"));
-        c.do_not_disturb = true;
-        assert!(c.notifications_silenced("b"));
     }
 
     #[test]

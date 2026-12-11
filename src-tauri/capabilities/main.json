@@ -58,6 +58,16 @@
     "allow-import-config",
     "allow-navigate-service",
     "allow-move-service-to-workspace",
-    "allow-reorder-workspaces"
+    "allow-reorder-workspaces",
+    "allow-set-workspace-hours",
+    "allow-set-notify-during-focus",
+    "allow-start-focus",
+    "allow-end-focus-phase",
+    "allow-add-reminder",
+    "allow-update-reminder",
+    "allow-delete-reminder",
+    "allow-set-reminder-done",
+    "allow-snooze-reminder",
+    "allow-clear-done-reminders"
   ]
 }

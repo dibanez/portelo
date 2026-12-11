@@ -472,12 +472,12 @@ describe("custom icons", () => {
 
 describe("settings", () => {
   it("stores the theme and the idle time, and applies the theme", async () => {
-    await store.updateSettings({ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
-    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true }]);
+    await store.updateSettings({ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
+    expect(backend.callsTo("update_settings")).toEqual([{ theme: "dark", unloadAfterMinutes: 30, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 }]);
     expect(store.state.config?.theme).toBe("dark");
     await flush();
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    await store.updateSettings({ theme: "light", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
+    await store.updateSettings({ theme: "light", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
     await flush();
     expect(store.state.config?.unloadAfterMinutes).toBeUndefined();
     expect(document.documentElement.classList.contains("dark")).toBe(false);
@@ -485,7 +485,7 @@ describe("settings", () => {
 
   it("rejects, so the form can show why", async () => {
     backend.failures.update_settings = { code: "invalid_idle_time", message: "" };
-    await expect(store.updateSettings({ theme: "system", unloadAfterMinutes: 1, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true })).rejects.toMatchObject({ code: "invalid_idle_time" });
+    await expect(store.updateSettings({ theme: "system", unloadAfterMinutes: 1, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 })).rejects.toMatchObject({ code: "invalid_idle_time" });
   });
 
   it("keeps a service loaded and unloads hidden ones on demand", async () => {
@@ -544,18 +544,18 @@ describe("quick switch, sound, disabled services and routed links", () => {
 
   it("switches the interface language and falls back to the system one", async () => {
     const { t } = await import("../../src/lib/i18n");
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: "en", launchAtLogin: false, checkUpdates: true });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: "en", launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
     await flush();
     expect(document.documentElement.lang).toBe("en");
     expect(t("Cancelar")).toBe("Cancel");
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
     await flush();
     expect(document.documentElement.lang).toBe("es");
     expect(t("Cancelar")).toBe("Cancelar");
   });
 
   it("stores whether links are routed", async () => {
-    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: false, language: null, launchAtLogin: false, checkUpdates: true });
+    await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: false, language: null, launchAtLogin: false, checkUpdates: true, focusMinutes: 25, breakMinutes: 5 });
     expect(store.state.config?.routeLinks).toBe(false);
   });
 });

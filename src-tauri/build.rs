@@ -51,6 +51,16 @@ const APP_COMMANDS: &[&str] = &[
     "navigate_service",
     "move_service_to_workspace",
     "reorder_workspaces",
+    "set_workspace_hours",
+    "set_notify_during_focus",
+    "start_focus",
+    "end_focus_phase",
+    "add_reminder",
+    "update_reminder",
+    "delete_reminder",
+    "set_reminder_done",
+    "snooze_reminder",
+    "clear_done_reminders",
 ];
 
 fn main() {

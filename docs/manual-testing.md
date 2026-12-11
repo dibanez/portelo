@@ -126,7 +126,15 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 4. Import a file that is not an export (any other JSON): it is refused and nothing changes.
 5. Import an export with a trusted certificate, a proxy and a service allowed to use the microphone: the preview lists each one. Without *Keep them*, those services ask for the devices, use the system proxy and show the certificate error card; with it, they keep the three.
 
-## 17. Windows and macOS
+## 17. Notification hours, pomodoro and reminders
+
+1. Edit a workspace and tick *Notify only during set hours* with hours that exclude the current time: a crossed bell appears next to its name and a test page calling `new Notification()` in one of its services shows nothing; widen the hours and it shows again. Try a night range (22:00 to 02:00) and equal times (all day).
+2. Start a pomodoro from the timer at the bottom of the sidebar: it counts down, and only services marked *Notify during focus* in their menu show notifications. At the end of focus time a desktop notification announces the break; at the end of the break, another one. *Stop* ends it at once.
+3. Add a reminder for a minute from now linked to a service: when it is due a desktop notification appears (also with *Do not disturb* on); clicking it brings Portelo forward with the reminders list open. The bar above the service opens the service, snoozes it (10 min, 1 h) or marks it done.
+4. A weekly reminder marked done moves to the same time next week; a reminder without a date stays in *No date* and never notifies.
+5. Restart Portelo with a reminder already due: it notifies once, not again after a second restart.
+
+## 18. Windows and macOS
 
 On a real machine, with the installer or `.dmg` of a release. The v0.1.0 installer has been tried on Windows; nothing has run on macOS yet, and the items marked *new* were added after v0.1.0 on both.
 
@@ -144,6 +152,7 @@ On a real machine, with the installer or `.dmg` of a release. The v0.1.0 install
 12. Both: a call asks for the microphone and camera with the engine's prompt the first time, and a remembered answer applies without asking (macOS asks for system access once).
 13. Both: deleting a service and adding the same site again starts signed out.
 14. Both: a newer release is offered by *Check now* and installs over the running one.
+15. Both (*new*): section 17 items 1 to 3. Reminder and pomodoro notifications appear; on macOS clicking one opens the reminders list, on Windows clicking does nothing.
 
 ## Not yet verified
 
@@ -156,4 +165,4 @@ These need real accounts or a real desktop session:
 - The tray icon on KDE and XFCE, and on GNOME without the AppIndicator extension (closing the window must then quit Portelo).
 - A native Wayland session with hardware acceleration (testing so far used X11 with software rendering).
 - The release workflow, the Flatpak and the Snap (section 15): they have only been checked with `actionlint`, `appstreamcli` and `desktop-file-validate`, not built.
-- Every macOS item, and the Windows items added after v0.1.0 (section 17 and the README's platform table): so far they have only been cross-compiled and linted from Linux.
+- Every macOS item, and the Windows items added after v0.1.0 (section 18 and the README's platform table): so far they have only been cross-compiled and linted from Linux.

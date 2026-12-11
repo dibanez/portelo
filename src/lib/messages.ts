@@ -37,6 +37,14 @@ const ERROR_MESSAGES: Record<string, string> = {
   update_failed: N_("No se pudo actualizar Portelo. Inténtalo más tarde."),
   import_invalid: N_("El fichero no es una exportación de Portelo válida."),
   import_newer: N_("El fichero viene de una versión más reciente de Portelo: actualízalo antes de importarlo."),
+  invalid_hours: N_("El horario necesita al menos un día y horas válidas."),
+  invalid_focus_time: N_("La concentración debe durar entre 5 y 180 minutos."),
+  invalid_break_time: N_("El descanso debe durar entre 1 y 60 minutos."),
+  reminder_not_found: N_("Ese recordatorio ya no existe."),
+  reminder_text_empty: N_("Escribe qué tienes que hacer."),
+  reminder_text_too_long: N_("El recordatorio es demasiado largo (máximo 200 caracteres)."),
+  reminder_repeat_without_date: N_("Para repetir un recordatorio, elige cuándo."),
+  invalid_snooze: N_("Un recordatorio se puede posponer hasta una semana."),
   storage_error: N_("No se pudo guardar la configuración en disco."),
 };
 

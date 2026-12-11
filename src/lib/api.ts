@@ -6,11 +6,14 @@ import type {
   Bounds,
   CommandError,
   Download,
+  FocusStatus,
   ImportSummary,
   MediaPermission,
   MemoryUsage,
   NavigationState,
+  NotificationHours,
   PermissionPrompt,
+  ReminderInput,
   Service,
   ServiceInput,
   Settings,
@@ -94,6 +97,21 @@ export const api = {
   reorderWorkspaces: (orderedIds: string[]) => invoke<AppConfig>("reorder_workspaces", { orderedIds }),
   moveServiceToWorkspace: (id: string, workspaceId: string) =>
     invoke<AppConfig>("move_service_to_workspace", { id, workspaceId }),
+
+  setWorkspaceHours: (id: string, hours: NotificationHours | null) =>
+    invoke<AppConfig>("set_workspace_hours", { id, hours }),
+  setNotifyDuringFocus: (id: string, allowed: boolean) =>
+    invoke<AppConfig>("set_notify_during_focus", { id, allowed }),
+  startFocus: () => invoke<FocusStatus>("start_focus"),
+  /** Ends the current phase (focus goes on to the break), or the whole pomodoro with `stop`. */
+  endFocusPhase: (stop: boolean) => invoke<FocusStatus | null>("end_focus_phase", { stop }),
+
+  addReminder: (input: ReminderInput) => invoke<AppConfig>("add_reminder", { input }),
+  updateReminder: (id: string, input: ReminderInput) => invoke<AppConfig>("update_reminder", { id, input }),
+  deleteReminder: (id: string) => invoke<AppConfig>("delete_reminder", { id }),
+  setReminderDone: (id: string, done: boolean) => invoke<AppConfig>("set_reminder_done", { id, done }),
+  snoozeReminder: (id: string, minutes: number) => invoke<AppConfig>("snooze_reminder", { id, minutes }),
+  clearDoneReminders: () => invoke<AppConfig>("clear_done_reminders"),
 };
 
 export interface StatusEvent {
@@ -175,4 +193,19 @@ export function onOpenInService(handler: (payload: { serviceId: string; url: str
 
 export function onDoNotDisturbChanged(handler: (enabled: boolean) => void): Promise<UnlistenFn> {
   return listen<{ enabled: boolean }>("do-not-disturb-changed", (e) => handler(e.payload.enabled));
+}
+
+/** The pomodoro moved on to another phase, or ended (null). */
+export function onFocusChanged(handler: (status: FocusStatus | null) => void): Promise<UnlistenFn> {
+  return listen<FocusStatus | null>("focus-changed", (e) => handler(e.payload));
+}
+
+/** The configuration changed outside a command (a reminder became due). */
+export function onConfigChanged(handler: (config: AppConfig) => void): Promise<UnlistenFn> {
+  return listen<AppConfig>("config-changed", (e) => handler(e.payload));
+}
+
+/** The notification of a reminder was clicked. */
+export function onReminderClicked(handler: (id: string) => void): Promise<UnlistenFn> {
+  return listen<{ id: string }>("reminder-clicked", (e) => handler(e.payload.id));
 }

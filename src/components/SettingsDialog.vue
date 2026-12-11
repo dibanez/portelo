@@ -35,6 +35,8 @@ const unloadAfter = ref<number | null>(config?.unloadAfterMinutes ?? null);
 const routeLinks = ref(config?.routeLinks ?? true);
 const launchAtLogin = ref(config?.launchAtLogin ?? false);
 const checkUpdates = ref(config?.checkUpdates ?? true);
+const focusMinutes = ref(config?.focusMinutes ?? 25);
+const breakMinutes = ref(config?.breakMinutes ?? 5);
 const updates = computed(() => store.state.updates);
 /** Result of "check now": a message, or null before checking. */
 const updateCheck = ref<string | null>(null);
@@ -175,6 +177,8 @@ async function submit() {
       language: language.value,
       launchAtLogin: launchAtLogin.value,
       checkUpdates: checkUpdates.value,
+      focusMinutes: Number(focusMinutes.value),
+      breakMinutes: Number(breakMinutes.value),
     });
     emit("close");
   } catch (e) {
@@ -248,6 +252,37 @@ onMounted(refreshMemory);
           </span>
         </span>
       </label>
+
+      <fieldset data-pomodoro>
+        <legend class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("Pomodoro") }}</legend>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block">
+            <span class="mb-1 block text-xs text-navy-700">{{ t("Concentración (minutos)") }}</span>
+            <input
+              v-model.number="focusMinutes"
+              type="number"
+              min="5"
+              max="180"
+              data-field="focus-minutes"
+              class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-xs text-navy-700">{{ t("Descanso (minutos)") }}</span>
+            <input
+              v-model.number="breakMinutes"
+              type="number"
+              min="1"
+              max="60"
+              data-field="break-minutes"
+              class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+            />
+          </label>
+        </div>
+        <p class="mt-1 text-xs text-mist-400">
+          {{ t("Durante la concentración solo avisan los servicios marcados con «Avisar durante la concentración» en su menú.") }}
+        </p>
+      </fieldset>
 
       <label class="flex items-start gap-3">
         <input v-model="launchAtLogin" type="checkbox" data-field="autostart" class="mt-1 size-4 accent-sea-deep" />

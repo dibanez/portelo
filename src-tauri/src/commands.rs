@@ -23,7 +23,10 @@ use crate::{
     icons,
     idle::{self, MemoryUsage},
     media::{self, MediaRequests, PermissionPrompt},
-    network, routing, theme, tray,
+    network,
+    quiet::{self, Focus, FocusStatus, NotificationHours, BREAK_MINUTES, FOCUS_MINUTES},
+    reminders::{self, ReminderInput},
+    routing, theme, tray,
     updates::{self, UpdateInfo, UpdateStatus},
     validation::{normalize_name, normalize_service_url},
     views::{Bounds, ViewManager, ViewStatus, MAIN_WEBVIEW},
@@ -81,6 +84,8 @@ pub struct AppState {
     /// `reason|backup_path` when the stored config could not be used.
     load_warning: Option<String>,
     updates: UpdateStatus,
+    /// The pomodoro in progress, if any.
+    focus: Option<FocusStatus>,
 }
 
 #[tauri::command]
@@ -91,6 +96,7 @@ pub fn get_state<R: Runtime>(
     views: State<'_, ViewManager>,
     downloads: State<'_, DownloadManager>,
     media_requests: State<'_, MediaRequests>,
+    focus: State<'_, Focus>,
 ) -> AppResult<AppState> {
     ensure_main(&webview)?;
     let config = store.snapshot();
@@ -117,6 +123,7 @@ pub fn get_state<R: Runtime>(
         permission_prompts: media_requests.list(),
         load_warning: store.take_load_warning(),
         updates: updates::status(&app),
+        focus: focus.status(),
     })
 }
 
@@ -141,6 +148,7 @@ pub fn create_workspace<R: Runtime>(
         c.workspaces.push(Workspace {
             id: id.clone(),
             name,
+            notification_hours: None,
         });
         c.selected_workspace_id = Some(id);
         Ok(())
@@ -322,6 +330,7 @@ pub fn add_service<R: Runtime>(
             trusted_certificates: Vec::new(),
             proxy: None,
             user_agent: None,
+            notify_during_focus: false,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -833,8 +842,22 @@ pub fn update_settings<R: Runtime>(
     language: Option<Language>,
     launch_at_login: bool,
     check_updates: bool,
+    focus_minutes: u32,
+    break_minutes: u32,
 ) -> AppResult<AppConfig> {
     ensure_main(&webview)?;
+    if !FOCUS_MINUTES.contains(&focus_minutes) {
+        return Err(AppError::InvalidFocusTime(
+            *FOCUS_MINUTES.start(),
+            *FOCUS_MINUTES.end(),
+        ));
+    }
+    if !BREAK_MINUTES.contains(&break_minutes) {
+        return Err(AppError::InvalidBreakTime(
+            *BREAK_MINUTES.start(),
+            *BREAK_MINUTES.end(),
+        ));
+    }
     if let Some(minutes) = unload_after_minutes {
         if !UNLOAD_MINUTES.contains(&minutes) {
             return Err(AppError::InvalidIdleTime(
@@ -854,6 +877,8 @@ pub fn update_settings<R: Runtime>(
         c.unload_after_minutes = unload_after_minutes;
         c.route_links = route_links;
         c.language = language;
+        c.focus_minutes = focus_minutes;
+        c.break_minutes = break_minutes;
         Ok(())
     })?;
     theme::apply(&app, theme);
@@ -1120,4 +1145,142 @@ pub fn import_config<R: Runtime>(
     );
     tray::refresh(&app);
     Ok(summary)
+}
+
+/// Sets when the services of a workspace may notify; `None` is always.
+#[tauri::command]
+pub fn set_workspace_hours<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    hours: Option<NotificationHours>,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let hours = hours.map(NotificationHours::validated).transpose()?;
+    let (_, config) = store.update(|c| {
+        c.workspaces
+            .iter_mut()
+            .find(|w| w.id == id)
+            .ok_or_else(|| AppError::WorkspaceNotFound(id.clone()))?
+            .notification_hours = hours;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Lets a service notify during the focus time of a pomodoro, or not.
+#[tauri::command]
+pub fn set_notify_during_focus<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    allowed: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.notify_during_focus = allowed;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Starts a pomodoro with its focus time.
+#[tauri::command]
+pub fn start_focus<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    focus: State<'_, Focus>,
+) -> AppResult<FocusStatus> {
+    ensure_main(&webview)?;
+    Ok(focus.start(&store.snapshot(), quiet::now_ms()))
+}
+
+/// Ends the current phase: the focus time goes on to the break, and the
+/// break ends the pomodoro. `stop` ends the pomodoro at once.
+#[tauri::command]
+pub fn end_focus_phase<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    focus: State<'_, Focus>,
+    stop: bool,
+) -> AppResult<Option<FocusStatus>> {
+    ensure_main(&webview)?;
+    if stop {
+        focus.stop();
+        return Ok(None);
+    }
+    Ok(focus.advance(&store.snapshot(), quiet::now_ms()))
+}
+
+#[tauri::command]
+pub fn add_reminder<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    input: ReminderInput,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| reminders::add(c, input))?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn update_reminder<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    input: ReminderInput,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| reminders::update(c, &id, input))?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn delete_reminder<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| reminders::remove(c, &id))?;
+    Ok(config)
+}
+
+/// Marks a reminder done (a repeating one moves on to its next time) or
+/// not done again.
+#[tauri::command]
+pub fn set_reminder_done<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    done: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| reminders::set_done(c, &id, done, quiet::now_ms()))?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn snooze_reminder<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    minutes: u32,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| reminders::snooze(c, &id, minutes, quiet::now_ms()))?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn clear_done_reminders<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        reminders::clear_done(c);
+        Ok(())
+    })?;
+    Ok(config)
 }
