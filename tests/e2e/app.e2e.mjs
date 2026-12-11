@@ -183,8 +183,8 @@ test("isolates two accounts of the same site and hides Tauri from them", async (
   assert.notEqual(a, b, "each account must have its own localStorage");
   assert.notEqual(reported("A", "cookie"), reported("B", "cookie"), "and its own cookies");
   for (const instance of ["A", "B"]) {
-    const ipc = decodeURIComponent(await waitForReport(instance, "ipc"));
-    assert.equal(ipc, "sin puente IPC", `service pages must not get Tauri's IPC bridge: ${instance}`);
+    // Report values end at the first space: compare single words.
+    assert.equal(await waitForReport(instance, "bridge"), "absent", `service pages must not get Tauri's IPC bridge: ${instance}`);
     assert.equal(reported(instance, "tauri"), "undefined", `service pages must not look like Tauri: ${instance}`);
   }
   const loaded = await waitUntil(async () => {
