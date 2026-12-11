@@ -58,7 +58,8 @@
         document.getElementById("ipc").textContent = result;
         // Sites change when they think they run inside Tauri (Telegram Web).
         const tauri = typeof window.isTauri;
-        fetch(`/report?instance=${encodeURIComponent(instance)}&ipc=${encodeURIComponent(result)}&tauri=${tauri}`);
+        const bridge = internals?.invoke ? "present" : "absent";
+        fetch(`/report?instance=${encodeURIComponent(instance)}&ipc=${encodeURIComponent(result)}&bridge=${bridge}&tauri=${tauri}`);
       })();
 
       document.getElementById("reset").onclick = () => {
