@@ -175,7 +175,7 @@ test("rejects addresses that are not http or https", async () => {
   assert.ok(!config().services.some((s) => s.name === "Malo"));
 });
 
-test("isolates two accounts of the same site and denies them IPC", async () => {
+test("isolates two accounts of the same site and hides Tauri from them", async () => {
   await addService("Cuenta A", `${pageBase}/isolation.html?instance=A`);
   const a = await waitForReport("A", "ls");
   await addService("Cuenta B", `${pageBase}/isolation.html?instance=B`);
@@ -184,7 +184,8 @@ test("isolates two accounts of the same site and denies them IPC", async () => {
   assert.notEqual(reported("A", "cookie"), reported("B", "cookie"), "and its own cookies");
   for (const instance of ["A", "B"]) {
     const ipc = decodeURIComponent(await waitForReport(instance, "ipc"));
-    assert.match(ipc, /denegado|sin puente IPC/, `IPC must be denied to ${instance}: ${ipc}`);
+    assert.equal(ipc, "sin puente IPC", `service pages must not get Tauri's IPC bridge: ${instance}`);
+    assert.equal(reported(instance, "tauri"), "undefined", `service pages must not look like Tauri: ${instance}`);
   }
   const loaded = await waitUntil(async () => {
     const dots = await session.findAll('[title="Cargado en memoria"]');
