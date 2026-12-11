@@ -395,29 +395,43 @@ export const store = {
     if (config) state.config = config;
   },
 
-  /** Moves a service to another workspace (dropped on it), keeping its session. */
-  async moveServiceToWorkspace(id: string, workspaceId: string) {
+  /**
+   * Moves a service to another workspace, keeping its session: at the end,
+   * or just before `beforeId` when it is dropped on a service there.
+   */
+  async moveServiceToWorkspace(id: string, workspaceId: string, beforeId?: string) {
     const service = state.config?.services.find((s) => s.id === id);
     if (!service || service.workspaceId === workspaceId) return;
     const wasActive = activeServiceId.value === id;
     const config = await attempt(() => api.moveServiceToWorkspace(id, workspaceId));
     if (!config) return;
     state.config = config;
-    // The service on screen went away: show the next one of this workspace.
-    if (wasActive) await showService(workspaceServices.value[0]?.id ?? null);
+    if (beforeId) {
+      const ids = servicesOf(workspaceId).map((s) => s.id).filter((s) => s !== id);
+      const at = ids.indexOf(beforeId);
+      if (at >= 0) {
+        ids.splice(at, 0, id);
+        await store.reorder(ids, workspaceId);
+      }
+    }
+    // The service on screen stays on screen, now in its new workspace.
+    if (wasActive) await showService(id);
   },
 
+  /** Moves a service up (-1) or down (1) within its workspace. */
   async moveService(id: string, offset: number) {
-    const ids = workspaceServices.value.map((s) => s.id);
+    const workspaceId = state.config?.services.find((s) => s.id === id)?.workspaceId;
+    if (!workspaceId) return;
+    const ids = servicesOf(workspaceId).map((s) => s.id);
     const from = ids.indexOf(id);
     const to = from + offset;
     if (from < 0 || to < 0 || to >= ids.length) return;
     ids.splice(to, 0, ...ids.splice(from, 1));
-    await this.reorder(ids);
+    await this.reorder(ids, workspaceId);
   },
 
-  async reorder(orderedIds: string[]) {
-    const ws = selectedWorkspaceId.value;
+  async reorder(orderedIds: string[], workspaceId: string | null = selectedWorkspaceId.value) {
+    const ws = workspaceId;
     if (!ws) return;
     const config = await attempt(() => api.reorderServices(ws, orderedIds));
     if (config) state.config = config;

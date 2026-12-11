@@ -45,8 +45,8 @@ PORTELO_DATA_DIR=/tmp/portelo-test npm run tauri dev
 
 ## 5. Workspace logos
 
-1. Edit a workspace (right-click in the rail → Editar) and choose an image, or drop one onto the logo area. A preview appears.
-2. Save: the rail and the sidebar header show the logo. Restart: it is still there.
+1. Edit a workspace (right-click its name in the sidebar → Editar) and choose an image, or drop one onto the logo area. A preview appears.
+2. Save: the sidebar shows the logo next to its name, also when folded. Restart: it is still there.
 3. Try a non-image file renamed to `.png`, or an image larger than 512 KB: an error is shown and nothing is stored.
 4. Press *Quitar* and save: the initials come back and the file is removed from `workspace-logos/`.
 
@@ -56,7 +56,7 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 
 1. **Tray.** The Portelo icon appears in the tray (on GNOME with the AppIndicator extension). Its menu lists the workspaces with the selected one checked, *Mostrar Portelo* and *Salir*. Choosing a workspace shows the window on that workspace.
 2. Close the window: Portelo keeps running in the tray. *Mostrar Portelo*, or launching Portelo again from the terminal or the launcher, brings the same window back (no second copy). *Salir* quits.
-3. Open the isolation page in two services and set `document.title = "(3) Prueba"` in one of them from the browser console, or use Telegram with unread chats: the sidebar, the rail, the tray (tooltip, and the number next to the icon on Linux) and the window title show the count.
+3. Open the isolation page in two services and set `document.title = "(3) Prueba"` in one of them from the browser console, or use Telegram with unread chats: the sidebar (per service, and per workspace once its group is folded), the tray (tooltip, and the number next to the icon on Linux) and the window title show the count.
 4. **Shortcuts with the focus inside a service.** Click inside a service page and press `Ctrl+2`, `Ctrl+Tab`, `Ctrl+R`, `Ctrl++` and `Ctrl+0`: Portelo handles them, and the page does not receive them. Plain typing, `Ctrl+C` and `Ctrl+V` still reach the page.
 5. **Find in page.** With the focus inside a service, `Ctrl+F` opens the find bar in the toolbar with the cursor in it. Typing highlights matches and shows their number; `Enter` and `Shift+Enter` move between them; `Esc` closes the bar and the focus returns to the page.
 6. **Downloads.** Open `http://127.0.0.1:8765/download.html?file=prueba.pdf` as a service: the file lands in your downloads folder (as `prueba (1).pdf` if one already exists) and the downloads bar offers *Abrir* and *Mostrar en la carpeta*. With `?file=prueba.sh`, only *Mostrar en la carpeta* is offered.
@@ -64,13 +64,13 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 ## 7. Notifications, microphone and camera, history
 
 1. With Telegram or Slack open, receive a message while another service is shown: a desktop notification appears. Click it: Portelo comes to the front showing that service, even from another workspace or from the tray.
-2. Choose *Silenciar notificaciones* in the service's menu: a crossed bell appears next to its name and new messages show no notification (the unread counter still updates). Undo it, then turn on *No molestar* in the rail or the tray: no service shows notifications until it is turned off.
+2. Choose *Silenciar notificaciones* in the service's menu: a crossed bell appears next to its name and new messages show no notification (the unread counter still updates). Undo it, then turn on *No molestar* at the bottom of the sidebar or in the tray: no service shows notifications until it is turned off.
 3. Join a Google Meet or Teams call: the bar above the page asks for the microphone and camera, naming the service and the site. Deny it without *Recordar*: the call has no devices and the next attempt asks again. Allow it with *Recordar*: the call works, and *Editar servicio* shows "Permitir siempre".
 4. Browse inside a service: *Atrás* and *Adelante* in the toolbar, `Alt+←`/`Alt+→` and the mouse's side buttons move through its history, and the buttons are disabled when there is nowhere to go.
 
 ## 8. Idle views, custom icons, dark mode
 
-1. Open several services, then *Ajustes* (gear at the bottom of the rail): it shows the memory Portelo uses and how many views are loaded. *Descargar ahora* unloads every hidden view except those marked *Mantener siempre cargado* in their menu; the memory figure drops and the unloaded services lose their green dot. Opening one again reloads it already signed in.
+1. Open several services, then *Ajustes* (gear at the bottom of the sidebar): it shows the memory Portelo uses and how many views are loaded. *Descargar ahora* unloads every hidden view except those marked *Mantener siempre cargado* in their menu; the memory figure drops and the unloaded services lose their green dot. Opening one again reloads it already signed in.
 2. Set *Descargar las vistas ocultas* to 15 minutes and leave a service hidden for that long: within a minute after that it is unloaded. A service with *Mantener siempre cargado* keeps its dot and still notifies.
 3. In *Editar servicio*, choose an image as its icon: the sidebar and the toolbar show it. *Usar el de la web* goes back to the site's icon.
 4. Choose *Oscuro* in *Ajustes*: the content area, dialogs and menus turn dark, the window's title bar too, and sites with their own dark mode (GitHub, Slack…) switch after a reload. *Como el sistema* follows the desktop setting live.
@@ -84,8 +84,9 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 
 ## 10. Drag and drop
 
-1. Drag a workspace in the rail above another: the order changes, survives a restart, and the tray menu and `Ctrl+1…9` follow it. *Subir* / *Bajar* in its right-click menu do the same.
-2. Drag a service from the list onto another workspace in the rail: the tile grows while it is over it, and on release the service moves there, still signed in. Its own workspace does not react.
+1. Drag a workspace's name in the sidebar above another: the order changes, survives a restart, and the tray menu and `Ctrl+1…9` follow it. *Subir* / *Bajar* in its right-click menu do the same.
+2. Drag a service onto the name of another workspace: the name is outlined while it is over it, and on release the service moves to the end of that workspace, still signed in. Its own workspace does not react. Dropped on a service of another workspace, it moves there and takes that service's place. A service on screen stays on screen after moving.
+3. Click a workspace's name: its services fold away and its unread count appears; it stays folded after a restart. Opening one of its services with `Ctrl+K`, a shortcut or a notification unfolds it. The button at the top folds the whole sidebar to icons, where right-click menus open beside the row and the service view hides behind them.
 
 ## 11. Language
 

@@ -11,7 +11,8 @@ import AppIcon from "./AppIcon.vue";
 import ModalDialog from "./ModalDialog.vue";
 import ServiceAvatar from "./ServiceAvatar.vue";
 
-const props = defineProps<{ service?: Service | null }>();
+/** `workspaceId` is where a new service goes; the selected workspace by default. */
+const props = defineProps<{ service?: Service | null; workspaceId?: string | null }>();
 const emit = defineEmits<{ close: [] }>();
 
 const editing = computed(() => !!props.service);
@@ -27,7 +28,7 @@ const query = ref("");
 const name = ref(props.service?.name ?? "");
 const url = ref(props.service?.url ?? "");
 const site = ref("");
-const workspaceId = ref(props.service?.workspaceId ?? store.selectedWorkspaceId.value ?? "");
+const workspaceId = ref(props.service?.workspaceId ?? props.workspaceId ?? store.selectedWorkspaceId.value ?? "");
 const nameError = ref<string | null>(null);
 const urlError = ref<string | null>(null);
 const formError = ref<string | null>(null);
