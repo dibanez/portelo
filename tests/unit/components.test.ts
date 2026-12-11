@@ -221,6 +221,16 @@ describe("ServiceDialog", () => {
     expect(dialog.emitted("close")).toHaveLength(1);
   });
 
+  it("adds a service to the workspace it was asked from", async () => {
+    const ServiceDialog = await component("ServiceDialog");
+    const dialog = track(mount(ServiceDialog, { props: { service: null, workspaceId: "w2" }, attachTo: document.body }));
+    await tile(dialog, "Telegram")?.trigger("click");
+    await flush();
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("add_service")[0]?.input).toMatchObject({ workspaceId: "w2" });
+  });
+
   it("suggests a numbered name for a second account", async () => {
     await start((b) => b.config.services.push(service("s1", "w1", { name: "Slack", catalogId: "slack" })));
     const dialog = await open();
@@ -456,86 +466,129 @@ describe("DeleteServiceDialog", () => {
   });
 });
 
-describe("ServiceSidebar", () => {
+describe("AppSidebar", () => {
   async function open() {
-    const ServiceSidebar = await component("ServiceSidebar");
-    return track(mount(ServiceSidebar, { attachTo: document.body }));
+    const AppSidebar = await component("AppSidebar");
+    return track(mount(AppSidebar, { attachTo: document.body }));
   }
+  const item = (sidebar: VueWrapper, text: string) =>
+    sidebar.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
 
-  it("opens the options menu above a row near the bottom of the window", async () => {
-    const sidebar = await open();
-    const row = sidebar.find("li");
-    const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 80, right: 320, width: 240, height }) as DOMRect;
-    vi.spyOn(row.element, "getBoundingClientRect").mockReturnValue(rect(window.innerHeight - 60, 48));
-    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
-    await row.find("[data-service-menu]").trigger("click");
-    await flush();
-    const menu = sidebar.find('[role="menu"]').element as HTMLElement;
-    expect(menu.classList.contains("fixed")).toBe(true);
-    expect(menu.style.top).toBe(`${window.innerHeight - 60 - 300 - 4}px`);
-    expect(menu.style.left).toBe("80px");
-    height.mockRestore();
-  });
-
-  it("lists the services of the workspace with unread counts and status", async () => {
+  it("lists every workspace with its services, unread counts and status", async () => {
     store.state.titles.b = "(12) Inbox";
     store.state.views.a = { state: "failed", code: "network", detail: "", url: "" };
     const sidebar = await open();
-    expect(sidebar.text()).toContain("A");
-    expect(sidebar.text()).toContain("b.example.com");
+    expect(sidebar.find('[aria-label="Work"]').attributes("aria-current")).toBe("true");
+    expect(sidebar.find('[aria-label="Home"]').attributes("aria-current")).toBeUndefined();
+    expect(sidebar.find('[aria-label="Servicios de Work"]').text()).toContain("b.example.com");
+    expect(sidebar.find('[aria-label="Servicios de Home"]').text()).toContain("c.example.com");
     expect(sidebar.find('[title="12 sin leer"]').exists()).toBe(true);
     expect(sidebar.find('[title="Error de carga"]').exists()).toBe(true);
-    expect(sidebar.text()).not.toContain("c.example.com");
   });
 
-  it("selects a service on click", async () => {
+  it("shows initials or the logo of each workspace", async () => {
+    store.state.workspaceLogos.w2 = "data:image/png;base64,HOME";
     const sidebar = await open();
-    await sidebar.findAll("li button").find((b) => b.text().includes("B"))?.trigger("click");
+    expect(sidebar.find('[aria-label="Work"]').text()).toContain("WO");
+    expect(sidebar.find('[aria-label="Home"] img').attributes("src")).toBe("data:image/png;base64,HOME");
+  });
+
+  it("selects a service of any workspace on click", async () => {
+    const sidebar = await open();
+    await sidebar.findAll("li button").find((b) => b.text().includes("C"))?.trigger("click");
     await flush();
-    expect(backend.callsTo("show_service").at(-1)?.id).toBe("b");
+    expect(backend.callsTo("show_service").at(-1)?.id).toBe("c");
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+    expect(sidebar.find('[aria-label="Home"]').attributes("aria-current")).toBe("true");
   });
 
-  it("collapses and remembers the choice", async () => {
+  it("folds a workspace, shows its unread count and remembers it", async () => {
+    store.state.titles.c = "(120) Inbox";
     const sidebar = await open();
-    await sidebar.find('[aria-label="Plegar servicios"]').trigger("click");
-    expect(localStorage.getItem("portelo.sidebarCollapsed")).toBe("1");
-    expect(sidebar.text()).not.toContain("b.example.com");
+    const home = () => sidebar.find('[aria-label="Home"]');
+    expect(home().find('[title$="sin leer"]').exists()).toBe(false);
+    await home().trigger("click");
+    expect(home().attributes("aria-expanded")).toBe("false");
+    expect(sidebar.find('[aria-label="Servicios de Home"]').exists()).toBe(false);
+    expect(home().find('[title="120 sin leer"]').text()).toBe("99+");
+    expect(JSON.parse(localStorage.getItem("portelo.closedWorkspaces") ?? "")).toEqual(["w2"]);
     sidebar.unmount();
     const again = await open();
-    expect(again.find('[aria-label="Desplegar servicios"]').exists()).toBe(true);
+    expect(again.find('[aria-label="Home"]').attributes("aria-expanded")).toBe("false");
+    expect(again.find('[aria-label="Servicios de Work"]').exists()).toBe(true);
   });
 
-  it("opens the options menu and runs its actions", async () => {
+  it("opens the folded workspace of the service on screen", async () => {
+    localStorage.setItem("portelo.closedWorkspaces", JSON.stringify(["w2"]));
+    const sidebar = await open();
+    await store.selectService("c");
+    await flush();
+    expect(sidebar.find('[aria-label="Home"]').attributes("aria-expanded")).toBe("true");
+  });
+
+  it("folds the whole sidebar and remembers the choice", async () => {
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Plegar la barra lateral"]').trigger("click");
+    expect(localStorage.getItem("portelo.sidebarCollapsed")).toBe("1");
+    expect(sidebar.text()).not.toContain("b.example.com");
+    expect(sidebar.find('[aria-label="B"]').exists()).toBe(true);
+    sidebar.unmount();
+    const again = await open();
+    expect(again.find('[aria-label="Desplegar la barra lateral"]').exists()).toBe(true);
+  });
+
+  it("opens the options menu above a row near the bottom of the window", async () => {
+    const sidebar = await open();
+    const row = sidebar.find("li [data-row]");
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 16, right: 248, width: 232, height }) as DOMRect;
+    vi.spyOn(row.element, "getBoundingClientRect").mockReturnValue(rect(window.innerHeight - 60, 48));
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
+    await row.find("[data-sidebar-menu]").trigger("click");
+    await flush();
+    const menu = sidebar.find('[role="menu"]').element as HTMLElement;
+    expect(menu.style.top).toBe(`${window.innerHeight - 60 - 300 - 4}px`);
+    expect(menu.style.left).toBe("16px");
+    height.mockRestore();
+  });
+
+  it("opens the options menu of a service and runs its actions", async () => {
     store.state.views.a = { state: "loaded" };
     const sidebar = await open();
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
-    const item = (text: string) => sidebar.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
-    expect(item("Descargar vista")).toBeDefined();
-    await item("Bajar")?.trigger("click");
+    expect(item(sidebar, "Descargar vista")).toBeDefined();
+    await item(sidebar, "Bajar")?.trigger("click");
     await flush();
     expect(backend.callsTo("reorder_services")).toEqual([{ workspaceId: "w1", orderedIds: ["b", "a"] }]);
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
-    await item("Editar")?.trigger("click");
-    expect(sidebar.emitted("edit")?.[0]?.[0]).toMatchObject({ id: "a" });
+    await item(sidebar, "Editar")?.trigger("click");
+    expect(sidebar.emitted("editService")?.[0]?.[0]).toMatchObject({ id: "a" });
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
-    await item("Eliminar")?.trigger("click");
-    expect(sidebar.emitted("remove")?.[0]?.[0]).toMatchObject({ id: "a" });
+    await item(sidebar, "Eliminar")?.trigger("click");
+    expect(sidebar.emitted("removeService")?.[0]?.[0]).toMatchObject({ id: "a" });
+  });
+
+  it("moves a service of another workspace within its own", async () => {
+    await start((b) => b.config.services.push(service("d", "w2")));
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Opciones de D"]').trigger("click");
+    await item(sidebar, "Subir")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("reorder_services")).toEqual([{ workspaceId: "w2", orderedIds: ["d", "c"] }]);
   });
 
   it("mutes the sound and disables a service from its menu", async () => {
     const sidebar = await open();
-    const item = (text: string) => sidebar.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
-    await item("Silenciar sonido")?.trigger("click");
+    await item(sidebar, "Silenciar sonido")?.trigger("click");
     await flush();
     expect(sidebar.find('[aria-label="Sonido silenciado"]').exists()).toBe(true);
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
-    await item("Desactivar servicio")?.trigger("click");
+    await item(sidebar, "Desactivar servicio")?.trigger("click");
     await flush();
     expect(backend.callsTo("set_service_disabled")).toEqual([{ id: "a", disabled: true }]);
     expect(sidebar.find('[data-disabled="true"]').exists()).toBe(true);
     await sidebar.find('[aria-label="Opciones de A"]').trigger("click");
-    expect(item("Activar servicio")).toBeDefined();
+    expect(item(sidebar, "Activar servicio")).toBeDefined();
   });
 
   it("keeps a service always loaded", async () => {
@@ -550,10 +603,50 @@ describe("ServiceSidebar", () => {
     expect(keep().attributes("aria-checked")).toBe("true");
   });
 
+  it("edits, deletes or adds a service from the workspace menu", async () => {
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Home"]').trigger("contextmenu");
+    await item(sidebar, "Editar")?.trigger("click");
+    expect(sidebar.emitted("editWorkspace")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
+    await sidebar.find('[aria-label="Opciones del espacio Home"]').trigger("click");
+    await item(sidebar, "Eliminar")?.trigger("click");
+    expect(sidebar.emitted("removeWorkspace")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
+    await sidebar.find('[aria-label="Home"]').trigger("contextmenu");
+    await item(sidebar, "Añadir servicio")?.trigger("click");
+    expect(sidebar.emitted("addService")?.[0]).toEqual(["w2"]);
+    await sidebar.find('[aria-label="Nuevo espacio de trabajo"]').trigger("click");
+    expect(sidebar.emitted("createWorkspace")).toHaveLength(1);
+  });
+
+  it("offers to add a service to an empty workspace", async () => {
+    await start((b) => b.config.workspaces.push({ id: "w3", name: "Empty" }));
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Servicios de Empty"] button').trigger("click");
+    expect(sidebar.emitted("addService")?.[0]).toEqual(["w3"]);
+  });
+
+  it("disables deleting or moving the only workspace", async () => {
+    await start((b) => (b.config.workspaces = [{ id: "w1", name: "Work" }]));
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Work"]').trigger("contextmenu");
+    expect(item(sidebar, "Eliminar")?.attributes("disabled")).toBeDefined();
+    expect(item(sidebar, "Subir")?.attributes("disabled")).toBeDefined();
+    expect(item(sidebar, "Bajar")?.attributes("disabled")).toBeDefined();
+  });
+
+  it("moves workspaces from the menu", async () => {
+    const sidebar = await open();
+    await sidebar.find('[aria-label="Home"]').trigger("contextmenu");
+    await item(sidebar, "Subir")?.trigger("click");
+    await flush();
+    expect(backend.callsTo("reorder_workspaces")).toEqual([{ orderedIds: ["w2", "w1"] }]);
+    expect(sidebar.findAll("section")[0]?.attributes("data-workspace")).toBe("w2");
+  });
+
   it("hides the webview while the folded menu sticks out over it", async () => {
     localStorage.setItem("portelo.sidebarCollapsed", "1");
     const sidebar = await open();
-    await sidebar.findAll("li")[0]?.trigger("contextmenu");
+    await sidebar.findAll("li [data-row]")[0]?.trigger("contextmenu");
     await flush();
     expect(store.state.overlays).toBe(1);
     window.dispatchEvent(new MouseEvent("mousedown"));
@@ -561,10 +654,34 @@ describe("ServiceSidebar", () => {
     expect(store.state.overlays).toBe(0);
   });
 
-  it("reorders by drag and drop", async () => {
+  it("keeps the webview while the menu fits in the open sidebar", async () => {
     const sidebar = await open();
-    const [first, second] = sidebar.findAll("li");
-    await first?.trigger("dragstart", { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+    await sidebar.find('[aria-label="Home"]').trigger("contextmenu");
+    await flush();
+    expect(sidebar.find('[role="menu"]').exists()).toBe(true);
+    expect(store.state.overlays).toBe(0);
+  });
+
+  it("toggles do not disturb", async () => {
+    const sidebar = await open();
+    const button = () => sidebar.find('[aria-label="No molestar"]');
+    expect(button().attributes("aria-pressed")).toBe("false");
+    await button().trigger("click");
+    await flush();
+    expect(backend.callsTo("set_do_not_disturb")).toEqual([{ enabled: true }]);
+    expect(button().attributes("aria-pressed")).toBe("true");
+    // Turned off from the tray menu.
+    backend.emit("do-not-disturb-changed", { enabled: false });
+    await flushPromises();
+    expect(button().attributes("aria-pressed")).toBe("false");
+  });
+
+  const transfer = { dataTransfer: { setData: vi.fn(), effectAllowed: "" } };
+
+  it("reorders services by drag and drop", async () => {
+    const sidebar = await open();
+    const [first, second] = sidebar.findAll('[aria-label="Servicios de Work"] li');
+    await first?.trigger("dragstart", transfer);
     await second?.trigger("dragover");
     expect(store.state.drag).toEqual({ kind: "service", id: "a" });
     await second?.trigger("drop");
@@ -573,118 +690,47 @@ describe("ServiceSidebar", () => {
     expect(store.state.drag).toBeNull();
   });
 
-  it("shows the workspace logo next to its name", async () => {
-    store.state.workspaceLogos.w1 = "data:image/png;base64,LOGO";
-    const sidebar = await open();
-    expect(sidebar.find("header img").attributes("src")).toBe("data:image/png;base64,LOGO");
-  });
-});
-
-describe("WorkspaceRail", () => {
-  async function open() {
-    const WorkspaceRail = await component("WorkspaceRail");
-    return track(mount(WorkspaceRail, { attachTo: document.body }));
-  }
-
-  it("shows each workspace and marks the selected one", async () => {
-    store.state.workspaceLogos.w2 = "data:image/png;base64,HOME";
-    const rail = await open();
-    const work = rail.find('[aria-label="Work"]');
-    expect(work.attributes("aria-current")).toBe("true");
-    expect(work.text()).toBe("WO");
-    expect(rail.find('[aria-label="Home"] img').attributes("src")).toBe("data:image/png;base64,HOME");
-  });
-
-  it("switches workspace and asks to create one", async () => {
-    const rail = await open();
-    await rail.find('[aria-label="Home"]').trigger("click");
-    await flush();
-    expect(store.selectedWorkspaceId.value).toBe("w2");
-    await rail.find('[aria-label="Nuevo espacio de trabajo"]').trigger("click");
-    expect(rail.emitted("create")).toHaveLength(1);
-  });
-
-  it("edits or deletes from the context menu", async () => {
-    const rail = await open();
-    await rail.find('[aria-label="Home"]').trigger("contextmenu");
-    await flush();
-    expect(store.state.overlays).toBe(1);
-    await rail.findAll('[role="menuitem"]')[0]?.trigger("click");
-    expect(rail.emitted("edit")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
-    await rail.find('[aria-label="Home"]').trigger("contextmenu");
-    await rail.findAll('[role="menuitem"]').find((b) => b.text().includes("Eliminar"))?.trigger("click");
-    expect(rail.emitted("remove")?.[0]).toEqual([{ id: "w2", name: "Home" }]);
-    await flush();
-    expect(store.state.overlays).toBe(0);
-  });
-
-  it("toggles do not disturb", async () => {
-    const rail = await open();
-    const button = rail.find('[aria-label="No molestar"]');
-    expect(button.attributes("aria-pressed")).toBe("false");
-    await button.trigger("click");
-    await flush();
-    expect(backend.callsTo("set_do_not_disturb")).toEqual([{ enabled: true }]);
-    expect(rail.find('[aria-label="No molestar"]').attributes("aria-pressed")).toBe("true");
-    // Turned off from the tray menu.
-    backend.emit("do-not-disturb-changed", { enabled: false });
-    await flushPromises();
-    expect(rail.find('[aria-label="No molestar"]').attributes("aria-pressed")).toBe("false");
-  });
-
-  it("shows the unread messages of each workspace", async () => {
-    store.state.titles.c = "(120) Inbox";
-    const rail = await open();
-    expect(rail.find('[aria-label="Home"] [title="120 sin leer"]').text()).toBe("99+");
-    expect(rail.find('[aria-label="Work"] [title$="sin leer"]').exists()).toBe(false);
-  });
-
-  it("disables deleting the last workspace", async () => {
-    await start((b) => (b.config.workspaces = [{ id: "w1", name: "Work" }]));
-    const rail = await open();
-    await rail.find('[aria-label="Work"]').trigger("contextmenu");
-    const item = (text: string) => rail.findAll('[role="menuitem"]').find((b) => b.text().includes(text));
-    expect(item("Eliminar")?.attributes("disabled")).toBeDefined();
-    // Nowhere to move a single workspace either.
-    expect(item("Subir")?.attributes("disabled")).toBeDefined();
-    expect(item("Bajar")?.attributes("disabled")).toBeDefined();
-  });
-
-  it("moves workspaces from the menu", async () => {
-    const rail = await open();
-    await rail.find('[aria-label="Home"]').trigger("contextmenu");
-    await rail.findAll('[role="menuitem"]').find((b) => b.text().includes("Subir"))?.trigger("click");
-    await flush();
-    expect(backend.callsTo("reorder_workspaces")).toEqual([{ orderedIds: ["w2", "w1"] }]);
-    expect(rail.findAll("nav > button[aria-label]")[0]?.attributes("aria-label")).toBe("Home");
-  });
-
   it("reorders workspaces by dragging", async () => {
-    const rail = await open();
-    const transfer = { dataTransfer: { setData: vi.fn(), effectAllowed: "" } };
-    await rail.find('[aria-label="Home"]').trigger("dragstart", transfer);
-    await rail.find('[aria-label="Work"]').trigger("dragover");
-    expect(rail.find('[aria-label="Work"]').attributes("data-drop-target")).toBe("true");
-    await rail.find('[aria-label="Work"]').trigger("drop");
+    const sidebar = await open();
+    const row = (name: string) => sidebar.find(`[aria-label="${name}"]`).element.closest("[data-row]") as HTMLElement;
+    row("Home").dispatchEvent(Object.assign(new Event("dragstart"), transfer));
+    row("Work").dispatchEvent(new Event("dragover", { cancelable: true }));
+    await flush();
+    expect(sidebar.find('[aria-label="Work"]').attributes("data-drop-target")).toBe("true");
+    row("Work").dispatchEvent(new Event("drop", { cancelable: true }));
     await flush();
     expect(backend.callsTo("reorder_workspaces")).toEqual([{ orderedIds: ["w2", "w1"] }]);
     expect(store.state.drag).toBeNull();
   });
 
-  it("moves a dragged service to the workspace it is dropped on", async () => {
-    const rail = await open();
+  it("moves a dragged service to the workspace it is dropped on, keeping it on screen", async () => {
+    const sidebar = await open();
+    const row = (name: string) => sidebar.find(`[aria-label="${name}"]`).element.closest("[data-row]") as HTMLElement;
     store.state.drag = { kind: "service", id: "a" };
     // Its own workspace is not a target.
-    await rail.find('[aria-label="Work"]').trigger("dragover");
-    expect(rail.find('[aria-label="Work"]').attributes("data-drop-target")).toBeUndefined();
-    await rail.find('[aria-label="Home"]').trigger("dragover");
-    await rail.find('[aria-label="Home"]').trigger("drop");
+    row("Work").dispatchEvent(new Event("dragover", { cancelable: true }));
+    await flush();
+    expect(sidebar.find('[aria-label="Work"]').attributes("data-drop-target")).toBeUndefined();
+    row("Home").dispatchEvent(new Event("dragover", { cancelable: true }));
+    row("Home").dispatchEvent(new Event("drop", { cancelable: true }));
     await flush();
     expect(backend.callsTo("move_service_to_workspace")).toEqual([{ id: "a", workspaceId: "w2" }]);
     expect(store.servicesOf("w2").map((s) => s.id)).toEqual(["c", "a"]);
-    // "a" was on screen: the workspace now shows its next service.
-    expect(store.activeServiceId.value).toBe("b");
-    expect(backend.callsTo("show_service").at(-1)?.id).toBe("b");
+    expect(store.activeServiceId.value).toBe("a");
+    expect(store.selectedWorkspaceId.value).toBe("w2");
+  });
+
+  it("drops a service on one of another workspace to take its place", async () => {
+    const sidebar = await open();
+    const [, b] = sidebar.findAll('[aria-label="Servicios de Work"] li');
+    const [c] = sidebar.findAll('[aria-label="Servicios de Home"] li');
+    await b?.trigger("dragstart", transfer);
+    await c?.trigger("dragover");
+    await c?.trigger("drop");
+    await flush();
+    expect(backend.callsTo("move_service_to_workspace")).toEqual([{ id: "b", workspaceId: "w2" }]);
+    expect(backend.callsTo("reorder_services")).toEqual([{ workspaceId: "w2", orderedIds: ["b", "c"] }]);
+    expect(store.servicesOf("w2").map((s) => s.id)).toEqual(["b", "c"]);
   });
 });
 
@@ -769,8 +815,8 @@ describe("SettingsDialog", () => {
     await dialog.find("form").trigger("submit");
     await flush();
     expect(backend.callsTo("update_settings")[0]).toMatchObject({ language: "en" });
-    const ServiceSidebar = await component("ServiceSidebar");
-    const sidebar = track(mount(ServiceSidebar));
+    const AppSidebar = await component("AppSidebar");
+    const sidebar = track(mount(AppSidebar));
     expect(sidebar.text()).toContain("Add service");
     expect(document.documentElement.lang).toBe("en");
     await store.updateSettings({ theme: "system", unloadAfterMinutes: null, routeLinks: true, language: null, launchAtLogin: false, checkUpdates: true });
@@ -1234,7 +1280,7 @@ describe("App", () => {
     const App = (await import("../../src/App.vue")).default;
     const app = track(mount(App, { attachTo: document.body }));
     await flush();
-    expect(app.find('nav[aria-label="Espacios de trabajo"]').exists()).toBe(true);
+    expect(app.find('aside[aria-label="Espacios y servicios"]').exists()).toBe(true);
     store.state.notice = { kind: "error", text: "Algo falló" };
     await flushPromises();
     expect(app.text()).toContain("Algo falló");
@@ -1269,8 +1315,7 @@ describe("App", () => {
     vi.stubGlobal("requestAnimationFrame", () => 0);
     vi.stubGlobal("cancelAnimationFrame", () => {});
     const App = (await import("../../src/App.vue")).default;
-    const WorkspaceRail = await component("WorkspaceRail");
-    const ServiceSidebar = await component("ServiceSidebar");
+    const AppSidebar = await component("AppSidebar");
     const ContentStage = await component("ContentStage");
     const ModalDialog = await component("ModalDialog");
     const app = track(mount(App, { attachTo: document.body }));
@@ -1283,7 +1328,8 @@ describe("App", () => {
     const workspace = { id: "w2", name: "Home" };
     const svc = store.servicesOf("w1")[0];
 
-    app.findComponent(WorkspaceRail).vm.$emit("edit", workspace);
+    const sidebar = app.findComponent(AppSidebar);
+    sidebar.vm.$emit("editWorkspace", workspace);
     await flushPromises();
     expect(title()).toBe("Editar espacio");
     await app.findAll("button").find((b) => b.text() === "Eliminar espacio…")?.trigger("click");
@@ -1291,17 +1337,17 @@ describe("App", () => {
     expect(title()).toBe("Eliminar espacio");
     await close();
 
-    app.findComponent(WorkspaceRail).vm.$emit("remove", workspace);
+    sidebar.vm.$emit("removeWorkspace", workspace);
     await flushPromises();
     expect(title()).toBe("Eliminar espacio");
     await close();
 
-    app.findComponent(ServiceSidebar).vm.$emit("renameWorkspace");
+    sidebar.vm.$emit("createWorkspace");
     await flushPromises();
-    expect(title()).toBe("Editar espacio");
+    expect(title()).toBe("Nuevo espacio de trabajo");
     await close();
 
-    app.findComponent(ServiceSidebar).vm.$emit("add");
+    sidebar.vm.$emit("addService", null);
     await flushPromises();
     expect(title()).toBe("Añadir servicio");
     await close();
@@ -1311,12 +1357,12 @@ describe("App", () => {
     expect(title()).toBe("Añadir servicio");
     await close();
 
-    app.findComponent(ServiceSidebar).vm.$emit("edit", svc);
+    sidebar.vm.$emit("editService", svc);
     await flushPromises();
     expect(title()).toBe("Editar servicio");
     await close();
 
-    app.findComponent(ServiceSidebar).vm.$emit("remove", svc);
+    sidebar.vm.$emit("removeService", svc);
     await flushPromises();
     expect(title()).toBe("Eliminar servicio");
     await close();
@@ -1333,8 +1379,8 @@ describe("App", () => {
 describe("language", () => {
   it("follows the system language when none is chosen", async () => {
     await start((b) => (b.systemLanguage = "en"));
-    const ServiceSidebar = await component("ServiceSidebar");
-    const sidebar = track(mount(ServiceSidebar));
+    const AppSidebar = await component("AppSidebar");
+    const sidebar = track(mount(AppSidebar));
     expect(sidebar.text()).toContain("Add service");
     expect(document.documentElement.lang).toBe("en");
     const { setLanguage } = await import("../../src/lib/i18n");

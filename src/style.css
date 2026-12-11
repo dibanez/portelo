@@ -32,7 +32,7 @@
 }
 
 /*
- * Dark theme. The rail and the sidebar are dark already; the light areas
+ * Dark theme. The sidebar is dark already; the light areas
  * (marked .surface: content, dialogs, menus) remap their tokens, so the same
  * utility classes work in both themes. Elements whose colours must not
  * change (the initials avatars, the logo preview) are marked .no-theme.

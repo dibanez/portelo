@@ -48,7 +48,7 @@ function start(command, args, env = {}) {
 
 async function launch(args = []) {
   session = await Session.create(driverUrl, application, 30000, args);
-  await session.waitFor('nav[aria-label="Espacios de trabajo"]', { timeout: 30000 });
+  await session.waitFor('aside[aria-label="Espacios y servicios"]', { timeout: 30000 });
 }
 
 async function quit() {
@@ -78,7 +78,7 @@ function config() {
 }
 
 async function submitService(name, url) {
-  await (await session.button("Añadir servicio")).click();
+  await (await session.waitFor('[data-action="add-service"]')).click();
   await (await session.button("Otro servicio")).click();
   await (await session.waitFor('[data-field="name"]')).type(name);
   await (await session.waitFor('[data-field="url"]')).type(url);
@@ -232,20 +232,21 @@ test("sets a workspace logo", async () => {
   );
   const file = join(dataDir, "logo-test.png");
   writeFileSync(file, png);
-  await (await session.waitFor('[title="Renombrar espacio"]')).click();
+  await (await session.waitFor('[aria-label="Opciones del espacio Pruebas E2E"]')).click();
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Editar')]", { using: "xpath" })).click();
   const input = await session.waitFor('input[type="file"]');
   await session.execute("arguments[0].classList.remove('hidden')", [{ "element-6066-11e4-a52e-4f735466cecf": input.id }]);
   await session.cmd("POST", `/element/${input.id}/value`, { text: file });
   await session.waitFor("form img");
   await (await session.waitFor('button[type="submit"]')).click();
-  await session.waitFor("nav img");
+  await session.waitFor("aside img");
   const workspace = config().workspaces.find((w) => w.name === "Pruebas E2E");
   const stored = readFileSync(join(dataDir, "workspace-logos", `${workspace.id}.png`));
   assert.deepEqual(stored, png);
 });
 
 test("adds a self-hosted service from the catalog", async () => {
-  await (await session.button("Añadir servicio")).click();
+  await (await session.waitFor('[data-action="add-service"]')).click();
   await (await session.waitFor('input[type="search"]')).type("grafana");
   await (await session.button("Grafana")).click();
   const url = await session.waitFor('[data-field="url"]');
@@ -272,7 +273,6 @@ test("moves a service to another workspace keeping its session", async () => {
   await (await session.waitFor('button[type="submit"]')).click();
   await waitUntil(async () => !(await session.text()).includes("Editar servicio"), "dialog to close");
 
-  await (await session.waitFor('[aria-label="Personal"]')).click();
   const before = reports.length;
   await (await session.button("Cuenta B")).click();
   await sleep(1000);
@@ -484,16 +484,15 @@ test("reorders workspaces and moves a service by dragging", async (t) => {
   const names = () => config().workspaces.map((w) => w.name);
   const last = names().at(-1);
   const first = names()[0];
-  const [fromX, fromY] = await screenCenter(`nav [aria-label="${last}"]`);
-  const [toX, toY] = await screenCenter(`nav [aria-label="${first}"]`);
+  const [fromX, fromY] = await screenCenter(`aside [aria-label="${last}"]`);
+  const [toX, toY] = await screenCenter(`aside [aria-label="${first}"]`);
   xinput(fromX, fromY, toX, toY);
   await waitUntil(() => names()[0] === last, "workspace moved to the top");
 
   const service = config().services.find((s) => s.name === "Historial");
   const target = config().workspaces.find((w) => w.id !== service.workspaceId);
-  await (await session.waitFor(`nav [aria-label="${config().workspaces.find((w) => w.id === service.workspaceId).name}"]`)).click();
   const [sx, sy] = await screenCenter(`[aria-label="Opciones de Historial"]`);
-  const [wx, wy] = await screenCenter(`nav [aria-label="${target.name}"]`);
+  const [wx, wy] = await screenCenter(`aside [aria-label="${target.name}"]`);
   // Drag the row by its name, left of the options button.
   xinput(sx - 120, sy, wx, wy);
   await waitUntil(() => config().services.find((s) => s.id === service.id).workspaceId === target.id, "service moved");
