@@ -289,52 +289,107 @@ a:hover {
 
 .app {
   display: grid;
-  grid-template-columns: 3.75rem 13.5rem 1fr;
+  grid-template-columns: 14.5rem 1fr;
   min-height: 0;
 }
 
-.rail {
+.icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* One column, as in the app: each workspace is a group that folds. */
+.sidebar {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ink-900);
+  color: var(--ink-200);
+}
+
+.groups {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.625rem 0.5rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink-700) transparent;
+}
+
+.workspace + .workspace {
+  margin-top: 0.375rem;
+}
+
+.group,
+.service,
+.foot-button {
+  display: flex;
   align-items: center;
-  gap: 0.625rem;
-  padding-block: 0.875rem;
-  background: var(--ink-950);
+  width: 100%;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.group {
+  gap: 0.5rem;
+  padding: 0.3125rem 0.375rem;
+  color: var(--white);
+  font: 700 0.875rem var(--font-display);
+}
+
+.group:hover,
+.service:hover,
+.foot-button:hover {
+  background: var(--ink-800);
+}
+
+.group > .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--ink-300);
+  transition: transform 0.15s;
+}
+
+.group[aria-expanded="false"] > .icon {
+  transform: rotate(-90deg);
 }
 
 .tile {
-  position: relative;
+  flex: none;
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: 0;
-  border-radius: 0.75rem;
-  background: var(--ink-800);
-  color: var(--ink-200);
-  font: 700 0.9375rem var(--font-display);
-  cursor: pointer;
-  transition: border-radius 0.15s, background-color 0.15s;
-}
-
-.tile:hover {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.4375rem;
   background: var(--ink-700);
+  color: var(--ink-200);
+  font: 700 0.6875rem var(--font-display);
 }
 
-.tile[aria-pressed="true"] {
+.workspace:has([aria-pressed="true"]) .tile {
   background: var(--sea);
   color: var(--ink-950);
-  border-radius: 0.875rem;
 }
 
-.tile[aria-pressed="true"]::before {
-  content: "";
-  position: absolute;
-  left: -0.625rem;
-  width: 0.25rem;
-  height: 1.5rem;
-  border-radius: 0 0.25rem 0.25rem 0;
-  background: var(--white);
+.quiet {
+  display: flex;
+  color: var(--ink-300);
+}
+
+.quiet .icon {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
 .count {
@@ -348,45 +403,11 @@ a:hover {
   text-align: center;
 }
 
-.tile .count {
-  position: absolute;
-  top: -0.3125rem;
-  right: -0.375rem;
-  box-shadow: 0 0 0 2px var(--ink-950);
-}
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 0.875rem 0.5rem;
-  background: var(--ink-900);
-  color: var(--ink-200);
-}
-
-.sidebar-title {
-  padding: 0 0.5rem 0.625rem;
-  color: var(--white);
-  font: 700 0.9375rem var(--font-display);
-}
-
 .service {
-  display: flex;
-  align-items: center;
   gap: 0.625rem;
-  width: 100%;
-  padding: 0.4375rem 0.5rem;
-  border: 0;
-  border-radius: 0.5rem;
-  background: transparent;
-  color: inherit;
+  margin-top: 0.125rem;
+  padding: 0.375rem 0.5rem 0.375rem 1.125rem;
   font: 500 0.875rem var(--font-text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.service:hover {
-  background: var(--ink-800);
 }
 
 .service[aria-pressed="true"] {
@@ -394,6 +415,7 @@ a:hover {
   color: var(--white);
 }
 
+.group .name,
 .service .name {
   flex: 1;
   min-width: 0;
@@ -413,11 +435,50 @@ a:hover {
   font: 700 0.75rem var(--font-display);
 }
 
+.sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border-top: 1px solid var(--ink-800);
+}
+
+.sidebar-foot .spacer {
+  flex: 1;
+}
+
+.foot-button {
+  position: relative;
+  width: auto;
+  gap: 0.375rem;
+  padding: 0.4375rem;
+}
+
+.foot-button.running {
+  background: var(--sea);
+  color: var(--ink-950);
+  font: 700 0.8125rem var(--font-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.foot-button .count {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.375rem;
+  box-shadow: 0 0 0 2px var(--ink-900);
+}
+
+.foot-icon {
+  display: flex;
+  padding: 0.4375rem;
+  color: var(--ink-300);
+}
+
 .content {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--white);
 }
 
@@ -447,8 +508,56 @@ a:hover {
   font-size: 0.8125rem;
 }
 
+/* A reminder that is due, above the page, as the app shows it. */
+.reminder-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.625rem 0.4375rem 0.875rem;
+  background: #123c33;
+  color: var(--white);
+  font-size: 0.8125rem;
+}
+
+.reminder-bar[hidden] {
+  display: none;
+}
+
+.reminder-bar > .icon {
+  color: var(--sea);
+}
+
+.reminder-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.reminder-bar button {
+  flex: none;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.4375rem;
+  font: 600 0.75rem var(--font-text);
+  cursor: pointer;
+}
+
+.reminder-bar .ghost {
+  border: 1px solid rgb(255 255 255 / 0.25);
+  background: transparent;
+  color: var(--white);
+}
+
+.reminder-bar .done {
+  border: 0;
+  background: var(--sea);
+  color: var(--ink-950);
+}
+
 .page {
   position: relative;
+  flex: 1;
   min-height: 0;
   overflow: hidden;
   padding: 1.25rem;
@@ -798,37 +907,55 @@ kbd + kbd {
   margin-left: auto;
 }
 
-/* The service list collapses to avatars, as it can in the app. */
+/* The sidebar collapses to icons, as it can in the app. */
 @media (max-width: 52rem) {
   .app {
-    grid-template-columns: 3.25rem 3.5rem 1fr;
+    grid-template-columns: 3.75rem 1fr;
   }
 
-  .sidebar {
-    align-items: center;
+  .groups {
     padding-inline: 0.375rem;
   }
 
-  .sidebar-title,
-  .service .name {
+  .group .name,
+  .group > .icon,
+  .quiet,
+  .service .name,
+  .sidebar-foot .spacer,
+  .foot-icon {
     display: none;
   }
 
+  .group,
   .service {
     position: relative;
     justify-content: center;
     padding: 0.375rem;
   }
 
+  .group .count,
   .service .count {
     position: absolute;
     top: 0;
     right: -0.125rem;
   }
 
-  .tile {
-    width: 2.25rem;
-    height: 2.25rem;
+  .sidebar-foot {
+    flex-direction: column;
+    padding-inline: 0.25rem;
+  }
+
+  .foot-button.running {
+    padding: 0.4375rem 0.25rem;
+    font-size: 0.6875rem;
+  }
+
+  .foot-button.running .icon {
+    display: none;
+  }
+
+  .reminder-bar .ghost {
+    display: none;
   }
 
   .keys,
