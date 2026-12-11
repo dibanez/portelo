@@ -152,6 +152,29 @@ impl Autostart {
 
     #[cfg(target_os = "windows")]
     pub fn set(&self, enabled: bool) -> AppResult<()> {
+        self.write_run_value(enabled)?;
+        // Turning it on in Portelo overrides an earlier "off" in Windows' own
+        // startup list, which would otherwise keep it from running.
+        if enabled && self.location.as_deref() == Some(std::path::Path::new(RUN_KEY)) {
+            registry::delete_value(STARTUP_APPROVED_KEY, RUN_VALUE)?;
+        }
+        Ok(())
+    }
+
+    /// Points the launch at login at this program again (it may have
+    /// moved), keeping what the user chose in Windows' startup list.
+    #[cfg(target_os = "windows")]
+    pub fn refresh(&self) -> AppResult<()> {
+        self.write_run_value(true)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn refresh(&self) -> AppResult<()> {
+        self.set(true)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn write_run_value(&self, enabled: bool) -> AppResult<()> {
         let key = self
             .location
             .as_ref()
@@ -161,13 +184,7 @@ impl Autostart {
         if enabled {
             let program =
                 std::env::current_exe().map_err(|e| AppError::Autostart(e.to_string()))?;
-            registry::set_string(&key, RUN_VALUE, &run_command(&program.to_string_lossy()))?;
-            // Turning it on in Portelo overrides an earlier "off" in Windows'
-            // own startup list, which would otherwise keep it from running.
-            if key == RUN_KEY {
-                registry::delete_value(STARTUP_APPROVED_KEY, RUN_VALUE)?;
-            }
-            Ok(())
+            registry::set_string(&key, RUN_VALUE, &run_command(&program.to_string_lossy()))
         } else {
             registry::delete_value(&key, RUN_VALUE)
         }

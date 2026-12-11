@@ -157,9 +157,13 @@ pub fn memory_usage() -> Option<MemoryUsage> {
             ProcessStatus::{
                 GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
             },
-            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+            Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
         },
     };
+
+    fn time_of(time: windows::Win32::Foundation::FILETIME) -> u64 {
+        (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+    }
 
     let me = std::process::id();
     let mut parents: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -181,7 +185,30 @@ pub fn memory_usage() -> Option<MemoryUsage> {
         }
         let _ = CloseHandle(snapshot);
     }
-    let tree = descendants(me, &parents);
+    // Windows keeps the parent id of a process after its parent exits, and
+    // ids are reused: a child older than its "parent" belonged to an
+    // earlier process with that id.
+    let mut created: HashMap<u32, Option<u64>> = HashMap::new();
+    let mut creation_time = |pid: u32| -> Option<u64> {
+        *created.entry(pid).or_insert_with(|| {
+            // SAFETY: the handle is only used to read the times, then closed.
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+                let (mut creation, mut exit, mut kernel, mut user) = Default::default();
+                let read =
+                    GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user);
+                let _ = CloseHandle(process);
+                read.ok()?;
+                Some(time_of(creation))
+            }
+        })
+    };
+    let tree = descendants_where(me, &parents, |parent, child| {
+        match (creation_time(parent), creation_time(child)) {
+            (Some(parent), Some(child)) => child >= parent,
+            _ => false,
+        }
+    });
     let private_bytes = |pid: u32| -> Option<u64> {
         // SAFETY: the handle is only used to read the counters, then closed.
         unsafe {
@@ -238,13 +265,24 @@ fn pss_bytes(rollup: &str) -> Option<u64> {
     Some(kb * 1024)
 }
 
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn descendants(root: u32, parents: &HashMap<u32, Vec<u32>>) -> Vec<u32> {
+    descendants_where(root, parents, |_, _| true)
+}
+
+/// Like `descendants`, following only the parent and child pairs `keep`
+/// accepts.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn descendants_where(
+    root: u32,
+    parents: &HashMap<u32, Vec<u32>>,
+    mut keep: impl FnMut(u32, u32) -> bool,
+) -> Vec<u32> {
     let mut found = Vec::new();
     let mut pending = vec![root];
     while let Some(pid) = pending.pop() {
         for child in parents.get(&pid).into_iter().flatten() {
-            if !found.contains(child) {
+            if *child != root && !found.contains(child) && keep(pid, *child) {
                 found.push(*child);
                 pending.push(*child);
             }
@@ -257,6 +295,17 @@ fn descendants(root: u32, parents: &HashMap<u32, Vec<u32>>) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn follows_only_the_accepted_children() {
+        let parents = HashMap::from([(1, vec![2, 3]), (2, vec![4]), (3, vec![5]), (5, vec![1])]);
+        assert_eq!(descendants(1, &parents), vec![2, 3, 4, 5]);
+        // 3 is older than 1: neither it nor its children count.
+        assert_eq!(
+            descendants_where(1, &parents, |_, child| child != 3),
+            vec![2, 4]
+        );
+    }
 
     #[test]
     fn picks_views_idle_for_long_enough() {
