@@ -38,7 +38,12 @@ if len(sys.argv) >= 5:
     for i in range(1, steps + 1):
         move(x + (x2 - x) * i / steps, y + (y2 - y) * i / steps)
         time.sleep(0.03)
-    time.sleep(0.3)
+    # Linger over the target with small moves: GTK only delivers the drop
+    # once the page, in another process, has accepted a dragover there.
+    for dx in (3, -3, 2, -2, 0):
+        time.sleep(0.15)
+        move(x2 + dx, y2)
+    time.sleep(0.5)
 else:
     time.sleep(0.1)
 button(False)
