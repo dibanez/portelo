@@ -308,8 +308,12 @@ test("switches workspaces and zooms with the keyboard", async () => {
   await current("Pruebas E2E");
 
   await (await session.button("Cuenta A")).click();
+  // Keys sent while the service is still taking the focus can be lost: wait
+  // until it is open, and for each step.
+  await session.waitFor("//button[@aria-current='page'][contains(., 'Cuenta A')]", { using: "xpath" });
   // Numpad "+": the main-row key depends on the keyboard layout.
   await session.ctrl(NUMPAD_ADD);
+  await session.waitFor('[aria-label="Zoom 110 %, restablecer"]');
   await session.ctrl(NUMPAD_ADD);
   const reset = await session.waitFor('[aria-label="Zoom 125 %, restablecer"]');
   const zoomOf = () => config().services.find((s) => s.name === "Cuenta A")?.zoom;
