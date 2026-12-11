@@ -56,6 +56,13 @@
     <content_attribute id="social-contacts">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.2.0" date="2026-12-11">
+      <description>
+        <p>Workspaces and services now share a single sidebar, where each workspace is a group that folds away.</p>
+        <p>Each workspace can have notification hours, outside of which its services stay silent. A pomodoro timer in the sidebar silences every service except the ones you choose, and reminders, with or without a date, can repeat and open the service they belong to.</p>
+        <p>Windows and macOS catch up with Linux: find in page, launch at login, proxy and user agent changes without unloading, and on macOS notifications, muting and load errors. Hidden services keep running on Windows, and a page whose certificate you just trusted no longer fails to load.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-09">
       <description>
         <p>On Windows, the interface now follows the display language of the desktop. Buttons show a pointer cursor, and a page whose self-signed certificate you trusted loads more reliably.</p>
