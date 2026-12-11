@@ -196,6 +196,13 @@ jobs:
         env:
           # A known commit of flathub/shared-modules (for libayatana-appindicator).
           SHARED_MODULES: 34add58f536223b780a3c9f077980cdaa51fc81f
+      # Updating the SDK the image ships fails across its overlay layers
+      # ("Invalid cross-device link"): install the runtimes afresh instead.
+      - name: Flatpak installation outside the image layers
+        run: |
+          mkdir -p /tmp/flatpak-system
+          echo "FLATPAK_SYSTEM_DIR=/tmp/flatpak-system" >> "$GITHUB_ENV"
+          FLATPAK_SYSTEM_DIR=/tmp/flatpak-system flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
           manifest-path: flatpak/app.portelo.Portelo.yml
