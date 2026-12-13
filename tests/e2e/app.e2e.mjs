@@ -474,6 +474,31 @@ test("opens a link to another service's site in that service", async (t) => {
   await session.waitForText("History test");
 });
 
+test("lets services notify without asking, also after a restart", async () => {
+  // Gmail and Slack show a banner asking to enable notifications whenever
+  // their page finds the permission undecided.
+  const initial = async (label) => {
+    const before = reports.length;
+    return waitUntil(
+      () => reports.slice(before).find((r) => r.instance === "N" && r.initial)?.initial,
+      `the notification permission ${label}`,
+    );
+  };
+  const added = initial("on the first load");
+  await addService("Avisos", `${pageBase}/notifications.html?instance=N`);
+  assert.equal(await added, "granted");
+
+  const reloaded = initial("after a reload");
+  await (await session.waitFor('[aria-label="Recargar"]')).click();
+  assert.equal(await reloaded, "granted");
+
+  // A new web process after a restart.
+  await quit();
+  const restarted = initial("after a restart");
+  await launch();
+  assert.equal(await restarted, "granted");
+});
+
 test("switches to any service with Ctrl+K", async () => {
   await session.ctrl("k");
   await (await session.waitFor('input[aria-label="Buscar servicio"]')).type("histor");

@@ -1157,6 +1157,8 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
         // when a page commits, so a load that keeps failing is shown.
         let retried = std::rc::Rc::new(std::cell::Cell::new(false));
         let retried_commit = retried.clone();
+        keep_notifications_allowed(&view, &app, &service_id);
+
         view.connect_load_changed(move |_, event| {
             if event == webkit2gtk::LoadEvent::Committed {
                 retried_commit.set(false);
@@ -1408,6 +1410,75 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
     if let Err(e) = result {
         log::warn!("cannot attach webview handlers: {e}");
     }
+}
+
+/// Declares notifications granted to the service's pages.
+///
+/// WebKit keeps an allowed request only in the web process that asked, so
+/// after a restart (or when a view is loaded again) pages see notifications
+/// undecided and ask again: Gmail and Slack show a banner on every load.
+/// A web process takes its permissions from the web context when it starts,
+/// in the `initialize-notification-permissions` signal: the context is given
+/// the origin of the service's address and every origin its view has loaded,
+/// for the processes it starts later.
+#[cfg(target_os = "linux")]
+fn keep_notifications_allowed<R: Runtime>(
+    view: &webkit2gtk::WebView,
+    app: &AppHandle<R>,
+    service_id: &str,
+) {
+    use gtk::prelude::WidgetExt;
+    use std::{cell::RefCell, rc::Rc};
+    use webkit2gtk::{glib::object::ObjectExt, SecurityOrigin, WebContextExt, WebViewExt};
+
+    fn initialize(context: &webkit2gtk::WebContext, origins: &[String]) {
+        let origins: Vec<SecurityOrigin> =
+            origins.iter().map(|o| SecurityOrigin::for_uri(o)).collect();
+        let allowed: Vec<&SecurityOrigin> = origins.iter().collect();
+        context.initialize_notification_permissions(&allowed, &[]);
+    }
+
+    let Some(context) = view.context() else {
+        return;
+    };
+    let address = app
+        .state::<ConfigStore>()
+        .snapshot()
+        .service(service_id)
+        .ok()
+        .map(|s| s.url.clone());
+    let granted = Rc::new(RefCell::new(
+        address
+            .and_then(|url| crate::config::web_origin(&url))
+            .into_iter()
+            .collect::<Vec<_>>(),
+    ));
+    let granted_init = granted.clone();
+    let handler = context.connect_initialize_notification_permissions(move |context| {
+        initialize(context, &granted_init.borrow());
+    });
+    view.connect_load_changed(move |view, event| {
+        if event != webkit2gtk::LoadEvent::Committed {
+            return;
+        }
+        let Some(origin) = view.uri().and_then(|uri| crate::config::web_origin(&uri)) else {
+            return;
+        };
+        let mut granted = granted.borrow_mut();
+        if !granted.contains(&origin) {
+            granted.push(origin);
+            if let Some(context) = view.context() {
+                initialize(&context, &granted);
+            }
+        }
+    });
+    // The context outlives the view when the service is loaded again.
+    let handler = RefCell::new(Some(handler));
+    view.connect_destroy(move |_| {
+        if let Some(handler) = handler.take() {
+            context.disconnect(handler);
+        }
+    });
 }
 
 /// Saves the favicon WebKit loads for a service, when no icon is cached yet.
