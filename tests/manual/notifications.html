@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Notifications test</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  button { width: 100%; height: 100%; font-size: 2rem; }
+</style>
+<button id="result">Checking the notification permission…</button>
+<script>
+  // Reports the notification permission the page sees on load, as Gmail and
+  // Slack check it before showing their "enable notifications" banner, and
+  // asks for it on a click, as their banner does.
+  const instance = new URLSearchParams(location.search).get("instance") ?? "notifications";
+  const result = document.getElementById("result");
+  const report = (field, value) => {
+    result.textContent = `${field}: ${value}`;
+    fetch(`/report?instance=${encodeURIComponent(instance)}&${field}=${encodeURIComponent(value)}`);
+  };
+  report("initial", Notification.permission);
+  result.addEventListener("click", () =>
+    Notification.requestPermission().then((answer) => report("answer", answer)),
+  );
+</script>

@@ -64,9 +64,10 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 ## 7. Notifications, microphone and camera, history
 
 1. With Telegram or Slack open, receive a message while another service is shown: a desktop notification appears. Click it: Portelo comes to the front showing that service, even from another workspace or from the tray.
-2. Choose *Silenciar notificaciones* in the service's menu: a crossed bell appears next to its name and new messages show no notification (the unread counter still updates). Undo it, then turn on *No molestar* at the bottom of the sidebar or in the tray: no service shows notifications until it is turned off.
-3. Join a Google Meet or Teams call: the bar above the page asks for the microphone and camera, naming the service and the site. Deny it without *Recordar*: the call has no devices and the next attempt asks again. Allow it with *Recordar*: the call works, and *Editar servicio* shows "Permitir siempre".
-4. Browse inside a service: *Atrás* and *Adelante* in the toolbar, `Alt+←`/`Alt+→` and the mouse's side buttons move through its history, and the buttons are disabled when there is nowhere to go.
+2. Open Gmail or Slack, then reload it and restart Portelo: the page never shows its banner asking to enable desktop notifications (`http://127.0.0.1:8765/notifications.html` shows `initial: granted`).
+3. Choose *Silenciar notificaciones* in the service's menu: a crossed bell appears next to its name and new messages show no notification (the unread counter still updates). Undo it, then turn on *No molestar* at the bottom of the sidebar or in the tray: no service shows notifications until it is turned off.
+4. Join a Google Meet or Teams call: the bar above the page asks for the microphone and camera, naming the service and the site. Deny it without *Recordar*: the call has no devices and the next attempt asks again. Allow it with *Recordar*: the call works, and *Editar servicio* shows "Permitir siempre".
+5. Browse inside a service: *Atrás* and *Adelante* in the toolbar, `Alt+←`/`Alt+→` and the mouse's side buttons move through its history, and the buttons are disabled when there is nowhere to go.
 
 ## 8. Idle views, custom icons, dark mode
 
