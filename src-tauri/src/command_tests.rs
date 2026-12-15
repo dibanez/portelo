@@ -91,6 +91,7 @@ fn harness() -> Harness {
             commands::remove_lock_password,
             commands::lock_app,
             commands::unlock_app,
+            commands::open_release_page,
             commands::export_config,
             commands::preview_config_import,
             commands::import_config,
@@ -1136,6 +1137,7 @@ fn launches_at_login_and_reports_updates() {
     // are not available.
     let state = h.ok("get_state", json!({}));
     assert_eq!(state["updates"]["supported"], false);
+    assert_eq!(state["updates"]["checks"], false);
     assert!(state["updates"]["currentVersion"].is_string());
     assert_eq!(
         h.error_code("check_for_updates", json!({})),
@@ -1143,6 +1145,10 @@ fn launches_at_login_and_reports_updates() {
     );
     assert_eq!(
         h.error_code("install_update", json!({})),
+        "updates_unsupported"
+    );
+    assert_eq!(
+        h.error_code("open_release_page", json!({})),
         "updates_unsupported"
     );
 }

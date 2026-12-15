@@ -1273,6 +1273,14 @@ pub async fn install_update<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) 
     updates::install(&app).await
 }
 
+/// Opens the page of the latest release, for builds a package manager
+/// updates.
+#[tauri::command]
+pub fn open_release_page<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> AppResult<()> {
+    ensure_main(&webview)?;
+    updates::open_release_page(&app)
+}
+
 /// Saves the configuration (without sessions) to the downloads folder and
 /// returns the path of the file written.
 #[tauri::command]

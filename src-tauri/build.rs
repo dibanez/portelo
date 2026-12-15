@@ -52,6 +52,7 @@ const APP_COMMANDS: &[&str] = &[
     "remove_lock_password",
     "lock_app",
     "unlock_app",
+    "open_release_page",
     "export_config",
     "preview_config_import",
     "import_config",

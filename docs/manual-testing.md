@@ -111,12 +111,12 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 
 1. *Settings* → *Open Portelo when you log in*, then log out and in: Portelo is in the tray with its window closed (on GNOME without the AppIndicator extension, the window opens). Turn it off: `~/.config/autostart/portelo.desktop` is gone.
 2. With the AppImage of a release older than the latest one, *Settings* → *Check now* finds the new version and the bar above the content offers *Install and restart*; after it, *Settings* shows the new version.
-3. With a `.deb` install, the automatic check is greyed out and says the package manager updates it.
+3. With the `.deb` of a release older than the latest one, *Settings* → *Check now* finds the new version and the bar above the content says to download the new package, with *Descargar* opening the latest release in the browser (no *Install and restart*).
 
 ## 15. Flatpak and Snap
 
 1. Install the `.flatpak` of a release (`flatpak install --user portelo_*.flatpak`) and run it: services load, sign-in popups open, a download lands in the downloads folder, the tray icon appears and a call can use the microphone and camera.
-2. In the Flatpak, *Open Portelo when you log in* asks the Background portal (GNOME shows a prompt the first time); after logging out and in, Portelo is running. *Check now* is greyed out.
+2. In the Flatpak, *Open Portelo when you log in* asks the Background portal (GNOME shows a prompt the first time); after logging out and in, Portelo is running. With an older release, *Check now* finds the new version and the bar says to update it from the software store or with `flatpak update` (`snap refresh portelo` in the Snap).
 3. Install the `.snap` (`sudo snap install --dangerous portelo_*.snap`) and repeat step 1; with launch at login on, `~/snap/portelo/current/.config/autostart/portelo.desktop` exists and Portelo starts at login.
 
 ## 16. Export and import

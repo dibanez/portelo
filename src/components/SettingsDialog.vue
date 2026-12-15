@@ -38,6 +38,8 @@ const checkUpdates = ref(config?.checkUpdates ?? true);
 const focusMinutes = ref(config?.focusMinutes ?? 25);
 const breakMinutes = ref(config?.breakMinutes ?? 5);
 const updates = computed(() => store.state.updates);
+/** The build looks for new versions, to install them or to announce them. */
+const looksForUpdates = computed(() => updates.value.supported || !!updates.value.checks);
 /** Result of "check now": a message, or null before checking. */
 const updateCheck = ref<string | null>(null);
 const checking = ref(false);
@@ -341,13 +343,13 @@ onMounted(refreshMemory);
       </label>
 
       <div class="space-y-2" data-updates>
-        <label class="flex items-start gap-3" :class="{ 'opacity-60': !updates.supported }">
+        <label class="flex items-start gap-3" :class="{ 'opacity-60': !looksForUpdates }">
           <input
             v-model="checkUpdates"
             type="checkbox"
             data-field="check-updates"
             class="mt-1 size-4 accent-sea-deep"
-            :disabled="!updates.supported"
+            :disabled="!looksForUpdates"
           />
           <span>
             <span class="block text-sm font-medium text-navy-800">{{ t("Buscar actualizaciones automáticamente") }}</span>
@@ -355,7 +357,9 @@ onMounted(refreshMemory);
               {{
                 updates.supported
                   ? t("Una vez al día. Las actualizaciones van firmadas y se instalan cuando tú lo decides.")
-                  : t("Esta copia de Portelo se actualiza con su gestor de paquetes (o es una versión de desarrollo).")
+                  : updates.checks
+                    ? t("Una vez al día, y te avisa cuando hay una versión nueva. La instala tu gestor de paquetes.")
+                    : t("Esta versión de desarrollo no busca actualizaciones.")
               }}
             </span>
           </span>
@@ -363,7 +367,7 @@ onMounted(refreshMemory);
         <div class="flex items-center justify-between gap-3 pl-7 text-xs text-navy-700">
           <span>{{ t("Versión {version}", { version: updates.currentVersion }) }}</span>
           <button
-            v-if="updates.supported"
+            v-if="looksForUpdates"
             type="button"
             class="shrink-0 rounded-lg px-2.5 py-1 font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100 disabled:opacity-60"
             :disabled="checking"

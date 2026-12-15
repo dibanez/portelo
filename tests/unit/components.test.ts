@@ -1046,12 +1046,23 @@ describe("SettingsDialog", () => {
     expect(store.state.config?.launchAtLogin).toBe(true);
   });
 
-  it("explains that a packaged copy is updated by its package manager", async () => {
+  it("explains that a development build does not look for updates", async () => {
     const dialog = await open();
     expect(dialog.find('[data-field="check-updates"]').attributes("disabled")).toBeDefined();
-    expect(dialog.find("[data-updates]").text()).toContain("gestor de paquetes");
+    expect(dialog.find("[data-updates]").text()).toContain("no busca actualizaciones");
     expect(dialog.find("[data-updates]").text()).toContain("Versión 0.1.0");
     expect(dialog.findAll("button").some((b) => b.text() === "Buscar ahora")).toBe(false);
+  });
+
+  it("looks for new versions of a packaged copy, which its package manager installs", async () => {
+    await start((b) => (b.updates = { currentVersion: "0.1.0", supported: false, checks: true, package: "flatpak" }));
+    const dialog = await open();
+    expect(dialog.find('[data-field="check-updates"]').attributes("disabled")).toBeUndefined();
+    expect(dialog.find("[data-updates]").text()).toContain("La instala tu gestor de paquetes.");
+    backend.nextUpdate = { version: "0.2.0" };
+    await dialog.findAll("button").find((b) => b.text() === "Buscar ahora")!.trigger("click");
+    await flush();
+    expect(dialog.find("[data-update-check]").text()).toBe("Portelo 0.2.0 está disponible.");
   });
 
   it("checks for updates on demand", async () => {
@@ -1547,6 +1558,29 @@ describe("UpdateBar", () => {
     backend.emit("update-available", { version: "0.3.0" });
     await flush();
     expect(bar.text()).toContain("Portelo 0.3.0 está disponible.");
+  });
+
+  it("tells a packaged copy how to update and opens the release page", async () => {
+    const cases = [
+      ["system", "Descarga el paquete nuevo", "Descargar"],
+      ["flatpak", "flatpak update", "Ver novedades"],
+      ["snap", "snap refresh portelo", "Ver novedades"],
+    ] as const;
+    for (const [pkg, how, action] of cases) {
+      await start(
+        (b) =>
+          (b.updates = { currentVersion: "0.1.0", supported: false, checks: true, package: pkg, available: { version: "0.2.0" } }),
+      );
+      const UpdateBar = await component("UpdateBar");
+      const bar = track(mount(UpdateBar));
+      expect(bar.text()).toContain("Portelo 0.2.0 está disponible.");
+      expect(bar.find("[data-update-how]").text()).toContain(how);
+      expect(bar.findAll("button").some((b) => b.text() === "Instalar y reiniciar")).toBe(false);
+      await bar.findAll("button").find((b) => b.text() === action)!.trigger("click");
+      await flush();
+      expect(backend.callsTo("open_release_page")).toHaveLength(1);
+      expect(backend.callsTo("install_update")).toHaveLength(0);
+    }
   });
 
   it("stays hidden without an update", async () => {

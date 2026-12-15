@@ -60,6 +60,7 @@
     "allow-remove-lock-password",
     "allow-lock-app",
     "allow-unlock-app",
+    "allow-open-release-page",
     "allow-export-config",
     "allow-preview-config-import",
     "allow-import-config",
