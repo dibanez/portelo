@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-duplicate-service"
+description = "Enables the duplicate_service command without any pre-configured scope."
+commands.allow = ["duplicate_service"]
+
+[[permission]]
+identifier = "deny-duplicate-service"
+description = "Denies the duplicate_service command without any pre-configured scope."
+commands.deny = ["duplicate_service"]

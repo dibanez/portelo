@@ -18,6 +18,7 @@ const emit = defineEmits<{
   addService: [workspaceId: string | null];
   editService: [service: Service];
   removeService: [service: Service];
+  clearServiceData: [service: Service];
   createWorkspace: [];
   editWorkspace: [workspace: Workspace];
   removeWorkspace: [workspace: Workspace];
@@ -544,6 +545,16 @@ onBeforeUnmount(() => {
         <AppIcon :name="store.state.config?.doNotDisturb ? 'bellOff' : 'bell'" />
       </button>
       <button
+        v-if="store.state.lock.enabled"
+        class="flex size-10 shrink-0 items-center justify-center rounded-xl text-navy-300 transition hover:bg-navy-700 hover:text-white"
+        :title="t('Bloquear Portelo')"
+        :aria-label="t('Bloquear Portelo')"
+        data-action="lock"
+        @click="store.lock()"
+      >
+        <AppIcon name="lock" />
+      </button>
+      <button
         class="flex size-10 shrink-0 items-center justify-center rounded-xl text-navy-300 transition hover:bg-navy-700 hover:text-white"
         :title="t('Ajustes')"
         :aria-label="t('Ajustes')"
@@ -642,6 +653,9 @@ onBeforeUnmount(() => {
         <button class="menu-item" role="menuitem" @click="menuAction(() => emit('editService', menuService!))">
           <AppIcon name="edit" :size="16" /> {{ t("Editar") }}
         </button>
+        <button class="menu-item" role="menuitem" data-action="duplicate-service" @click="menuAction(() => store.duplicateService(menuService!.id))">
+          <AppIcon name="copy" :size="16" /> {{ t("Duplicar") }}
+        </button>
         <button class="menu-item" role="menuitem" @click="menuAction(() => store.moveService(menuService!.id, -1))">
           <AppIcon name="up" :size="16" /> {{ t("Subir") }}
         </button>
@@ -689,6 +703,16 @@ onBeforeUnmount(() => {
           @click="menuAction(() => store.setDisabled(menuService!.id, !menuService!.disabled))"
         >
           <AppIcon name="block" :size="16" /> {{ menuService.disabled ? t("Activar servicio") : t("Desactivar servicio") }}
+        </button>
+        <button
+          v-if="!menuService.disabled"
+          class="menu-item"
+          role="menuitem"
+          :title="t('Cierra la sesión y borra cookies, caché y datos guardados de este servicio')"
+          data-action="clear-service-data"
+          @click="menuAction(() => emit('clearServiceData', menuService!))"
+        >
+          <AppIcon name="eraser" :size="16" /> {{ t("Borrar datos…") }}
         </button>
         <button class="menu-item text-clay" role="menuitem" @click="menuAction(() => emit('removeService', menuService!))">
           <AppIcon name="trash" :size="16" /> {{ t("Eliminar…") }}

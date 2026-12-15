@@ -86,6 +86,13 @@ const trustedCertificates = computed(
 /** A current desktop browser, for services that turn away unknown ones. */
 const CHROME_USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+/** Custom CSS and JavaScript (editing only); empty means none. */
+const customCss = ref(props.service?.customCss ?? "");
+const customJs = ref(props.service?.customJs ?? "");
+const customCodeError = ref<string | null>(null);
+const CSS_EXAMPLE = ".banner { display: none; }";
+const customCodeOpen = ref(!!(props.service?.customCss || props.service?.customJs));
+watch([customCss, customJs], () => (customCodeError.value = null));
 watch(proxy, () => (proxyError.value = null));
 watch(userAgent, () => (userAgentError.value = null));
 
@@ -159,7 +166,7 @@ async function checkUrl() {
 }
 
 async function submit() {
-  nameError.value = urlError.value = formError.value = proxyError.value = userAgentError.value = null;
+  nameError.value = urlError.value = formError.value = proxyError.value = userAgentError.value = customCodeError.value = null;
   if (urlMode.value === "site" && !site.value.trim()) {
     urlError.value = t("Escribe el nombre del sitio ({example}).", { example: t(entry.value?.site?.placeholder ?? "") });
     return;
@@ -176,6 +183,9 @@ async function submit() {
       // First, so an invalid proxy stops the save before anything changes.
       if (proxy.value.trim() !== (props.service.proxy ?? "") || userAgent.value.trim() !== (props.service.userAgent ?? "")) {
         await store.setNetwork(props.service.id, proxy.value, userAgent.value);
+      }
+      if (customCss.value.trim() !== (props.service.customCss ?? "") || customJs.value.trim() !== (props.service.customJs ?? "")) {
+        await store.setCustomCode(props.service.id, customCss.value, customJs.value);
       }
       await store.updateService(props.service.id, input);
       if (mediaPermission.value !== (props.service.mediaPermission ?? "ask")) {
@@ -195,6 +205,9 @@ async function submit() {
     } else if (code === "user_agent_invalid") {
       userAgentError.value = errorMessage(e);
       networkOpen.value = true;
+    } else if (code === "custom_code_too_long") {
+      customCodeError.value = errorMessage(e);
+      customCodeOpen.value = true;
     }
     else formError.value = errorMessage(e);
   } finally {
@@ -436,6 +449,42 @@ async function submit() {
             </ul>
             <span class="mt-1 block text-xs text-mist-400">{{ t("Al quitar uno, deja de aceptarse cuando reinicies Portelo.") }}</span>
           </div>
+        </div>
+      </details>
+
+      <details
+        v-if="editing && service"
+        :open="customCodeOpen"
+        class="rounded-xl border border-mist-200 px-3 py-2"
+        @toggle="customCodeOpen = ($event.target as HTMLDetailsElement).open"
+      >
+        <summary class="cursor-pointer text-sm font-medium text-navy-800" data-field="custom-code">{{ t("CSS y JavaScript propios") }}</summary>
+        <div class="mt-3 space-y-4 pb-1">
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("CSS") }}</span>
+            <textarea
+              v-model="customCss"
+              data-field="custom-css"
+              rows="4"
+              spellcheck="false"
+              :placeholder="CSS_EXAMPLE"
+              class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 font-mono text-[12px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-medium text-navy-800">{{ t("JavaScript") }}</span>
+            <textarea
+              v-model="customJs"
+              data-field="custom-js"
+              rows="4"
+              spellcheck="false"
+              class="w-full rounded-xl border border-mist-200 bg-surface px-3 py-2 font-mono text-[12px] outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+            />
+          </label>
+          <p v-if="customCodeError" class="text-sm text-clay" role="alert">{{ customCodeError }}</p>
+          <p v-else class="text-xs leading-relaxed text-mist-400">
+            {{ t("Se añaden a las páginas del servicio en su propio dominio, y la página se recarga al guardar. Pega aquí solo código que entiendas: el JavaScript puede leer y cambiar todo lo que haces en el servicio.") }}
+          </p>
         </div>
       </details>
 

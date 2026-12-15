@@ -4,9 +4,11 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import AppIcon from "./components/AppIcon.vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import ContentStage from "./components/ContentStage.vue";
+import ClearServiceDataDialog from "./components/ClearServiceDataDialog.vue";
 import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
 import DeleteWorkspaceDialog from "./components/DeleteWorkspaceDialog.vue";
 import DownloadsBar from "./components/DownloadsBar.vue";
+import LockScreen from "./components/LockScreen.vue";
 import PermissionBar from "./components/PermissionBar.vue";
 import QuickSwitcher from "./components/QuickSwitcher.vue";
 import ReminderBar from "./components/ReminderBar.vue";
@@ -25,6 +27,7 @@ type Dialog =
   | { kind: "deleteWorkspace"; workspace: Workspace }
   | { kind: "service"; service: Service | null; workspaceId?: string | null }
   | { kind: "delete"; service: Service }
+  | { kind: "clearData"; service: Service }
   | { kind: "settings" };
 
 const dialog = ref<Dialog | null>(null);
@@ -51,6 +54,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       @add-service="(workspaceId) => (dialog = { kind: 'service', service: null, workspaceId })"
       @edit-service="(service) => (dialog = { kind: 'service', service })"
       @remove-service="(service) => (dialog = { kind: 'delete', service })"
+      @clear-service-data="(service) => (dialog = { kind: 'clearData', service })"
       @create-workspace="dialog = { kind: 'workspace', workspace: null }"
       @edit-workspace="(workspace) => (dialog = { kind: 'workspace', workspace })"
       @remove-workspace="(workspace) => (dialog = { kind: 'deleteWorkspace', workspace })"
@@ -94,5 +98,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <SettingsDialog v-if="dialog?.kind === 'settings'" @close="dialog = null" />
     <RemindersDialog v-if="store.state.remindersOpen && !dialog" @close="store.state.remindersOpen = false" />
     <DeleteServiceDialog v-if="dialog?.kind === 'delete'" :service="dialog.service" @close="dialog = null" />
+    <ClearServiceDataDialog v-if="dialog?.kind === 'clearData'" :service="dialog.service" @close="dialog = null" />
+    <LockScreen v-if="store.state.lock.locked" />
   </div>
 </template>

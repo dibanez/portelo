@@ -28,6 +28,8 @@ base64 = "0.22"
 tokio = { version = "1", features = ["net", "time"] }
 tauri-plugin-single-instance = "2"
 sha2 = "0.10"
+# The hash of the password that locks Portelo.
+argon2 = "0.5"
 tauri-plugin-updater = "2"
 # Local dates and times: notification hours, pomodoro and reminders.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -52,9 +54,15 @@ notify-rust = "4"
 # The versions wry uses, so the WebKit objects Tauri hands over match.
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSKeyValueCoding", "NSObject", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLError", "NSURLProtectionSpace", "NSURLSession", "NSValue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSDate", "NSDictionary", "NSError", "NSKeyValueCoding", "NSObject", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLError", "NSURLProtectionSpace", "NSURLSession", "NSValue"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentWorld", "WKFindConfiguration", "WKFindResult", "WKFrameInfo", "WKNavigation", "WKNavigationDelegate", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 [dev-dependencies]
 tauri = { version = "2.12", features = ["unstable", "tray-icon", "test"] }
+
+# Hashing the lock password takes seconds without optimizations.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

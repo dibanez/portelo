@@ -81,6 +81,10 @@ pub struct ExportedService {
     pub proxy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_css: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_js: Option<String>,
     /// Icon chosen by the user, as a data URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -139,6 +143,13 @@ pub enum SensitiveOption {
     Media { service: String, origin: String },
     /// Sends its traffic through this proxy.
     Proxy { service: String, proxy: String },
+    /// Adds its own CSS or JavaScript to the service's pages, where it can
+    /// read and change everything the user does there.
+    CustomCode {
+        service: String,
+        css: bool,
+        js: bool,
+    },
 }
 
 fn sensitive_options(service: &ExportedService) -> Vec<SensitiveOption> {
@@ -167,6 +178,13 @@ fn sensitive_options(service: &ExportedService) -> Vec<SensitiveOption> {
         options.push(SensitiveOption::Proxy {
             service: name(),
             proxy: proxy.clone(),
+        });
+    }
+    if service.custom_css.is_some() || service.custom_js.is_some() {
+        options.push(SensitiveOption::CustomCode {
+            service: name(),
+            css: service.custom_css.is_some(),
+            js: service.custom_js.is_some(),
         });
     }
     options
@@ -207,6 +225,8 @@ pub fn export(config: &AppConfig, data_dir: &Path) -> ExportFile {
                     trusted_certificates: s.trusted_certificates.clone(),
                     proxy: s.proxy.clone(),
                     user_agent: s.user_agent.clone(),
+                    custom_css: s.custom_css.clone(),
+                    custom_js: s.custom_js.clone(),
                     icon: custom.get(&s.id).cloned(),
                 })
                 .collect(),
@@ -331,6 +351,14 @@ fn check_service(service: &mut ExportedService) -> AppResult<()> {
     };
     service.user_agent = match service.user_agent.take() {
         Some(agent) => normalize_user_agent(&agent)?,
+        None => None,
+    };
+    service.custom_css = match service.custom_css.take() {
+        Some(css) => crate::customize::normalize(&css)?,
+        None => None,
+    };
+    service.custom_js = match service.custom_js.take() {
+        Some(js) => crate::customize::normalize(&js)?,
         None => None,
     };
     if let Some(icon) = &service.icon {
@@ -464,6 +492,8 @@ pub fn apply(
                 proxy: service.proxy.clone().filter(|_| keep_sensitive),
                 user_agent: service.user_agent.clone(),
                 notify_during_focus: false,
+                custom_css: service.custom_css.clone().filter(|_| keep_sensitive),
+                custom_js: service.custom_js.clone().filter(|_| keep_sensitive),
             });
             summary.services += 1;
         }
@@ -541,6 +571,7 @@ mod tests {
         chat.proxy = Some("socks5://127.0.0.1:1080".into());
         let mut panel = service("Panel", "https://panel.lan/", &work.id);
         panel.trust_certificate("panel.lan", FINGERPRINT);
+        panel.custom_js = Some("document.title = 'Panel';".into());
         panel.zoom = Some(1.25);
         config.services = vec![chat, panel.clone()];
         config.theme = Theme::Dark;
@@ -568,6 +599,8 @@ mod tests {
             proxy: None,
             user_agent: None,
             notify_during_focus: false,
+            custom_css: None,
+            custom_js: None,
         }
     }
 
@@ -619,6 +652,11 @@ mod tests {
                     host: "panel.lan".into(),
                     fingerprint: FINGERPRINT.into()
                 },
+                SensitiveOption::CustomCode {
+                    service: "Panel".into(),
+                    css: false,
+                    js: true
+                },
             ]
         );
         assert_eq!(images.logos.len(), 1);
@@ -634,6 +672,10 @@ mod tests {
             .unwrap()
             .clone();
         assert!(panel.trusts_certificate("panel.lan", FINGERPRINT));
+        assert_eq!(
+            panel.custom_js.as_deref(),
+            Some("document.title = 'Panel';")
+        );
 
         // Importing the same file again adds nothing.
         let (again, _) = apply(&mut target, &file, true);
@@ -656,11 +698,12 @@ mod tests {
         let mut target = AppConfig::default();
         let (summary, _) = apply(&mut target, &file, false);
         // They are still listed, so the user knows what was left out.
-        assert_eq!(summary.sensitive.len(), 3);
+        assert_eq!(summary.sensitive.len(), 4);
         for service in &target.services {
             assert!(service.trusted_certificates.is_empty());
             assert_eq!(service.media_permission, MediaPermission::Ask);
             assert_eq!(service.proxy, None);
+            assert_eq!(service.custom_js, None);
         }
         let _ = fs::remove_dir_all(dir);
     }
@@ -692,6 +735,8 @@ mod tests {
                 "trustedCertificates": [{ "host": "a.example", "fingerprint": "nope" }] }),
             serde_json::json!({ "name": "A", "url": "https://a.example", "icon": "data:text/html;base64,PGI+" }),
             serde_json::json!({ "name": "A", "url": "https://a.example", "mediaOrigin": "about:blank" }),
+            serde_json::json!({ "name": "A", "url": "https://a.example",
+                "customCss": "x".repeat(crate::customize::MAX_CUSTOM_BYTES + 1) }),
         ] {
             assert!(parse(&file_with(bad.clone())).is_err(), "accepted {bad}");
         }

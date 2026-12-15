@@ -80,6 +80,13 @@ pub struct Service {
     /// It may notify during the focus time of a pomodoro.
     #[serde(default, skip_serializing_if = "is_false")]
     pub notify_during_focus: bool,
+    /// Style sheet added to the pages of the service's own origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_css: Option<String>,
+    /// Script run in the pages of the service's own origin, once their
+    /// document is parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_js: Option<String>,
 }
 
 impl Service {
@@ -656,6 +663,8 @@ pub(crate) mod tests {
             proxy: None,
             user_agent: None,
             notify_during_focus: false,
+            custom_css: None,
+            custom_js: None,
         }
     }
 

@@ -31,6 +31,7 @@ import type {
   Download,
   FocusStatus,
   ImportSummary,
+  LockStatus,
   MediaPermission,
   NavigationState,
   NotificationHours,
@@ -89,6 +90,8 @@ const state = reactive({
   dismissedDownloads: [] as number[],
   /** The pomodoro in progress, if any. */
   focus: null as FocusStatus | null,
+  /** Whether a password is set, and whether Portelo is locked. */
+  lock: { enabled: false, locked: false } as LockStatus,
   /** The current time, updated every second for countdowns and hours. */
   now: Date.now(),
   /** The reminders panel is open. */
@@ -213,6 +216,7 @@ function applyState(next: AppState) {
   state.systemLanguage = next.systemLanguage ?? "es";
   if (next.updates) state.updates = next.updates;
   state.focus = next.focus ?? null;
+  if (next.lock) state.lock = next.lock;
 }
 
 function upsertDownload(download: Download) {
@@ -228,6 +232,8 @@ function resetFind() {
 }
 
 async function showService(id: string | null) {
+  // Nothing of a service shows while locked; unlocking shows it.
+  if (state.lock.locked) return;
   if (id && !state.views[id]) state.opening = id;
   try {
     state.config = await api.showService(id, currentBounds());
@@ -492,6 +498,60 @@ export const store = {
     await attempt(() => api.retryService(id, currentBounds()));
   },
 
+  /** Adds a copy of a service after it, named like a second account ("Slack 2"), and shows it. */
+  async duplicateService(id: string) {
+    const original = state.config?.services.find((s) => s.id === id);
+    if (!original) return;
+    const taken = new Set(servicesOf(original.workspaceId).map((s) => s.name.toLowerCase()));
+    const base = original.name.replace(/ \d+$/, "");
+    let n = 2;
+    while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
+    const copy = await attempt(() => api.duplicateService(id, `${base} ${n}`));
+    if (!copy) return;
+    // The backend copied the icons too.
+    if (state.icons[id]) state.icons[copy.id] = state.icons[id];
+    if (state.customIcons[id]) state.customIcons[copy.id] = state.customIcons[id];
+    await showService(copy.id);
+  },
+
+  /**
+   * Clears what a service stored (it signs out) and opens it again, showing
+   * it first if it is not loaded. Throws so the dialog can show why.
+   */
+  async clearServiceData(id: string) {
+    if (!state.views[id]) await showService(id);
+    await api.clearServiceData(id);
+  },
+
+  async setCustomCode(id: string, css: string, js: string) {
+    state.config = await api.setServiceCustomCode(id, css, js);
+  },
+
+  /** Sets or changes the lock password; throws so the form can show why. */
+  async setLockPassword(current: string | null, password: string) {
+    state.lock = await api.setLockPassword(current, password);
+  },
+
+  async removeLockPassword(current: string) {
+    state.lock = await api.removeLockPassword(current);
+  },
+
+  async lock() {
+    const status = await attempt(() => api.lockApp());
+    if (status) {
+      state.lock = status;
+      state.quickSwitch = false;
+      state.remindersOpen = false;
+      resetFind();
+    }
+  },
+
+  /** Throws on a wrong password, for the lock screen to say so. */
+  async unlock(password: string) {
+    state.lock = await api.unlockApp(password);
+    await showService(activeServiceId.value);
+  },
+
   async unload(id: string) {
     await attempt(() => api.unloadService(id));
   },
@@ -502,8 +562,8 @@ export const store = {
 
   /** Runs a keyboard shortcut, from the UI or forwarded from a service. */
   async runShortcut(action: ShortcutAction): Promise<void> {
-    // Dialogs keep the keyboard to themselves.
-    if (state.overlays > 0) return;
+    // Dialogs keep the keyboard to themselves, and the lock screen everything.
+    if (state.overlays > 0 || state.lock.locked) return;
     const workspace = /^workspace:(\d)$/.exec(action);
     if (workspace) {
       const target = workspaces.value[Number(workspace[1]) - 1];

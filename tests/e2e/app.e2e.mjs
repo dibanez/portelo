@@ -497,6 +497,80 @@ test("lets services notify without asking, also after a restart", async () => {
   assert.equal(await initialSince(before, "after a restart"), "granted");
 });
 
+test("adds custom code, clears a service's data, duplicates it and locks Portelo", async () => {
+  const loadSince = (before) =>
+    waitUntil(() => reports.slice(before).find((r) => r.instance === "C" && r.load), "the custom code page to load");
+  let before = reports.length;
+  await addService("Propio", `${pageBase}/custom.html?instance=C`);
+  let page = await loadSince(before);
+  assert.equal(page.stored, "new");
+  assert.equal(page.script, "none");
+
+  // The custom code is added and the page loads again with it.
+  before = reports.length;
+  await (await session.waitFor('[aria-label="Opciones de Propio"]')).click();
+  await (await session.waitFor("//button[@role='menuitem'][contains(., 'Editar')]", { using: "xpath" })).click();
+  await (await session.waitFor('[data-field="custom-code"]')).click();
+  await (await session.waitFor('[data-field="custom-css"]')).type("#result { color: rgb(1, 2, 3) }");
+  await (await session.waitFor('[data-field="custom-js"]')).type("window.porteloCustom = 'ran';");
+  await (await session.button("Guardar cambios")).click();
+  page = await loadSince(before);
+  assert.equal(page.stored, "kept");
+  assert.equal(page.color, "rgb(1,2,3)");
+  assert.equal(page.script, "ran");
+
+  // Clearing its data forgets what the page stored, and keeps the custom code.
+  before = reports.length;
+  await (await session.waitFor('[aria-label="Opciones de Propio"]')).click();
+  await (await session.waitFor('[data-action="clear-service-data"]')).click();
+  await (await session.button("Borrar datos")).click();
+  page = await loadSince(before);
+  assert.equal(page.stored, "new");
+  assert.equal(page.script, "ran");
+
+  // The copy has the same options and a session of its own.
+  before = reports.length;
+  await (await session.waitFor('[aria-label="Opciones de Propio"]')).click();
+  await (await session.waitFor('[data-action="duplicate-service"]')).click();
+  page = await loadSince(before);
+  assert.equal(page.stored, "new");
+  assert.equal(page.script, "ran");
+  const copy = config().services.find((s) => s.name === "Propio 2");
+  assert.equal(copy.customCss, "#result { color: rgb(1, 2, 3) }");
+
+  // Locking hides the services until the password is typed, also after a restart.
+  await (await session.waitFor('[aria-label="Ajustes"]')).click();
+  await (await session.waitFor('[data-action="lock-password"]')).click();
+  await (await session.waitFor('[data-field="lock-password"]')).type("e2e-pass");
+  await (await session.waitFor('[data-field="lock-repeat"]')).type("e2e-pass");
+  await (await session.waitFor('[data-action="save-lock-password"]')).click();
+  await session.waitForText("Contraseña guardada.");
+  await session.key("\uE00C");
+  await (await session.waitFor('[data-action="lock"]')).click();
+  await session.waitFor("[data-lock-screen]");
+  await quit();
+  before = reports.length;
+  await launch();
+  await session.waitFor("[data-lock-screen]");
+  await sleep(1500);
+  assert.equal(reports.slice(before).find((r) => r.instance === "C"), undefined, "no service loads while locked");
+  await (await session.waitFor('[data-field="unlock-password"]')).type("wrong");
+  await session.key("\uE007");
+  await session.waitForText("La contraseña no es correcta.", 10000);
+  await (await session.waitFor('[data-field="unlock-password"]')).type("e2e-pass");
+  await session.key("\uE007");
+  await loadSince(before);
+  assert.equal(await session.execute("return !!document.querySelector('[data-lock-screen]')"), false);
+
+  // Leave no password for the other tests.
+  await (await session.waitFor('[aria-label="Ajustes"]')).click();
+  await (await session.waitFor('[data-action="lock-password"]')).click();
+  await (await session.waitFor('[data-field="lock-current"]')).type("e2e-pass");
+  await (await session.waitFor('[data-action="remove-lock-password"]')).click();
+  await session.waitForText("Contraseña quitada.");
+  await session.key("\uE00C");
+});
+
 test("switches to any service with Ctrl+K", async () => {
   await session.ctrl("k");
   await (await session.waitFor('input[aria-label="Buscar servicio"]')).type("histor");
@@ -519,19 +593,25 @@ test("reorders workspaces and moves a service by dragging", async (t) => {
   const service = config().services.find((s) => s.name === "Historial");
   const target = config().workspaces.find((w) => w.id !== service.workspaceId);
   // The sidebar list scrolls: bring the row and the workspace into view
-  // together, and check both are inside it before dragging.
+  // together, and check both are inside it before dragging. A scroll still
+  // settling from the first drag can undo ours: wait until it stays.
   const source = '[aria-label="Opciones de Historial"]';
   const drop = `aside [aria-label="${target.name}"]`;
-  const layout = await session.execute(
-    `const list = document.querySelector("[data-sidebar-list]");
-     const rect = (s) => document.querySelector(s).getBoundingClientRect();
-     const tops = [...arguments].map((s) => rect(s).top);
-     list.scrollTop += Math.min(...tops) - list.getBoundingClientRect().top - 8;
-     const box = list.getBoundingClientRect();
-     return [...arguments].map((s) => { const r = rect(s); return [r.top, r.bottom, box.top, box.bottom]; });`,
-    [source, drop],
-  );
-  for (const [top, bottom, listTop, listBottom] of layout) {
+  const listScroll = () => session.execute("return document.querySelector('[data-sidebar-list]').scrollTop");
+  const layout = await waitUntil(async () => {
+    const measured = await session.execute(
+      `const list = document.querySelector("[data-sidebar-list]");
+       const rect = (s) => document.querySelector(s).getBoundingClientRect();
+       const tops = [...arguments].map((s) => rect(s).top);
+       list.scrollTop += Math.min(...tops) - list.getBoundingClientRect().top - 8;
+       const box = list.getBoundingClientRect();
+       return { scrollTop: list.scrollTop, ends: [...arguments].map((s) => { const r = rect(s); return [r.top, r.bottom, box.top, box.bottom]; }) };`,
+      [source, drop],
+    );
+    await sleep(300);
+    return (await listScroll()) === measured.scrollTop ? measured : undefined;
+  }, "the sidebar list to stay scrolled");
+  for (const [top, bottom, listTop, listBottom] of layout.ends) {
     assert.ok(top >= listTop && bottom <= listBottom, `drag ends not both visible: ${JSON.stringify(layout)}`);
   }
   const [sx, sy] = await screenCenter(source);

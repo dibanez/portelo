@@ -329,6 +329,32 @@ describe("ServiceDialog", () => {
     expect(dialog.emitted("close")).toHaveLength(1);
   });
 
+  it("saves custom CSS and JavaScript only when they change", async () => {
+    const dialog = await open(store.servicesOf("w1")[0]);
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_service_custom_code")).toEqual([]);
+
+    const again = await open(store.servicesOf("w1")[0]);
+    await again.find('[data-field="custom-css"]').setValue(" .ad { display: none } ");
+    await again.find("form").trigger("submit");
+    await flush();
+    expect(backend.callsTo("set_service_custom_code")).toEqual([{ id: "a", css: " .ad { display: none } ", js: "" }]);
+    expect(store.servicesOf("w1")[0]?.customCss).toBe(".ad { display: none }");
+  });
+
+  it("opens the custom code section when the service has some, and shows why it is too long", async () => {
+    await start((b) => (b.config.services[0]!.customJs = "console.log(1)"));
+    const dialog = await open(store.servicesOf("w1")[0]);
+    const details = dialog.findAll("details").find((d) => d.find('[data-field="custom-code"]').exists());
+    expect((details?.element as HTMLDetailsElement).open).toBe(true);
+    await dialog.find('[data-field="custom-css"]').setValue("x".repeat(70000));
+    await dialog.find("form").trigger("submit");
+    await flush();
+    expect(dialog.text()).toContain("64 KB");
+    expect(dialog.emitted("close")).toBeUndefined();
+  });
+
   it("shows why a proxy is not valid and saves nothing", async () => {
     const dialog = await open(store.servicesOf("w1")[0]);
     await dialog.find('[data-field="proxy"]').setValue("ftp://proxy");
@@ -463,6 +489,57 @@ describe("DeleteServiceDialog", () => {
     await flush();
     expect(backend.callsTo("delete_service")).toEqual([{ id: "a" }]);
     expect(dialog.emitted("close")).toHaveLength(1);
+  });
+});
+
+describe("ClearServiceDataDialog", () => {
+  it("loads the service first, then clears its data", async () => {
+    const ClearServiceDataDialog = await component("ClearServiceDataDialog");
+    const dialog = track(mount(ClearServiceDataDialog, { props: { service: store.servicesOf("w1")[1] }, attachTo: document.body }));
+    expect(dialog.text()).toContain("B");
+    await dialog.findAll("button").at(-1)?.trigger("click");
+    await flush();
+    expect(backend.callsTo("show_service").at(-1)).toMatchObject({ id: "b" });
+    expect(backend.callsTo("clear_service_data")).toEqual([{ id: "b" }]);
+    expect(dialog.emitted("close")).toHaveLength(1);
+  });
+
+  it("stays open with the reason when it fails", async () => {
+    store.state.views.a = { state: "loaded" };
+    backend.failures.clear_service_data = { code: "webview_error", message: "" };
+    const ClearServiceDataDialog = await component("ClearServiceDataDialog");
+    const dialog = track(mount(ClearServiceDataDialog, { props: { service: store.servicesOf("w1")[0] }, attachTo: document.body }));
+    await dialog.findAll("button").at(-1)?.trigger("click");
+    await flush();
+    expect(dialog.find('[role="alert"]').text()).toBe("No se pudo mostrar el servicio.");
+    expect(dialog.emitted("close")).toBeUndefined();
+  });
+});
+
+describe("LockScreen", () => {
+  it("unlocks with the right password and shows the service again", async () => {
+    await start((b) => {
+      b.lockPassword = "1234";
+      b.locked = true;
+    });
+    expect(store.state.lock).toEqual({ enabled: true, locked: true });
+    // Nothing of a service is shown while locked.
+    await store.openInitialService();
+    expect(backend.callsTo("show_service")).toEqual([]);
+
+    const LockScreen = await component("LockScreen");
+    const screen = track(mount(LockScreen, { attachTo: document.body }));
+    await screen.find('[data-field="unlock-password"]').setValue("0000");
+    await screen.find("form").trigger("submit");
+    await flush();
+    expect(screen.find('[role="alert"]').text()).toBe("La contraseña no es correcta.");
+    expect((screen.find('[data-field="unlock-password"]').element as HTMLInputElement).value).toBe("");
+
+    await screen.find('[data-field="unlock-password"]').setValue("1234");
+    await screen.find("form").trigger("submit");
+    await flush();
+    expect(store.state.lock.locked).toBe(false);
+    expect(backend.callsTo("show_service").at(-1)).toMatchObject({ id: "a" });
   });
 });
 
@@ -654,6 +731,43 @@ describe("AppSidebar", () => {
     expect(store.state.overlays).toBe(0);
   });
 
+  it("duplicates a service with the next free number", async () => {
+    await start((b) => b.config.services.push(service("a2", "w1", { name: "A 2" })));
+    const sidebar = await open();
+    await sidebar.findAll("li [data-row]")[0]?.trigger("contextmenu");
+    await flush();
+    await sidebar.find('[data-action="duplicate-service"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("duplicate_service")).toEqual([{ id: "a", name: "A 3" }]);
+    const names = store.servicesOf("w1").map((s) => s.name);
+    expect(names.slice(0, 2)).toEqual(["A", "A 3"]);
+    expect(store.activeServiceId.value).toBe(backend.config.services[1]!.id);
+  });
+
+  it("asks before clearing data, and only offers it for enabled services", async () => {
+    const sidebar = await open();
+    await sidebar.findAll("li [data-row]")[0]?.trigger("contextmenu");
+    await flush();
+    await sidebar.find('[data-action="clear-service-data"]').trigger("click");
+    expect(sidebar.emitted("clearServiceData")?.[0]?.[0]).toMatchObject({ id: "a" });
+    expect(backend.callsTo("clear_service_data")).toEqual([]);
+
+    await store.setDisabled("a", true);
+    await sidebar.findAll("li [data-row]")[0]?.trigger("contextmenu");
+    await flush();
+    expect(sidebar.find('[data-action="clear-service-data"]').exists()).toBe(false);
+  });
+
+  it("locks Portelo from the footer only when a password is set", async () => {
+    let sidebar = await open();
+    expect(sidebar.find('[data-action="lock"]').exists()).toBe(false);
+    await start((b) => (b.lockPassword = "1234"));
+    sidebar = await open();
+    await sidebar.find('[data-action="lock"]').trigger("click");
+    await flush();
+    expect(store.state.lock).toEqual({ enabled: true, locked: true });
+  });
+
   it("keeps the webview while the menu fits in the open sidebar", async () => {
     const sidebar = await open();
     await sidebar.find('[aria-label="Home"]').trigger("contextmenu");
@@ -778,6 +892,36 @@ describe("SettingsDialog", () => {
     await flush();
     return dialog;
   }
+
+  it("sets, changes and removes the lock password", async () => {
+    let dialog = await open();
+    await dialog.find('[data-action="lock-password"]').trigger("click");
+    expect(dialog.find('[data-field="lock-current"]').exists()).toBe(false);
+    await dialog.find('[data-field="lock-password"]').setValue("1234");
+    await dialog.find('[data-field="lock-repeat"]').setValue("1243");
+    await dialog.find('[data-action="save-lock-password"]').trigger("click");
+    await flush();
+    expect(dialog.find("[data-lock] [role=status]").text()).toBe("Las dos contraseñas no coinciden.");
+    expect(backend.callsTo("set_lock_password")).toEqual([]);
+
+    await dialog.find('[data-field="lock-repeat"]').setValue("1234");
+    await dialog.find('[data-action="save-lock-password"]').trigger("click");
+    await flush();
+    expect(backend.callsTo("set_lock_password")).toEqual([{ current: null, password: "1234" }]);
+    expect(store.state.lock.enabled).toBe(true);
+    expect(dialog.find("[data-lock-form]").exists()).toBe(false);
+
+    dialog = await open();
+    await dialog.find('[data-action="lock-password"]').trigger("click");
+    await dialog.find('[data-field="lock-current"]').setValue("0000");
+    await dialog.find('[data-action="remove-lock-password"]').trigger("click");
+    await flush();
+    expect(dialog.find("[data-lock] [role=status]").text()).toBe("La contraseña no es correcta.");
+    await dialog.find('[data-field="lock-current"]').setValue("1234");
+    await dialog.find('[data-action="remove-lock-password"]').trigger("click");
+    await flush();
+    expect(store.state.lock.enabled).toBe(false);
+  });
 
   it("shows the memory in use and unloads hidden views", async () => {
     store.state.views.a = { state: "loaded" };

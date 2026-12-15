@@ -82,9 +82,57 @@ function describeSensitive(option: SensitiveOption): string {
       return t("{service}: usa el micrófono y la cámara sin preguntar en {origin}", option);
     case "proxy":
       return t("{service}: navega a través del proxy {proxy}", option);
+    case "customCode":
+      return option.js
+        ? t("{service}: ejecuta su propio JavaScript en las páginas del servicio", { service: option.service })
+        : t("{service}: añade su propio CSS a las páginas del servicio", { service: option.service });
   }
 }
 const backupBusy = ref(false);
+
+/** The lock password form: closed, setting a new one, or changing / removing it. */
+const lockForm = ref<"set" | "change" | null>(null);
+const lockCurrent = ref("");
+const lockPassword = ref("");
+const lockRepeat = ref("");
+const lockMessage = ref<{ text: string; failed: boolean } | null>(null);
+const lockBusy = ref(false);
+
+function openLockForm(mode: "set" | "change") {
+  lockForm.value = mode;
+  lockCurrent.value = lockPassword.value = lockRepeat.value = "";
+  lockMessage.value = null;
+}
+
+async function saveLockPassword() {
+  if (lockPassword.value !== lockRepeat.value) {
+    lockMessage.value = { text: t("Las dos contraseñas no coinciden."), failed: true };
+    return;
+  }
+  lockBusy.value = true;
+  try {
+    await store.setLockPassword(lockForm.value === "change" ? lockCurrent.value : null, lockPassword.value);
+    lockForm.value = null;
+    lockMessage.value = { text: t("Contraseña guardada."), failed: false };
+  } catch (e) {
+    lockMessage.value = { text: errorMessage(e), failed: true };
+  } finally {
+    lockBusy.value = false;
+  }
+}
+
+async function removeLockPassword() {
+  lockBusy.value = true;
+  try {
+    await store.removeLockPassword(lockCurrent.value);
+    lockForm.value = null;
+    lockMessage.value = { text: t("Contraseña quitada."), failed: false };
+  } catch (e) {
+    lockMessage.value = { text: errorMessage(e), failed: true };
+  } finally {
+    lockBusy.value = false;
+  }
+}
 
 async function exportConfig() {
   backupBusy.value = true;
@@ -327,6 +375,86 @@ onMounted(refreshMemory);
         <p v-if="updateCheck" class="pl-7 text-xs text-navy-700" role="status" data-update-check>{{ updateCheck }}</p>
       </div>
 
+      <div class="space-y-2" data-lock>
+        <div class="flex items-center justify-between gap-3">
+          <span>
+            <span class="block text-sm font-medium text-navy-800">{{ t("Contraseña de bloqueo") }}</span>
+            <span class="block text-xs text-mist-400">
+              {{ store.state.lock.enabled
+                ? t("Portelo pide la contraseña al abrirse y al bloquearlo desde la barra lateral.")
+                : t("Oculta los servicios hasta que escribas la contraseña, al abrir Portelo o cuando lo bloquees.") }}
+            </span>
+          </span>
+          <button
+            v-if="!lockForm"
+            type="button"
+            class="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-navy-900 ring-1 ring-mist-200 hover:bg-mist-100"
+            data-action="lock-password"
+            @click="openLockForm(store.state.lock.enabled ? 'change' : 'set')"
+          >
+            {{ store.state.lock.enabled ? t("Cambiar o quitar…") : t("Poner contraseña…") }}
+          </button>
+        </div>
+        <div v-if="lockForm" class="space-y-2 rounded-xl px-3 py-2.5 ring-1 ring-mist-200" data-lock-form>
+          <input
+            v-if="lockForm === 'change'"
+            v-model="lockCurrent"
+            type="password"
+            autocomplete="current-password"
+            data-field="lock-current"
+            :placeholder="t('Contraseña actual')"
+            :aria-label="t('Contraseña actual')"
+            class="w-full rounded-lg border border-mist-200 bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          />
+          <input
+            v-model="lockPassword"
+            type="password"
+            autocomplete="new-password"
+            data-field="lock-password"
+            :placeholder="lockForm === 'change' ? t('Contraseña nueva') : t('Contraseña')"
+            :aria-label="lockForm === 'change' ? t('Contraseña nueva') : t('Contraseña')"
+            class="w-full rounded-lg border border-mist-200 bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          />
+          <input
+            v-model="lockRepeat"
+            type="password"
+            autocomplete="new-password"
+            data-field="lock-repeat"
+            :placeholder="t('Repítela')"
+            :aria-label="t('Repítela')"
+            class="w-full rounded-lg border border-mist-200 bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-sea focus:ring-2 focus:ring-sea/30"
+          />
+          <p class="text-xs leading-relaxed text-mist-400">
+            {{ t("Si la olvidas no se puede recuperar. Protege de miradas, no de quien use tu cuenta del equipo: los datos de los servicios no se cifran y las notificaciones siguen llegando.") }}
+          </p>
+          <div class="flex flex-wrap justify-end gap-2">
+            <button
+              v-if="lockForm === 'change'"
+              type="button"
+              class="mr-auto rounded-lg px-2.5 py-1 text-xs text-clay hover:bg-clay/5 disabled:opacity-60"
+              data-action="remove-lock-password"
+              :disabled="lockBusy || !lockCurrent"
+              @click="removeLockPassword"
+            >
+              {{ t("Quitar contraseña") }}
+            </button>
+            <button type="button" class="rounded-lg px-2.5 py-1 text-xs text-navy-700 hover:bg-mist-100" @click="lockForm = null">
+              {{ t("Cancelar") }}
+            </button>
+            <button
+              type="button"
+              class="rounded-lg bg-sea-deep px-2.5 py-1 text-xs font-semibold text-white hover:bg-sea-deeper disabled:opacity-60"
+              data-action="save-lock-password"
+              :disabled="lockBusy || !lockPassword"
+              @click="saveLockPassword"
+            >
+              {{ t("Guardar contraseña") }}
+            </button>
+          </div>
+        </div>
+        <p v-if="lockMessage" class="text-xs" :class="lockMessage.failed ? 'text-clay' : 'text-navy-700'" role="status">{{ lockMessage.text }}</p>
+      </div>
+
       <div class="space-y-2" data-backup>
         <div class="flex items-center justify-between gap-3">
           <span>
@@ -374,7 +502,7 @@ onMounted(refreshMemory);
             </ul>
             <label class="flex items-center gap-2">
               <input v-model="keepSensitive" type="checkbox" data-field="import-sensitive" class="size-4 accent-sea-deep" />
-              {{ t("Conservarlas (si no, esos servicios preguntarán, usarán el proxy del sistema y no confiarán en esos certificados)") }}
+              {{ t("Conservarlas (si no, esos servicios preguntarán, usarán el proxy del sistema, no confiarán en esos certificados y no llevarán su propio código)") }}
             </label>
           </div>
           <label v-if="pendingImport.summary.settings" class="flex items-center gap-2 text-xs">

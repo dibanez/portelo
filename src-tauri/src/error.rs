@@ -86,6 +86,18 @@ pub enum AppError {
     ReminderRepeatWithoutDate,
     #[error("a reminder can be snoozed for up to a week")]
     InvalidSnooze,
+    #[error("the service is not loaded: {0}")]
+    ServiceNotLoaded(String),
+    #[error("custom CSS or JavaScript is longer than {0} KB")]
+    CustomCodeTooLong(usize),
+    #[error("the password must have between {0} and {1} characters")]
+    LockPasswordLength(usize, usize),
+    #[error("wrong password")]
+    LockWrongPassword,
+    #[error("no password is set")]
+    LockNotSet,
+    #[error("Portelo is locked")]
+    Locked,
     #[error("configuration storage error: {0}")]
     Storage(String),
 }
@@ -134,6 +146,12 @@ impl AppError {
             AppError::ReminderTextTooLong(_) => "reminder_text_too_long",
             AppError::ReminderRepeatWithoutDate => "reminder_repeat_without_date",
             AppError::InvalidSnooze => "invalid_snooze",
+            AppError::ServiceNotLoaded(_) => "service_not_loaded",
+            AppError::CustomCodeTooLong(_) => "custom_code_too_long",
+            AppError::LockPasswordLength(..) => "lock_password_length",
+            AppError::LockWrongPassword => "lock_wrong_password",
+            AppError::LockNotSet => "lock_not_set",
+            AppError::Locked => "locked",
             AppError::Storage(_) => "storage_error",
         }
     }
@@ -203,6 +221,12 @@ mod tests {
             AppError::ReminderTextTooLong(200),
             AppError::ReminderRepeatWithoutDate,
             AppError::InvalidSnooze,
+            AppError::ServiceNotLoaded(String::new()),
+            AppError::CustomCodeTooLong(64),
+            AppError::LockPasswordLength(4, 128),
+            AppError::LockWrongPassword,
+            AppError::LockNotSet,
+            AppError::Locked,
             AppError::Storage(String::new()),
         ]
     }

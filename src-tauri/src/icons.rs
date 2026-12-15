@@ -511,6 +511,27 @@ pub fn load_custom<'a>(
     load_all_in(&data_dir.join(CUSTOM_ICONS_DIR), service_ids)
 }
 
+/// Gives a copy of a service the icons of the original: the one chosen by
+/// the user and the one found on the web. Missing ones are skipped.
+pub fn copy(data_dir: &Path, from: &str, to: &str) {
+    for dir in [icons_dir(data_dir), data_dir.join(CUSTOM_ICONS_DIR)] {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.file_stem().is_some_and(|stem| stem == from) {
+                let Some(extension) = path.extension().and_then(|e| e.to_str()) else {
+                    continue;
+                };
+                if let Err(e) = fs::copy(&path, dir.join(format!("{to}.{extension}"))) {
+                    log::warn!("cannot copy the icon of service {from}: {e}");
+                }
+            }
+        }
+    }
+}
+
 fn save_user_image(dir: &Path, id: &str, bytes: &[u8]) -> Result<String, LogoError> {
     if bytes.len() > MAX_LOGO_BYTES {
         return Err(LogoError::TooLarge);
@@ -585,6 +606,21 @@ mod tests {
 
     fn base() -> Url {
         Url::parse("https://grafana.example.com/login").unwrap()
+    }
+
+    #[test]
+    fn copies_the_icons_of_a_service() {
+        let dir = std::env::temp_dir().join(format!("portelo-icons-{}", uuid::Uuid::new_v4()));
+        let png = b"\x89PNG\r\n\x1a\n0000";
+        save(&dir, "a", png, IconFormat::Png).unwrap();
+        save_custom(&dir, "a", png).unwrap();
+        copy(&dir, "a", "b");
+        assert!(exists(&dir, "b"));
+        assert!(load_custom(&dir, ["b"].into_iter()).contains_key("b"));
+        // Nothing to copy is not an error.
+        copy(&dir, "missing", "c");
+        assert!(!exists(&dir, "c"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

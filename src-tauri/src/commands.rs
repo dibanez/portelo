@@ -17,11 +17,13 @@ use crate::{
     config::{
         new_id, AppConfig, ConfigStore, MediaPermission, Service, Theme, Workspace, UNLOAD_MINUTES,
     },
+    customize,
     downloads::{Download, DownloadManager},
     error::{AppError, AppResult},
     i18n::Language,
     icons,
     idle::{self, MemoryUsage},
+    lock::Lock,
     media::{self, MediaRequests, PermissionPrompt},
     network,
     quiet::{self, Focus, FocusStatus, NotificationHours, BREAK_MINUTES, FOCUS_MINUTES},
@@ -86,6 +88,28 @@ pub struct AppState {
     updates: UpdateStatus,
     /// The pomodoro in progress, if any.
     focus: Option<FocusStatus>,
+    lock: LockStatus,
+}
+
+/// Whether a password is set, and whether Portelo is locked now.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LockStatus {
+    enabled: bool,
+    locked: bool,
+}
+
+fn lock_status<R: Runtime>(app: &AppHandle<R>) -> LockStatus {
+    match app.try_state::<Lock>() {
+        Some(lock) => LockStatus {
+            enabled: lock.is_set(),
+            locked: lock.is_locked(),
+        },
+        None => LockStatus {
+            enabled: false,
+            locked: false,
+        },
+    }
 }
 
 #[tauri::command]
@@ -124,6 +148,7 @@ pub fn get_state<R: Runtime>(
         load_warning: store.take_load_warning(),
         updates: updates::status(&app),
         focus: focus.status(),
+        lock: lock_status(&app),
     })
 }
 
@@ -331,6 +356,8 @@ pub fn add_service<R: Runtime>(
             proxy: None,
             user_agent: None,
             notify_during_focus: false,
+            custom_css: None,
+            custom_js: None,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -371,6 +398,163 @@ pub fn update_service<R: Runtime>(
         views.navigate_if_loaded(&app, &id, url)?;
     }
     Ok(config)
+}
+
+/// Adds a copy of a service right after it: same address, options and
+/// icon, with a session of its own (it starts signed out).
+#[tauri::command]
+pub fn duplicate_service<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    name: String,
+) -> AppResult<Service> {
+    ensure_main(&webview)?;
+    let name = normalize_name(&name)?;
+    let (service, _) = store.update(|c| {
+        let original = c.service(&id)?.clone();
+        let copy = Service {
+            id: new_id(),
+            name,
+            disabled: false,
+            ..original
+        };
+        let at = c
+            .services
+            .iter()
+            .position(|s| s.id == id)
+            .map_or(c.services.len(), |i| i + 1);
+        c.services.insert(at, copy.clone());
+        Ok(copy)
+    })?;
+    icons::copy(store.data_dir(), &id, &service.id);
+    Ok(service)
+}
+
+/// Clears the cookies, storage and cache of a loaded service, which signs
+/// it out, and opens its address again. Its settings stay.
+#[tauri::command]
+pub async fn clear_service_data<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    store.snapshot().service(&id)?;
+    views.clear_data(&app, &id)
+}
+
+/// Sets the custom CSS and JavaScript of a service (empty removes them). A
+/// loaded service loads its page again with them.
+#[tauri::command]
+pub async fn set_service_custom_code<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    views: State<'_, ViewManager>,
+    id: String,
+    css: String,
+    js: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let css = customize::normalize(&css)?;
+    let js = customize::normalize(&js)?;
+    let (changed, config) = store.update(|c| {
+        let service = c.service_mut(&id)?;
+        let changed = service.custom_css != css || service.custom_js != js;
+        service.custom_css = css.clone();
+        service.custom_js = js.clone();
+        Ok(changed)
+    })?;
+    if changed {
+        views.apply_custom_code(&app, &id)?;
+    }
+    Ok(config)
+}
+
+/// Sets or changes the password that locks Portelo; changing it needs the
+/// current one.
+#[tauri::command]
+pub async fn set_lock_password<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    current: Option<String>,
+    password: String,
+) -> AppResult<LockStatus> {
+    ensure_main(&webview)?;
+    let hashing = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        hashing
+            .state::<Lock>()
+            .set_password(current.as_deref(), &password)
+    })
+    .await
+    .map_err(|e| AppError::Storage(e.to_string()))??;
+    Ok(lock_status(&app))
+}
+
+/// Removes the password, which needs the current one.
+#[tauri::command]
+pub async fn remove_lock_password<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    current: String,
+) -> AppResult<LockStatus> {
+    ensure_main(&webview)?;
+    let checking = app.clone();
+    let removed = tauri::async_runtime::spawn_blocking(move || {
+        checking.state::<Lock>().remove_password(&current)
+    })
+    .await
+    .map_err(|e| AppError::Storage(e.to_string()))?;
+    if let Err(AppError::LockWrongPassword) = &removed {
+        wrong_password_delay().await;
+    }
+    removed?;
+    app.state::<ViewManager>().apply_lock(&app, false);
+    Ok(lock_status(&app))
+}
+
+/// Locks Portelo: every service hides until the password is typed.
+#[tauri::command]
+pub fn lock_app<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    lock: State<'_, Lock>,
+    views: State<'_, ViewManager>,
+) -> AppResult<LockStatus> {
+    ensure_main(&webview)?;
+    lock.lock()?;
+    views.apply_lock(&app, true);
+    Ok(lock_status(&app))
+}
+
+#[tauri::command]
+pub async fn unlock_app<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    password: String,
+) -> AppResult<LockStatus> {
+    ensure_main(&webview)?;
+    let checking = app.clone();
+    let unlocked =
+        tauri::async_runtime::spawn_blocking(move || checking.state::<Lock>().unlock(&password))
+            .await
+            .map_err(|e| AppError::Storage(e.to_string()))?;
+    if unlocked.is_err() {
+        wrong_password_delay().await;
+    }
+    unlocked?;
+    app.state::<ViewManager>().apply_lock(&app, false);
+    Ok(lock_status(&app))
+}
+
+/// Slows down guessing the password.
+async fn wrong_password_delay() {
+    #[cfg(not(test))]
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 }
 
 #[tauri::command]
