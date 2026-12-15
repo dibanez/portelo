@@ -589,29 +589,29 @@ test("reorders workspaces and moves a service by dragging", async (t) => {
   const [toX, toY] = await screenCenter(`aside [aria-label="${first}"]`);
   xinput(fromX, fromY, toX, toY);
   await waitUntil(() => names()[0] === last, "workspace moved to the top");
+  // The config is saved before the sidebar shows the new order: measure
+  // nothing until it does.
+  await waitUntil(
+    async () => (await session.execute("return document.querySelector('aside [data-sidebar-list] [aria-label]')?.getAttribute('aria-label')")) === last,
+    "the sidebar to show the new workspace order",
+  );
 
   const service = config().services.find((s) => s.name === "Historial");
   const target = config().workspaces.find((w) => w.id !== service.workspaceId);
   // The sidebar list scrolls: bring the row and the workspace into view
-  // together, and check both are inside it before dragging. A scroll still
-  // settling from the first drag can undo ours: wait until it stays.
+  // together, and check both are inside it before dragging.
   const source = '[aria-label="Opciones de Historial"]';
   const drop = `aside [aria-label="${target.name}"]`;
-  const listScroll = () => session.execute("return document.querySelector('[data-sidebar-list]').scrollTop");
-  const layout = await waitUntil(async () => {
-    const measured = await session.execute(
-      `const list = document.querySelector("[data-sidebar-list]");
-       const rect = (s) => document.querySelector(s).getBoundingClientRect();
-       const tops = [...arguments].map((s) => rect(s).top);
-       list.scrollTop += Math.min(...tops) - list.getBoundingClientRect().top - 8;
-       const box = list.getBoundingClientRect();
-       return { scrollTop: list.scrollTop, ends: [...arguments].map((s) => { const r = rect(s); return [r.top, r.bottom, box.top, box.bottom]; }) };`,
-      [source, drop],
-    );
-    await sleep(300);
-    return (await listScroll()) === measured.scrollTop ? measured : undefined;
-  }, "the sidebar list to stay scrolled");
-  for (const [top, bottom, listTop, listBottom] of layout.ends) {
+  const layout = await session.execute(
+    `const list = document.querySelector("[data-sidebar-list]");
+     const rect = (s) => document.querySelector(s).getBoundingClientRect();
+     const tops = [...arguments].map((s) => rect(s).top);
+     list.scrollTop += Math.min(...tops) - list.getBoundingClientRect().top - 8;
+     const box = list.getBoundingClientRect();
+     return [...arguments].map((s) => { const r = rect(s); return [r.top, r.bottom, box.top, box.bottom]; });`,
+    [source, drop],
+  );
+  for (const [top, bottom, listTop, listBottom] of layout) {
     assert.ok(top >= listTop && bottom <= listBottom, `drag ends not both visible: ${JSON.stringify(layout)}`);
   }
   const [sx, sy] = await screenCenter(source);
