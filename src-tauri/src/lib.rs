@@ -58,6 +58,13 @@ pub fn run() {
     let context = tauri::generate_context!();
     // Only release builds carry the updater endpoint and public key.
     let updates_configured = context.config().plugins.0.contains_key("updater");
+    let update_endpoint = context
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|updater| updater.get("endpoints")?.get(0)?.as_str())
+        .map(str::to_string);
     let mut builder = tauri::Builder::default();
     if updates_configured {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -97,7 +104,7 @@ pub fn run() {
             app.manage(MediaRequests::default());
             app.manage(quiet::Focus::default());
             app.manage(autostart::Autostart::from_env());
-            app.manage(updates::Updates::new(updates_configured));
+            app.manage(updates::Updates::new(update_endpoint.clone()));
 
             // The main window hosts several webviews: the local Portelo UI,
             // which fills the window, and one child webview per loaded service.
@@ -214,6 +221,7 @@ pub fn run() {
             commands::remove_lock_password,
             commands::lock_app,
             commands::unlock_app,
+            commands::open_release_page,
             commands::export_config,
             commands::preview_config_import,
             commands::import_config,

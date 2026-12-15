@@ -683,6 +683,10 @@ export const store = {
   },
 
   /** Installs the new version; Portelo restarts when it is done. */
+  async openReleasePage() {
+    await attempt(() => api.openReleasePage());
+  },
+
   async installUpdate() {
     state.installingUpdate = true;
     await attempt(() => api.installUpdate());

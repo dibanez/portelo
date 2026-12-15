@@ -169,10 +169,17 @@ export interface UpdateInfo {
   notes?: string;
 }
 
+/** The package manager that updates a copy of Portelo, when Portelo does not. */
+export type UpdatePackage = "system" | "flatpak" | "snap";
+
 export interface UpdateStatus {
   currentVersion: string;
   /** This build updates itself (release AppImage, Windows, macOS). */
   supported: boolean;
+  /** This build looks for new versions: to install them, or to announce them. */
+  checks?: boolean;
+  /** Who installs new versions, in builds that only announce them. */
+  package?: UpdatePackage;
   available?: UpdateInfo;
 }
 

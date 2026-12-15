@@ -96,6 +96,8 @@ export const api = {
   navigateService: (id: string, url: string) => invoke<void>("navigate_service", { id, url }),
   checkForUpdates: () => invoke<UpdateInfo | null>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
+  /** Opens the page of the latest release in the browser. */
+  openReleasePage: () => invoke<void>("open_release_page"),
   /** Saves the configuration to the downloads folder; returns the file's path. */
   exportConfig: () => invoke<string>("export_config"),
   previewConfigImport: (content: string) => invoke<ImportSummary>("preview_config_import", { content }),

@@ -309,10 +309,13 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       return snapshot();
     },
     check_for_updates: () => {
-      if (!backend.updates.supported) throw { code: "updates_unsupported", message: "" };
+      if (!backend.updates.supported && !backend.updates.checks) throw { code: "updates_unsupported", message: "" };
       return backend.nextUpdate;
     },
     install_update: () => undefined,
+    open_release_page: () => {
+      if (!backend.updates.checks) throw { code: "updates_unsupported", message: "" };
+    },
     export_config: () => "/home/u/Descargas/portelo-config-2026-12-07.json",
     preview_config_import: ({ content }) => importExport(content, structuredClone(backend.config)),
     import_config: ({ content }) => importExport(content, c()),
