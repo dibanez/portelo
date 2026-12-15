@@ -56,6 +56,13 @@
     <content_attribute id="social-contacts">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.3.0" date="2026-12-15">
+      <description>
+        <p>A service can be duplicated to add a second account of the same site, have its data cleared to sign out and start over, and carry its own CSS and JavaScript. A password can lock Portelo, hiding every service until it is typed.</p>
+        <p>Packaged installs (.deb, Flatpak, Snap) now say when a new version is out and link to it. On Windows the unread count shows as a badge on the taskbar button.</p>
+        <p>On Linux, Gmail, Slack and other services no longer ask to enable notifications every time they reload.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-11">
       <description>
         <p>Workspaces and services now share a single sidebar, where each workspace is a group that folds away.</p>
