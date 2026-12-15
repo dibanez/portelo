@@ -143,6 +143,11 @@ pub fn run() {
             if let Err(e) = tray::install(app.handle()) {
                 log::warn!("no tray icon, closing the window will quit: {e}");
             }
+            #[cfg(target_os = "windows")]
+            {
+                let handle = app.handle().clone();
+                badge::watch_taskbar_button(&window, move || tray::refresh_badge(&handle));
+            }
             // Launched at login, Portelo waits in the tray, if there is one.
             let hidden = std::env::args().any(|a| a == autostart::HIDDEN_ARG)
                 && tray::hides_window_on_close(app.handle());
