@@ -135,7 +135,15 @@ The end-to-end tests drive the Portelo interface only; keys pressed inside a ser
 4. A weekly reminder marked done moves to the same time next week; a reminder without a date stays in *No date* and never notifies.
 5. Restart Portelo with a reminder already due: it notifies once, not again after a second restart.
 
-## 18. Windows and macOS
+## 18. Duplicate, clear data, custom code and lock
+
+1. *Duplicate* a signed-in service: *Name 2* appears right below it with the same icon and options, signed out; signing in there leaves the original's session alone.
+2. *Clear data…* on a signed-in service: after confirming, its page opens again signed out; the other services keep their sessions, and the service keeps its name, icon and options.
+3. *Edit service* → *Custom CSS and JavaScript*: `body { filter: invert(1) }` and `console.log("custom")` apply after saving (the page reloads), also after a restart; a link to another site opened inside the service does not get them. Emptying both fields and saving removes them.
+4. Export a service with custom code and import it: the preview lists it as an option that lowers a protection, and without *Keep them* the service has none.
+5. *Settings* → *Lock password*: set one (two different entries are refused), lock with the padlock: every service hides and nothing can be opened from the tray or a notification until the password is typed; a wrong one is refused after a short pause. Restart: Portelo opens locked and loads no service. Changing or removing it asks for the current one.
+
+## 19. Windows and macOS
 
 On a real machine, with the installer or `.dmg` of a release. The v0.1.0 installer has been tried on Windows; nothing has run on macOS yet, and the items marked *new* were added after v0.1.0 on both.
 
@@ -154,6 +162,7 @@ On a real machine, with the installer or `.dmg` of a release. The v0.1.0 install
 13. Both: deleting a service and adding the same site again starts signed out.
 14. Both: a newer release is offered by *Check now* and installs over the running one.
 15. Both (*new*): section 17 items 1 to 3. Reminder and pomodoro notifications appear; on macOS clicking one opens the reminders list, on Windows clicking does nothing.
+16. Both (*new*): section 18 above. On Windows, saving custom code restarts the view; on macOS it reloads the page.
 
 ## Not yet verified
 
@@ -166,4 +175,4 @@ These need real accounts or a real desktop session:
 - The tray icon on KDE and XFCE, and on GNOME without the AppIndicator extension (closing the window must then quit Portelo).
 - A native Wayland session with hardware acceleration (testing so far used X11 with software rendering).
 - The release workflow, the Flatpak and the Snap (section 15): they have only been checked with `actionlint`, `appstreamcli` and `desktop-file-validate`, not built.
-- Every macOS item, and the Windows items added after v0.1.0 (section 18 and the README's platform table): so far they have only been cross-compiled and linted from Linux.
+- Every macOS item, and the Windows items added after v0.1.0 (section 19 and the README's platform table): so far they have only been cross-compiled and linted from Linux.

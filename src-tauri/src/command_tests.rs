@@ -39,6 +39,7 @@ fn harness() -> Harness {
     let dir = std::env::temp_dir().join(format!("portelo-ipc-{}", uuid::Uuid::new_v4()));
     let app = mock_builder()
         .manage(ConfigStore::load(dir.clone()).unwrap())
+        .manage(crate::lock::Lock::new(&dir))
         .manage(ViewManager::default())
         .manage(DownloadManager::default())
         .manage(TrayState::default())
@@ -83,6 +84,13 @@ fn harness() -> Harness {
             commands::remove_trusted_certificate,
             commands::check_for_updates,
             commands::install_update,
+            commands::duplicate_service,
+            commands::clear_service_data,
+            commands::set_service_custom_code,
+            commands::set_lock_password,
+            commands::remove_lock_password,
+            commands::lock_app,
+            commands::unlock_app,
             commands::export_config,
             commands::preview_config_import,
             commands::import_config,
@@ -455,6 +463,177 @@ fn zooms_services_and_persists_the_level() {
     assert!(h
         .call("zoom_service", json!({ "id": id, "step": "sideways" }))
         .is_err());
+}
+
+#[test]
+fn duplicates_a_service_with_its_options() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let add = |name: &str, url: &str| {
+        h.ok(
+            "add_service",
+            json!({ "input": { "name": name, "url": url, "workspaceId": ws } }),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let id = add("Chat", "https://chat.example.com");
+    let last = add("Mail", "https://mail.example.com");
+    h.ok("set_service_muted", json!({ "id": id, "muted": true }));
+    h.ok(
+        "set_service_custom_code",
+        json!({ "id": id, "css": "body { color: red }", "js": "" }),
+    );
+    h.ok(
+        "set_service_disabled",
+        json!({ "id": id, "disabled": true }),
+    );
+
+    let copy = h.ok("duplicate_service", json!({ "id": id, "name": "Chat 2" }));
+    assert_ne!(copy["id"], id.as_str());
+    assert_eq!(copy["name"], "Chat 2");
+    assert_eq!(copy["url"], "https://chat.example.com/");
+    assert_eq!(copy["muted"], true);
+    assert_eq!(copy["customCss"], "body { color: red }");
+    // The copy starts enabled, right after the original.
+    assert_eq!(copy.get("disabled"), None);
+    let config = h.ok("get_state", json!({}))["config"].clone();
+    let order: Vec<&str> = config["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        order,
+        [id.as_str(), copy["id"].as_str().unwrap(), last.as_str()]
+    );
+
+    assert_eq!(
+        h.error_code("duplicate_service", json!({ "id": id, "name": " " })),
+        "name_empty"
+    );
+    assert_eq!(
+        h.error_code("duplicate_service", json!({ "id": "nope", "name": "X" })),
+        "service_not_found"
+    );
+}
+
+#[test]
+fn stores_and_validates_custom_code() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let id = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Chat", "url": "https://chat.example.com", "workspaceId": ws } }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let config = h.ok(
+        "set_service_custom_code",
+        json!({ "id": id, "css": "  .ad { display: none }\n", "js": "console.log(1)" }),
+    );
+    assert_eq!(config["services"][0]["customCss"], ".ad { display: none }");
+    assert_eq!(config["services"][0]["customJs"], "console.log(1)");
+
+    let config = h.ok(
+        "set_service_custom_code",
+        json!({ "id": id, "css": "", "js": " " }),
+    );
+    assert_eq!(config["services"][0].get("customCss"), None);
+    assert_eq!(config["services"][0].get("customJs"), None);
+
+    let long = "x".repeat(crate::customize::MAX_CUSTOM_BYTES + 1);
+    assert_eq!(
+        h.error_code(
+            "set_service_custom_code",
+            json!({ "id": id, "css": long, "js": "" })
+        ),
+        "custom_code_too_long"
+    );
+}
+
+#[test]
+fn clearing_data_needs_a_loaded_service() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let id = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Chat", "url": "https://chat.example.com", "workspaceId": ws } }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        h.error_code("clear_service_data", json!({ "id": id })),
+        "service_not_loaded"
+    );
+    assert_eq!(
+        h.error_code("clear_service_data", json!({ "id": "nope" })),
+        "service_not_found"
+    );
+}
+
+#[test]
+fn locks_with_a_password() {
+    let h = harness();
+    let status = |h: &Harness| h.ok("get_state", json!({}))["lock"].clone();
+    assert_eq!(status(&h), json!({ "enabled": false, "locked": false }));
+    assert_eq!(h.error_code("lock_app", json!({})), "lock_not_set");
+
+    assert_eq!(
+        h.error_code("set_lock_password", json!({ "password": "123" })),
+        "lock_password_length"
+    );
+    let set = h.ok("set_lock_password", json!({ "password": "1234" }));
+    assert_eq!(set, json!({ "enabled": true, "locked": false }));
+    assert_eq!(
+        h.error_code(
+            "set_lock_password",
+            json!({ "current": "0000", "password": "5678" })
+        ),
+        "lock_wrong_password"
+    );
+
+    assert_eq!(
+        h.ok("lock_app", json!({})),
+        json!({ "enabled": true, "locked": true })
+    );
+    // Nothing of a service shows while locked.
+    let ws = h.first_workspace();
+    let id = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Chat", "url": "https://chat.example.com", "workspaceId": ws } }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let bounds = json!({ "x": 0, "y": 0, "width": 100, "height": 100 });
+    assert_eq!(
+        h.error_code("show_service", json!({ "id": id, "bounds": bounds })),
+        "locked"
+    );
+    assert_eq!(
+        h.error_code("unlock_app", json!({ "password": "0000" })),
+        "lock_wrong_password"
+    );
+    assert_eq!(
+        h.ok("unlock_app", json!({ "password": "1234" })),
+        json!({ "enabled": true, "locked": false })
+    );
+
+    assert_eq!(
+        h.error_code("remove_lock_password", json!({ "current": "0000" })),
+        "lock_wrong_password"
+    );
+    assert_eq!(
+        h.ok("remove_lock_password", json!({ "current": "1234" })),
+        json!({ "enabled": false, "locked": false })
+    );
+    // The hash never reaches the interface.
+    assert!(!h.ok("get_state", json!({})).to_string().contains("argon2"));
 }
 
 #[test]

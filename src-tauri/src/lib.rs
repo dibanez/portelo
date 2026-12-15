@@ -6,6 +6,7 @@ mod certificates;
 mod command_tests;
 mod commands;
 mod config;
+mod customize;
 mod downloads;
 mod error;
 mod i18n;
@@ -13,6 +14,7 @@ mod icons;
 mod idle;
 #[cfg(target_os = "linux")]
 mod linux_layout;
+mod lock;
 #[cfg(target_os = "macos")]
 mod macos;
 mod media;
@@ -88,6 +90,7 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             app.manage(ConfigStore::load(data_dir.clone())?);
+            app.manage(lock::Lock::new(&data_dir));
             app.manage(ViewManager::default());
             app.manage(DownloadManager::default());
             app.manage(TrayState::default());
@@ -204,6 +207,13 @@ pub fn run() {
             commands::remove_trusted_certificate,
             commands::check_for_updates,
             commands::install_update,
+            commands::duplicate_service,
+            commands::clear_service_data,
+            commands::set_service_custom_code,
+            commands::set_lock_password,
+            commands::remove_lock_password,
+            commands::lock_app,
+            commands::unlock_app,
             commands::export_config,
             commands::preview_config_import,
             commands::import_config,

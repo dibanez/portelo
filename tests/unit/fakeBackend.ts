@@ -35,6 +35,9 @@ export interface FakeBackend {
   loadWarning: string | null;
   /** The pomodoro in progress. */
   focus: FocusStatus | null;
+  /** The lock password (null: none set) and whether Portelo is locked. */
+  lockPassword: string | null;
+  locked: boolean;
   /** Commands that must fail, with the error they reject with. */
   failures: Record<string, { code: string; message: string }>;
   calls: { command: string; args: Record<string, unknown> | undefined }[];
@@ -78,6 +81,8 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
     permissionPrompts: [],
     loadWarning: null,
     focus: null,
+    lockPassword: null,
+    locked: false,
     failures: {},
     calls: [],
     listeners: {},
@@ -92,6 +97,10 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
   };
 
   const snapshot = () => structuredClone(backend.config);
+  const lockStatus = () => ({ enabled: backend.lockPassword !== null, locked: backend.locked });
+  const checkPassword = (password: unknown) => {
+    if (password !== backend.lockPassword) throw { code: "lock_wrong_password", message: "" };
+  };
   /** Adds an export's workspaces (joining those of the same name) and services to `into`. */
   const importExport = (content: string, into: AppConfig) => {
     let file: { format?: string; workspaces?: { name: string; services?: { name: string; url: string; mediaPermission?: string }[] }[]; settings?: unknown };
@@ -136,6 +145,7 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       permissionPrompts: structuredClone(backend.permissionPrompts),
       loadWarning: backend.loadWarning,
       focus: backend.focus,
+      lock: lockStatus(),
     }),
     validate_service_url: ({ url }) => (/^https?:\/\//.test(url) ? url : `https://${url}`),
     create_workspace: ({ name }) => {
@@ -193,7 +203,53 @@ export function createFakeBackend(config?: Partial<AppConfig>): FakeBackend {
       c().services = c().services.filter((s) => s.id !== id);
       return snapshot();
     },
+    duplicate_service: ({ id, name }) => {
+      const index = c().services.findIndex((s) => s.id === id);
+      if (index < 0) throw { code: "service_not_found", message: "" };
+      const copy: Service = { ...structuredClone(c().services[index]!), id: newId("s"), name };
+      delete copy.disabled;
+      c().services.splice(index + 1, 0, copy);
+      return structuredClone(copy);
+    },
+    clear_service_data: ({ id }) => {
+      if (!c().services.some((s) => s.id === id)) throw { code: "service_not_found", message: "" };
+      if (!backend.views[id]) throw { code: "service_not_loaded", message: "" };
+      backend.views[id] = { state: "loading" };
+    },
+    set_service_custom_code: ({ id, css, js }) => {
+      const s = c().services.find((x) => x.id === id);
+      if (!s) throw { code: "service_not_found", message: "" };
+      if (css.length > 65536 || js.length > 65536) throw { code: "custom_code_too_long", message: "" };
+      if (css.trim()) s.customCss = css.trim();
+      else delete s.customCss;
+      if (js.trim()) s.customJs = js.trim();
+      else delete s.customJs;
+      return snapshot();
+    },
+    set_lock_password: ({ current, password }) => {
+      if (backend.lockPassword !== null) checkPassword(current);
+      if ([...password].length < 4) throw { code: "lock_password_length", message: "" };
+      backend.lockPassword = password;
+      return lockStatus();
+    },
+    remove_lock_password: ({ current }) => {
+      checkPassword(current);
+      backend.lockPassword = null;
+      backend.locked = false;
+      return lockStatus();
+    },
+    lock_app: () => {
+      if (backend.lockPassword === null) throw { code: "lock_not_set", message: "" };
+      backend.locked = true;
+      return lockStatus();
+    },
+    unlock_app: ({ password }) => {
+      checkPassword(password);
+      backend.locked = false;
+      return lockStatus();
+    },
     show_service: ({ id }) => {
+      if (backend.locked) throw { code: "locked", message: "" };
       // Like Rust, showing a service selects its workspace.
       const owner = c().services.find((x) => x.id === id)?.workspaceId;
       if (owner) c().selectedWorkspaceId = owner;

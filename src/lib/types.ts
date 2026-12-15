@@ -45,6 +45,16 @@ export interface Service {
   userAgent?: string;
   /** It may notify during the focus time of a pomodoro. */
   notifyDuringFocus?: boolean;
+  /** Style sheet added to the pages of the service's own origin. */
+  customCss?: string;
+  /** Script run in the pages of the service's own origin. */
+  customJs?: string;
+}
+
+/** Whether a password is set, and whether Portelo is locked now. */
+export interface LockStatus {
+  enabled: boolean;
+  locked: boolean;
 }
 
 export interface TrustedCertificate {
@@ -177,7 +187,8 @@ export interface ExportedSettings {
 export type SensitiveOption =
   | { kind: "certificate"; service: string; host: string; fingerprint: string }
   | { kind: "media"; service: string; origin: string }
-  | { kind: "proxy"; service: string; proxy: string };
+  | { kind: "proxy"; service: string; proxy: string }
+  | { kind: "customCode"; service: string; css: boolean; js: boolean };
 
 /** What importing an export adds (or added). */
 export interface ImportSummary {
@@ -217,6 +228,7 @@ export interface AppState {
   updates?: UpdateStatus;
   /** The pomodoro in progress, if any. */
   focus?: FocusStatus | null;
+  lock?: LockStatus;
 }
 
 export interface Bounds {

@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Custom code test</title>
+<p id="result">Checking…</p>
+<script>
+  // Reports whether the page kept its stored data since the last load, and,
+  // once the page has loaded, what the service's custom CSS and JavaScript
+  // changed: the colour of the text and a flag the script sets.
+  const instance = new URLSearchParams(location.search).get("instance") ?? "custom";
+  const report = (fields) =>
+    fetch(`/report?instance=${encodeURIComponent(instance)}&${new URLSearchParams(fields)}`);
+  const stored = localStorage.getItem("visit") ? "kept" : "new";
+  localStorage.setItem("visit", "1");
+  window.addEventListener("load", () => {
+    const color = getComputedStyle(document.getElementById("result")).color.replace(/\s/g, "");
+    report({ stored, color, script: String(window.porteloCustom ?? "none"), load: String(Date.now()) });
+  });
+</script>

@@ -202,6 +202,13 @@ impl ViewManager {
         service_id: &str,
         bounds: Bounds,
     ) -> AppResult<()> {
+        // Nothing of a service loads while Portelo is locked.
+        if app
+            .try_state::<crate::lock::Lock>()
+            .is_some_and(|lock| lock.is_locked())
+        {
+            return Err(AppError::Locked);
+        }
         let store = app.state::<ConfigStore>();
         let service = store.snapshot().service(service_id)?.clone();
         if service.disabled {
@@ -491,6 +498,118 @@ impl ViewManager {
     }
 
     /// Destroys the webview to free resources. The profile stays on disk.
+    /// Hides every service at once (Portelo was locked), and closes their
+    /// sign-in windows; or shows the visible one again.
+    pub fn apply_lock<R: Runtime>(&self, app: &AppHandle<R>, locked: bool) {
+        if locked {
+            let loaded: Vec<String> = self.lock().views.keys().cloned().collect();
+            for id in loaded {
+                close_popups(app, &id);
+            }
+        }
+        self.sync_layout(app);
+    }
+
+    /// Applies a service's new custom CSS and JavaScript to its loaded
+    /// webview, which loads its page again; an unloaded one gets them when
+    /// it is created.
+    pub fn apply_custom_code<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        service_id: &str,
+    ) -> AppResult<()> {
+        let Some(webview) = app.get_webview(&service_label(service_id)) else {
+            return Ok(());
+        };
+        #[cfg(not(target_os = "windows"))]
+        let service = app
+            .state::<ConfigStore>()
+            .snapshot()
+            .service(service_id)?
+            .clone();
+        #[cfg(target_os = "linux")]
+        {
+            let scripts = crate::customize::scripts(&service);
+            webview.with_webview(move |platform| {
+                use webkit2gtk::{UserContentManagerExt, WebViewExt};
+                let view = platform.inner();
+                if let Some(manager) = view.user_content_manager() {
+                    manager.remove_all_scripts();
+                    add_custom_scripts(&manager, &scripts);
+                }
+                view.reload();
+            })?;
+        }
+        #[cfg(target_os = "macos")]
+        crate::wkwebview::apply_custom_code(
+            &webview,
+            crate::customize::scripts(&service),
+            service.audio_muted,
+        )?;
+        #[cfg(target_os = "windows")]
+        {
+            // WebView2 cannot drop the scripts of `initialization_script`:
+            // the webview is created again, on the page it shows.
+            let url = webview.url().ok();
+            self.recreate(app, service_id, &webview, url)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            self.set_status(app, service_id, ViewStatus::Loading);
+            Ok(())
+        }
+    }
+
+    /// Clears everything a loaded service stored (cookies, storage, cache),
+    /// which signs it out, and opens its address again. Its settings stay.
+    pub fn clear_data<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
+        let Some(webview) = app.get_webview(&service_label(service_id)) else {
+            return Err(AppError::ServiceNotLoaded(service_id.to_string()));
+        };
+        let url = Url::parse(
+            &app.state::<ConfigStore>()
+                .snapshot()
+                .service(service_id)?
+                .url,
+        )
+        .map_err(|e| AppError::UrlInvalid(e.to_string()))?;
+        crate::media::cancel_service(app, service_id);
+        close_popups(app, service_id);
+        self.set_status(app, service_id, ViewStatus::Loading);
+        let (app, id) = (app.clone(), service_id.to_string());
+        let reopen = move || {
+            log::info!("cleared the data of service {id}");
+            if let Some(webview) = app.get_webview(&service_label(&id)) {
+                if let Err(e) = webview.navigate(url) {
+                    log::warn!("cannot reopen service {id}: {e}");
+                }
+            }
+        };
+        #[cfg(target_os = "linux")]
+        webview.with_webview(move |platform| {
+            use webkit2gtk::{WebViewExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
+            match platform.inner().website_data_manager() {
+                Some(manager) => manager.clear(
+                    WebsiteDataTypes::ALL,
+                    gtk::glib::TimeSpan(0),
+                    None::<&gtk::gio::Cancellable>,
+                    move |result| {
+                        if let Err(e) = result {
+                            log::warn!("cannot clear the data of a service: {e}");
+                        }
+                        reopen();
+                    },
+                ),
+                None => log::warn!("a service has no website data manager"),
+            }
+        })?;
+        #[cfg(target_os = "windows")]
+        crate::webview2::clear_data(&webview, reopen)?;
+        #[cfg(target_os = "macos")]
+        crate::wkwebview::clear_data(&webview, reopen)?;
+        Ok(())
+    }
+
     pub fn unload<R: Runtime>(&self, app: &AppHandle<R>, service_id: &str) -> AppResult<()> {
         {
             let mut state = self.lock();
@@ -534,8 +653,12 @@ impl ViewManager {
     fn sync_layout<R: Runtime>(&self, app: &AppHandle<R>) {
         let (visible, bounds, loaded) = {
             let state = self.lock();
+            let locked = app
+                .try_state::<crate::lock::Lock>()
+                .is_some_and(|lock| lock.is_locked());
             let visible = state.active.clone().filter(|id| {
                 !state.overlay_open
+                    && !locked
                     && !matches!(state.views.get(id), Some(ViewStatus::Failed { .. }) | None)
             });
             (
@@ -631,6 +754,15 @@ impl ViewManager {
         } else {
             builder
         };
+
+        // The service's custom CSS and JavaScript (Linux and macOS add them
+        // with the platform handlers).
+        #[cfg(target_os = "windows")]
+        let builder = crate::customize::scripts(service)
+            .into_iter()
+            .fold(builder, |builder, script| {
+                builder.initialization_script(script)
+            });
 
         #[cfg(not(target_os = "linux"))]
         let builder = builder.on_permission_request(permission_handler());
@@ -1131,6 +1263,24 @@ fn apply_network<R: Runtime>(
     Ok(())
 }
 
+/// Adds the service's custom CSS and JavaScript (see `customize`) to the
+/// pages of the main frame.
+#[cfg(target_os = "linux")]
+fn add_custom_scripts(manager: &webkit2gtk::UserContentManager, scripts: &[String]) {
+    use webkit2gtk::{
+        UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
+    };
+    for source in scripts {
+        manager.add_script(&UserScript::new(
+            source,
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ));
+    }
+}
+
 /// Hooks platform-specific signals that Tauri does not expose.
 #[cfg(target_os = "linux")]
 fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
@@ -1151,6 +1301,9 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
         // TELEGRAM_CURSOR_FIX_JS).
         if let Some(manager) = view.user_content_manager() {
             webkit2gtk::UserContentManagerExt::remove_all_scripts(&manager);
+            if let Ok(service) = app.state::<ConfigStore>().snapshot().service(&service_id) {
+                add_custom_scripts(&manager, &crate::customize::scripts(service));
+            }
         }
 
         // Whether the current load was retried after GIO cancelled it; reset

@@ -15,14 +15,14 @@ use objc2::{
     DefinedClass, Encoding, MainThreadMarker, MainThreadOnly, Message, RefEncode,
 };
 use objc2_foundation::{
-    ns_string, NSArray, NSError, NSNumber, NSObject, NSObjectNSKeyValueCoding, NSString,
+    ns_string, NSArray, NSDate, NSError, NSNumber, NSObject, NSObjectNSKeyValueCoding, NSString,
     NSURLAuthenticationChallenge, NSURLCredential, NSURLErrorCancelled,
     NSURLSessionAuthChallengeDisposition,
 };
 use objc2_web_kit::{
     WKContentWorld, WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationDelegate,
     WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKUserScript,
-    WKUserScriptInjectionTime, WKWebView,
+    WKUserScriptInjectionTime, WKWebView, WKWebsiteDataStore,
 };
 use tauri::{AppHandle, Manager, Runtime, Webview};
 use url::Url;
@@ -313,6 +313,76 @@ fn add_user_script(view: &WKWebView, mtm: MainThreadMarker, source: &str) {
     }
 }
 
+/// Adds the service's custom CSS and JavaScript (see `customize`): main
+/// frame only, after the page script.
+fn add_custom_scripts(view: &WKWebView, mtm: MainThreadMarker, scripts: &[String]) {
+    for source in scripts {
+        // SAFETY: a new user script added to the webview's own controller,
+        // on the main thread.
+        unsafe {
+            let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                WKUserScript::alloc(mtm),
+                &NSString::from_str(source),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+            );
+            view.configuration()
+                .userContentController()
+                .addUserScript(&script);
+        }
+    }
+}
+
+/// Replaces the service's custom CSS and JavaScript and reloads the page.
+/// The scripts cannot be removed one by one: all go, and the page script
+/// (and the muting, if on) come back first.
+pub fn apply_custom_code<R: Runtime>(
+    webview: &Webview<R>,
+    scripts: Vec<String>,
+    audio_muted: bool,
+) -> AppResult<()> {
+    with_wk_webview(webview, move |view, mtm| {
+        // SAFETY: the webview's own controller, on the main thread.
+        unsafe {
+            view.configuration()
+                .userContentController()
+                .removeAllUserScripts()
+        };
+        add_user_script(view, mtm, PAGE_SCRIPT);
+        if audio_muted {
+            add_user_script(view, mtm, &mute_script(true));
+        }
+        add_custom_scripts(view, mtm, &scripts);
+        // SAFETY: plain reload on the main thread.
+        unsafe { view.reload() };
+    })
+}
+
+/// Removes everything the service's pages stored (cookies, storage, cache)
+/// from its data store, then runs `then`.
+pub fn clear_data<R: Runtime>(
+    webview: &Webview<R>,
+    then: impl FnOnce() + Send + 'static,
+) -> AppResult<()> {
+    with_wk_webview(webview, move |view, mtm| {
+        let then = std::cell::Cell::new(Some(then));
+        let done = RcBlock::new(move || {
+            if let Some(then) = then.take() {
+                then();
+            }
+        });
+        // SAFETY: the webview's own data store, on the main thread.
+        unsafe {
+            let store = view.configuration().websiteDataStore();
+            store.removeDataOfTypes_modifiedSince_completionHandler(
+                &WKWebsiteDataStore::allWebsiteDataTypes(mtm),
+                &NSDate::distantPast(),
+                &done,
+            );
+        }
+    })
+}
+
 /// Puts Portelo's navigation delegate in front of wry's, for load failures
 /// and certificates, and adds the page script and its message handler.
 pub fn attach<R: Runtime>(webview: &Webview<R>) {
@@ -330,6 +400,9 @@ pub fn attach<R: Runtime>(webview: &Webview<R>) {
                 .removeAllUserScripts()
         };
         add_user_script(view, mtm, PAGE_SCRIPT);
+        if let Ok(service) = app.state::<ConfigStore>().snapshot().service(&service_id) {
+            add_custom_scripts(view, mtm, &crate::customize::scripts(service));
+        }
         let handler = ScriptMessageHandler::new(mtm, app.clone(), service_id.clone());
         // SAFETY: the controller keeps the handler while the webview lives.
         unsafe {
@@ -547,11 +620,15 @@ impl ScriptMessageHandler {
     }
 }
 
+fn mute_script(muted: bool) -> String {
+    format!("window.__porteloSetMuted && window.__porteloSetMuted({muted});")
+}
+
 /// Mutes or unmutes a service's pages: the open ones at once, and the ones
 /// loaded later (a script after the page script).
 pub fn set_audio_muted<R: Runtime>(webview: &Webview<R>, muted: bool) -> AppResult<()> {
     with_wk_webview(webview, move |view, mtm| {
-        let source = format!("window.__porteloSetMuted && window.__porteloSetMuted({muted});");
+        let source = mute_script(muted);
         add_user_script(view, mtm, &source);
         // SAFETY: plain script evaluation on the main thread.
         unsafe { view.evaluateJavaScript_completionHandler(&NSString::from_str(&source), None) };

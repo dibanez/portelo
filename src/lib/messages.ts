@@ -46,6 +46,12 @@ const ERROR_MESSAGES: Record<string, string> = {
   reminder_repeat_without_date: N_("Para repetir un recordatorio, elige cuándo."),
   invalid_snooze: N_("Un recordatorio se puede posponer hasta una semana."),
   storage_error: N_("No se pudo guardar la configuración en disco."),
+  service_not_loaded: N_("Abre el servicio antes de borrar sus datos."),
+  custom_code_too_long: N_("El CSS y el JavaScript propios pueden ocupar hasta 64 KB cada uno."),
+  lock_password_length: N_("La contraseña debe tener entre 4 y 128 caracteres."),
+  lock_wrong_password: N_("La contraseña no es correcta."),
+  lock_not_set: N_("Primero pon una contraseña en Ajustes."),
+  locked: N_("Portelo está bloqueado."),
 };
 
 export function errorMessage(error: unknown): string {

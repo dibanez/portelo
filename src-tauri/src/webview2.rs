@@ -10,9 +10,10 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tauri::{AppHandle, Manager, Runtime, Webview};
 use url::Url;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, BrowserProcessExitedEventHandler, CoTaskMemPWSTR,
-    FaviconChangedEventHandler, FindMatchCountChangedEventHandler, FindStartCompletedHandler,
-    GetFaviconCompletedHandler, HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
+    AcceleratorKeyPressedEventHandler, BrowserProcessExitedEventHandler,
+    ClearBrowsingDataCompletedHandler, CoTaskMemPWSTR, FaviconChangedEventHandler,
+    FindMatchCountChangedEventHandler, FindStartCompletedHandler, GetFaviconCompletedHandler,
+    HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NotificationReceivedEventHandler, ServerCertificateErrorDetectedEventHandler,
 };
@@ -28,6 +29,37 @@ use crate::{
         store_page_favicon, ViewManager, ViewStatus, MAX_FIND_MATCHES,
     },
 };
+
+/// Removes everything the service's pages stored (cookies, storage, cache)
+/// from its profile, then runs `then`.
+pub fn clear_data<R: Runtime>(
+    webview: &Webview<R>,
+    then: impl FnOnce() + Send + 'static,
+) -> AppResult<()> {
+    webview.with_webview(move |platform| {
+        let controller = platform.controller();
+        // SAFETY: WebView2 calls on the main thread, with its own objects.
+        let result = unsafe {
+            controller
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_13>()?.Profile())
+                .and_then(|profile| profile.cast::<ICoreWebView2Profile2>())
+                .and_then(|profile| {
+                    profile.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(
+                        Box::new(move |result| {
+                            result?;
+                            then();
+                            Ok(())
+                        }),
+                    ))
+                })
+        };
+        if let Err(e) = result {
+            log::warn!("cannot clear the data of a service: {e}");
+        }
+    })?;
+    Ok(())
+}
 
 /// Attaches the handlers to a service webview. Failures are logged: the
 /// service still works, without the feature that could not be attached.

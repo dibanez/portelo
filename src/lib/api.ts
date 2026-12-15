@@ -8,6 +8,7 @@ import type {
   Download,
   FocusStatus,
   ImportSummary,
+  LockStatus,
   MediaPermission,
   MemoryUsage,
   NavigationState,
@@ -44,6 +45,17 @@ export const api = {
   reorderServices: (workspaceId: string, orderedIds: string[]) =>
     invoke<AppConfig>("reorder_services", { workspaceId, orderedIds }),
   deleteService: (id: string) => invoke<AppConfig>("delete_service", { id }),
+  /** Adds a copy of a service (same address, options and icon, its own session) after it. */
+  duplicateService: (id: string, name: string) => invoke<Service>("duplicate_service", { id, name }),
+  /** Clears the cookies, storage and cache of a loaded service and opens it again. */
+  clearServiceData: (id: string) => invoke<void>("clear_service_data", { id }),
+  setServiceCustomCode: (id: string, css: string, js: string) =>
+    invoke<AppConfig>("set_service_custom_code", { id, css, js }),
+  setLockPassword: (current: string | null, password: string) =>
+    invoke<LockStatus>("set_lock_password", { current, password }),
+  removeLockPassword: (current: string) => invoke<LockStatus>("remove_lock_password", { current }),
+  lockApp: () => invoke<LockStatus>("lock_app"),
+  unlockApp: (password: string) => invoke<LockStatus>("unlock_app", { password }),
 
   showService: (id: string | null, bounds: Bounds) => invoke<AppConfig>("show_service", { id, bounds }),
   setContentBounds: (bounds: Bounds) => invoke<void>("set_content_bounds", { bounds }),
