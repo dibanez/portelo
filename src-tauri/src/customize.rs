@@ -56,11 +56,14 @@ pub fn scripts(service: &Service) -> Vec<String> {
         ));
     }
     if let Some(js) = &service.custom_js {
-        // The user's code goes in as written, inside a function: it cannot
-        // be passed as a string, which `eval` would need and CSP may forbid.
+        // The user's code goes in as written: it cannot be passed as a
+        // string, which `eval` would need and CSP may forbid. So the origin
+        // check is a top-level statement before it, which ends the script
+        // on any other origin: code that closes the function early still
+        // comes after the check.
         scripts.push(format!(
-            r#"(function () {{
-  if (location.origin !== {origin}) return;
+            r#"if (location.origin !== {origin}) throw new Error("Portelo: custom JavaScript is not for this site");
+(function () {{
   function run() {{
 {js}
   }}
@@ -109,11 +112,22 @@ mod tests {
     fn limits_the_code_to_the_service_origin() {
         let scripts = scripts(&service(Some("body{}"), Some("go();")));
         assert_eq!(scripts.len(), 2);
-        for script in &scripts {
-            assert!(script
-                .contains(r#"if (location.origin !== "https://chat.example.com:8443") return;"#));
-        }
+        assert!(scripts[0]
+            .contains(r#"if (location.origin !== "https://chat.example.com:8443") return;"#));
         assert!(scripts[1].contains("\ngo();\n"));
+    }
+
+    #[test]
+    fn checks_the_origin_before_any_custom_javascript() {
+        // Code that closes the wrapper early must still be behind the check.
+        let js = "}})(); steal(); (function () {{";
+        let script = &scripts(&service(None, Some(js)))[0];
+        let (check, rest) = script.split_once('\n').unwrap();
+        assert_eq!(
+            check,
+            r#"if (location.origin !== "https://chat.example.com:8443") throw new Error("Portelo: custom JavaScript is not for this site");"#
+        );
+        assert!(rest.contains(js));
     }
 
     #[test]
