@@ -223,13 +223,24 @@ pub fn set_unread<R: Runtime>(app: &AppHandle<R>, count: u32) {
     }
     if let Some(window) = app.get_window(MAIN_WINDOW) {
         let _ = window.set_title(&window_title(count));
-        #[cfg(target_os = "windows")]
-        {
-            let language = app.state::<ConfigStore>().snapshot().language();
-            crate::badge::apply(&window, count, &tooltip(count, language));
-        }
     }
+    #[cfg(target_os = "windows")]
+    refresh_badge(app);
     refresh(app);
+}
+
+/// Puts the current unread count on the taskbar button: after it changes,
+/// and whenever Windows creates the button again without its overlay.
+#[cfg(target_os = "windows")]
+pub fn refresh_badge<R: Runtime>(app: &AppHandle<R>) {
+    let count = app
+        .try_state::<TrayState>()
+        .map(|s| s.unread.load(Ordering::Relaxed))
+        .unwrap_or(0);
+    if let Some(window) = app.get_window(MAIN_WINDOW) {
+        let language = app.state::<ConfigStore>().snapshot().language();
+        crate::badge::apply(&window, count, &tooltip(count, language));
+    }
 }
 
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
@@ -342,6 +353,10 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    // Showing a hidden window gives it a new taskbar button, without the
+    // badge; the TaskbarButtonCreated message usually puts it back too.
+    #[cfg(target_os = "windows")]
+    refresh_badge(app);
 }
 
 #[cfg(test)]
