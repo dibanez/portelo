@@ -24,7 +24,7 @@ function serviceName(approval: McpApproval) {
       <AppIcon name="plug" :size="18" class="shrink-0 text-sea-deep" />
       <span class="min-w-0 flex-1">
         {{ t("El agente externo «{client}» quiere hacer esto en {service}:", { client: approval.client, service: serviceName(approval) }) }}
-        <strong class="break-words">{{ describeApproval(approval) }}</strong>
+        <strong class="block max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{{ describeApproval(approval) }}</strong>
       </span>
       <div class="flex shrink-0 gap-2">
         <button class="rounded-lg px-3 py-1.5 font-medium text-navy-700 hover:bg-surface/70" data-action="mcp-deny" @click="store.answerMcpApproval(approval.id, false)">

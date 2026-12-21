@@ -399,7 +399,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", onWindowResize));
           </div>
           <div v-else-if="item.kind === 'approval'" class="rounded-xl border border-sea/40 bg-sea-foam/50 p-3" role="group" :aria-label="t('Acción pendiente')">
             <p class="text-xs text-mist-400">{{ t("El asistente quiere:") }}</p>
-            <p class="mt-0.5 font-medium text-navy-900">{{ item.label }}</p>
+            <p class="mt-0.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-medium text-navy-900">{{ item.label }}</p>
             <div class="mt-2 flex gap-2">
               <button class="rounded-lg bg-sea-deep px-3 py-1.5 text-xs font-semibold text-white hover:bg-sea-deeper" @click="assistant.answer(item.id, true)">
                 {{ t("Permitir") }}

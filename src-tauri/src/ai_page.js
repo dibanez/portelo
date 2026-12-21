@@ -143,6 +143,7 @@
   // Internal: the control an action would use, to show it for approval.
   function describeElement() {
     const el = element(args.element_id);
+    document.querySelectorAll("[" + APPROVAL_ATTR + "]").forEach((old) => old.removeAttribute(APPROVAL_ATTR));
     const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
     el.setAttribute(APPROVAL_ATTR, token);
     return { role: roleOf(el), label: labelOf(el), token };

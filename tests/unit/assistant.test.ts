@@ -259,8 +259,8 @@ describe("assistant", () => {
   it("shows everything an action will use, for approval", () => {
     const call = (name: string, args: Record<string, unknown>) => describeCall({ id: "x", name, arguments: args }, { 4: "Asunto" });
     expect(call("type_text", { element_id: 4, text: "Hola", replace: true })).toBe("Reemplazar lo que hay en «Asunto» por «Hola»");
-    const long = "a".repeat(300) + " https://example.com/pay";
-    expect(call("type_text", { element_id: 4, text: long })).toContain("https://example.com/pay");
+    const long = "a".repeat(3000) + "\n\nhttps://example.com/pay";
+    expect(call("type_text", { element_id: 4, text: long })).toBe(`Escribir «${long}» en «Asunto»`);
     expect(call("press_key", { key: "Enter", ctrl: true, shift: true, element_id: 4 })).toBe("Pulsar Ctrl+Mayús+Enter en «Asunto»");
     expect(call("scroll", { direction: "down", element_id: 4 })).toBe("Desplazar «Asunto» hacia abajo");
   });
