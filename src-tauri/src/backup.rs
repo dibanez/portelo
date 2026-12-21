@@ -497,6 +497,7 @@ pub fn apply(
                 custom_js: service.custom_js.clone().filter(|_| keep_sensitive),
                 // The assistant's access is not exported: imports ask.
                 ai_access: AiAccess::default(),
+                ai_instructions: None,
             });
             summary.services += 1;
         }
@@ -605,6 +606,7 @@ mod tests {
             custom_css: None,
             custom_js: None,
             ai_access: Default::default(),
+            ai_instructions: None,
         }
     }
 

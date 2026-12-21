@@ -188,6 +188,8 @@ pub fn run() {
             commands::select_ai_provider,
             commands::list_ai_models,
             commands::set_service_ai_access,
+            commands::set_service_ai_instructions,
+            commands::open_ai_link,
             commands::ai_chat,
             commands::ai_cancel,
             commands::ai_page_tool,

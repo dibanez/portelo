@@ -1174,7 +1174,7 @@ fn new_window_handler<R: Runtime>(
 
 /// Opens a link from a service in the service a routing rule names, or else
 /// in the system browser.
-fn open_link<R: Runtime>(app: &AppHandle<R>, service_id: &str, url: &Url) {
+pub(crate) fn open_link<R: Runtime>(app: &AppHandle<R>, service_id: &str, url: &Url) {
     let config = app.state::<ConfigStore>().snapshot();
     match crate::routing::route_target(&config, service_id, url) {
         Some(target) => route_link(app, target, url),

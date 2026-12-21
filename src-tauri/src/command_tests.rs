@@ -98,6 +98,9 @@ fn harness() -> Harness {
             commands::retry_service,
             commands::show_service,
             commands::navigate_service,
+            commands::set_service_ai_access,
+            commands::set_service_ai_instructions,
+            commands::open_ai_link,
             commands::move_service_to_workspace,
             commands::reorder_workspaces,
             commands::set_workspace_hours,
@@ -553,6 +556,68 @@ fn stores_and_validates_custom_code() {
             json!({ "id": id, "css": long, "js": "" })
         ),
         "custom_code_too_long"
+    );
+}
+
+#[test]
+fn sets_the_assistant_access_and_instructions_of_a_service() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let id = h.ok(
+        "add_service",
+        json!({ "input": { "name": "Chat", "url": "https://chat.example.com", "workspaceId": ws } }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let config = h.ok(
+        "set_service_ai_access",
+        json!({ "id": id, "access": "read" }),
+    );
+    assert_eq!(config["services"][0]["aiAccess"], "read");
+
+    let config = h.ok(
+        "set_service_ai_instructions",
+        json!({ "id": id, "instructions": "  Answer formally.\n" }),
+    );
+    assert_eq!(config["services"][0]["aiInstructions"], "Answer formally.");
+    let config = h.ok(
+        "set_service_ai_instructions",
+        json!({ "id": id, "instructions": " " }),
+    );
+    assert_eq!(config["services"][0].get("aiInstructions"), None);
+    assert_eq!(
+        h.error_code(
+            "set_service_ai_instructions",
+            json!({ "id": id, "instructions": "x".repeat(crate::ai::MAX_INSTRUCTIONS_CHARS + 1) })
+        ),
+        "ai_instructions_too_long"
+    );
+    assert_eq!(
+        h.error_code(
+            "set_service_ai_instructions",
+            json!({ "id": "nope", "instructions": "Hi" })
+        ),
+        "service_not_found"
+    );
+}
+
+#[test]
+fn opens_only_web_links_from_the_assistant() {
+    let h = harness();
+    for bad in ["javascript:alert(1)", "file:///etc/passwd", "example.com"] {
+        assert_eq!(
+            h.error_code("open_ai_link", json!({ "serviceId": null, "url": bad })),
+            "url_invalid",
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        h.error_code(
+            "open_ai_link",
+            json!({ "serviceId": null, "url": "https://user:pw@example.com/" })
+        ),
+        "url_credentials"
     );
 }
 

@@ -111,11 +111,29 @@
     return el;
   }
 
+  // Text selected in the page, or inside the focused text field (whose
+  // selection the document selection does not include).
+  function selectedText() {
+    const field = document.activeElement;
+    if (
+      (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+      typeof field.selectionStart === "number" &&
+      field.selectionStart !== field.selectionEnd
+    ) {
+      return clean(field.value.slice(field.selectionStart, field.selectionEnd), MAX_SELECTION);
+    }
+    return clean(String(getSelection() || ""), MAX_SELECTION);
+  }
+
+  function selection() {
+    return { selection: selectedText() };
+  }
+
   function readPage() {
     const start = Math.max(0, Number(args.start) || 0);
     const full = (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").trim();
     const text = full.slice(start, start + MAX_TEXT);
-    const selection = clean(String(getSelection() || ""), MAX_SELECTION);
+    const selection = selectedText();
     const result = { title: document.title, url: location.href, text, length: full.length };
     if (start + MAX_TEXT < full.length) result.next_start = start + MAX_TEXT;
     if (selection) result.selection = selection;
@@ -260,6 +278,7 @@
 
   const TOOLS = {
     read_page: readPage,
+    selection,
     list_elements: listElements,
     click,
     type_text: typeText,

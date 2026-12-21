@@ -700,6 +700,35 @@ test("chats with an AI provider that reads the page and acts on it", async () =>
   await session.waitForText("the assistant may not do that in this service");
   await waitUntil(async () => (await session.text()).split("Message sent.").length === 3 || undefined, "the second answer");
   assert.equal(reports.slice(before).find((r) => r.instance === "AI" && r.posted), undefined, "nothing sent with read access");
+
+  // Instructions for the service go with every request; a quick action
+  // starts a conversation, and the answer is drawn from its Markdown.
+  await (await session.waitFor('[data-action="assistant-instructions"]')).click();
+  await (await session.waitFor('[data-field="ai-instructions"]')).type("Answer formally.");
+  await (await session.button("Guardar")).click();
+  await waitUntil(() => config().services.find((s) => s.name === "Chat")?.aiInstructions === "Answer formally." || undefined, "the instructions to be stored");
+  await (await session.waitFor('[aria-label="Empezar otra conversación"]')).click();
+  before = reports.length;
+  await (await session.waitFor('[data-quick-action="summarize"]')).click();
+  const answered = await reportSince(before, "instructions", "the quick action");
+  assert.equal(answered.instructions, "Answer_formally.");
+  assert.equal(answered.selection, "none");
+  await session.waitFor("//div[contains(@class, 'markdown')]//strong[.='Selection:']", { using: "xpath" });
+  await session.waitFor("//div[contains(@class, 'markdown')]//table//code[.='release']", { using: "xpath" });
+  await session.waitFor("//div[contains(@class, 'markdown')]//a[@href='https://example.com/release']", { using: "xpath" });
+
+  // Text selected in the page is offered as context and sent with the message.
+  before = reports.length;
+  await addService("Notes", `${pageBase}/assistant.html?instance=AI-notes&select=1`);
+  await waitUntil(() => reports.slice(before).find((r) => r.instance === "AI-notes" && r.load), "the notes page to load", 20000);
+  await (await session.waitFor('[data-field="assistant-input"]')).click();
+  await session.waitFor('[data-field="assistant-selection"]', { timeout: 10000 });
+  await (await session.waitFor('[data-quick-action="explain"]')).click();
+  assert.equal(
+    (await reportSince(before, "selection", "the selection to be sent")).selection,
+    "Last_message:_the_release_is_on_Friday.",
+  );
+  await waitUntil(async () => (await session.findAll('[data-field="assistant-selection"]')).length === 0 || undefined, "the selection to be used up");
   await (await session.waitFor('[aria-label="Cerrar el asistente"]')).click();
 });
 

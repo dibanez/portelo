@@ -535,6 +535,11 @@ export const store = {
     await attempt(async () => (state.config = await api.setServiceAiAccess(id, access)));
   },
 
+  /** Throws so the panel can show why. */
+  async setAiInstructions(id: string, instructions: string) {
+    state.config = await api.setServiceAiInstructions(id, instructions);
+  },
+
   /** Throws so the provider form can show why. */
   async saveAiProvider(id: string | null, provider: AiProviderInput, apiKey: string | null) {
     state.config = await api.saveAiProvider(id, provider, apiKey);

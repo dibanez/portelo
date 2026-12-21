@@ -154,6 +154,10 @@ export const api = {
   aiCancel: (requestId: string) => invoke<void>("ai_cancel", { requestId }),
   aiPageTool: (serviceId: string, tool: string, args: Record<string, unknown>) =>
     invoke<unknown>("ai_page_tool", { serviceId, tool, arguments: args }),
+  setServiceAiInstructions: (id: string, instructions: string) =>
+    invoke<AppConfig>("set_service_ai_instructions", { id, instructions }),
+  /** Opens a link of an answer in the service it belongs to or in the browser. */
+  openAiLink: (serviceId: string | null, url: string) => invoke<void>("open_ai_link", { serviceId, url }),
 };
 
 export interface StatusEvent {

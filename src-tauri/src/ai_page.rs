@@ -109,6 +109,15 @@ pub fn tools(access: AiAccess) -> Vec<ToolSpec> {
     tools
 }
 
+/// Whether `tool` may run with `access`. Besides the tools offered to the
+/// model, the panel reads the selection to offer it as context.
+fn allowed(access: AiAccess, tool: &str) -> bool {
+    (tool == SELECTION_TOOL && access.can_read()) || tools(access).iter().any(|t| t.name == tool)
+}
+
+/// Tool the panel uses to read the selected text; never offered to the model.
+const SELECTION_TOOL: &str = "selection";
+
 /// The script that runs `tool` with `args` in the page.
 fn script(tool: &str, args: &Value) -> String {
     let tool = serde_json::to_string(tool).expect("a string serializes");
@@ -151,7 +160,7 @@ pub async fn run<R: Runtime>(
         .snapshot()
         .service(service_id)?
         .ai_access;
-    if !tools(access).iter().any(|t| t.name == tool) {
+    if !allowed(access, tool) {
         return Err(AppError::AiAccessDenied);
     }
     let webview = app
@@ -205,6 +214,18 @@ mod tests {
             assert!(listed, "{}", tool.name);
             assert_eq!(tool.parameters["type"], "object");
         }
+    }
+
+    #[test]
+    fn the_selection_needs_read_access_and_is_not_offered_to_the_model() {
+        assert!(!allowed(AiAccess::Off, "selection"));
+        for access in [AiAccess::Read, AiAccess::Ask, AiAccess::Auto] {
+            assert!(allowed(access, "selection"));
+            assert!(!names(access).contains(&"selection"));
+        }
+        assert!(!allowed(AiAccess::Read, "click"));
+        assert!(allowed(AiAccess::Ask, "click"));
+        assert!(!allowed(AiAccess::Auto, "eval"));
     }
 
     #[test]

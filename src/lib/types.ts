@@ -51,6 +51,8 @@ export interface Service {
   customJs?: string;
   /** What the AI assistant may do in its page; absent means "ask". */
   aiAccess?: AiAccess;
+  /** What the assistant should keep in mind in this service. */
+  aiInstructions?: string;
 }
 
 /** Whether a password is set, and whether Portelo is locked now. */
