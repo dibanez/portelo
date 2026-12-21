@@ -110,9 +110,82 @@ pub fn new_window_decision(url: &Url) -> NewWindowDecision {
     }
 }
 
+/// Whether `host` is the opener's site: the same host, or a subdomain of the
+/// opener's parent domain (`files.slack.com` for `app.slack.com`).
+fn same_site(host: &str, opener_host: &str) -> bool {
+    if host == opener_host {
+        return true;
+    }
+    let labels: Vec<&str> = opener_host.rsplitn(3, '.').collect();
+    if labels.len() < 2 {
+        return false;
+    }
+    let site = format!("{}.{}", labels[1], labels[0]);
+    host == site || host.ends_with(&format!(".{site}"))
+}
+
+/// Where the first http(s) page of a popup opened blank should load.
+///
+/// Some services (Slack among them) open links with `window.open()` and then
+/// set the location of the blank window. Such a link belongs in the system
+/// browser, like a `target=_blank` link; only sign-in pages and the
+/// service's own pages stay in the popup.
+pub fn blank_popup_decision(url: &Url, opener_host: &str) -> NewWindowDecision {
+    match url.scheme() {
+        "http" | "https" => {
+            let host = url.host_str().unwrap_or_default();
+            if AUTH_POPUP_HOSTS.contains(&host) || same_site(host, opener_host) {
+                NewWindowDecision::PopupWithSession
+            } else {
+                NewWindowDecision::SystemBrowser
+            }
+        }
+        _ => NewWindowDecision::PopupWithSession,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blank_popup_sends_links_to_the_system_browser() {
+        let opener = "app.slack.com";
+        for link in [
+            "https://example.com/article",
+            "https://slack-redir.net/link?url=https%3A%2F%2Fexample.com",
+            "http://news.example.org/",
+            "https://notslack.com/",
+        ] {
+            assert_eq!(
+                blank_popup_decision(&url(link), opener),
+                NewWindowDecision::SystemBrowser,
+                "{link}"
+            );
+        }
+        for page in [
+            "https://accounts.google.com/o/oauth2",
+            "https://app.slack.com/huddle",
+            "https://files.slack.com/files-pri/x",
+            "https://slack.com/oauth",
+            "about:blank",
+        ] {
+            assert_eq!(
+                blank_popup_decision(&url(page), opener),
+                NewWindowDecision::PopupWithSession,
+                "{page}"
+            );
+        }
+    }
+
+    #[test]
+    fn same_site_needs_a_parent_domain() {
+        assert!(same_site("localhost", "localhost"));
+        assert!(!same_site("example.com", "localhost"));
+        assert!(same_site("mail.google.com", "mail.google.com"));
+        assert!(same_site("google.com", "mail.google.com"));
+        assert!(!same_site("evilgoogle.com", "mail.google.com"));
+    }
 
     fn url(s: &str) -> Url {
         Url::parse(s).unwrap()

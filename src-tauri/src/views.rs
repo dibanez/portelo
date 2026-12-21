@@ -7,7 +7,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     },
     time::Instant,
@@ -29,8 +29,8 @@ use crate::{
     config::ConfigStore,
     error::{AppError, AppResult},
     navigation::{
-        navigation_decision, new_window_decision, popup_navigation_decision, popup_title,
-        NavigationDecision, NewWindowDecision,
+        blank_popup_decision, navigation_decision, new_window_decision, popup_navigation_decision,
+        popup_title, NavigationDecision, NewWindowDecision,
     },
 };
 
@@ -1094,7 +1094,7 @@ fn new_window_handler<R: Runtime>(
                 .and_then(|s| s.user_agent.clone());
             let builder = tauri::WebviewWindowBuilder::new(
                 &app,
-                label,
+                label.clone(),
                 WebviewUrl::External("about:blank".parse().expect("valid url")),
             );
             // Sign-in pages check the user agent too.
@@ -1107,7 +1107,13 @@ fn new_window_handler<R: Runtime>(
             let built = builder
                 .window_features(features)
                 .title(popup_title(None, None, &opener_host, language))
-                .on_navigation(policy_handler(app.clone(), popup_navigation_decision))
+                .on_navigation(popup_navigation_handler(
+                    app.clone(),
+                    service_id.clone(),
+                    label,
+                    opener_host.clone(),
+                    url.scheme() == "about",
+                ))
                 .on_new_window({
                     let app = app.clone();
                     move |url, _| {
@@ -1152,11 +1158,7 @@ fn new_window_handler<R: Runtime>(
             }
         }
         NewWindowDecision::SystemBrowser => {
-            let config = app.state::<ConfigStore>().snapshot();
-            match crate::routing::route_target(&config, &service_id, &url) {
-                Some(target) => route_link(&app, target, &url),
-                None => open_externally(&app, &url),
-            }
+            open_link(&app, &service_id, &url);
             NewWindowResponse::Deny
         }
         NewWindowDecision::OpenExternally => {
@@ -1164,6 +1166,46 @@ fn new_window_handler<R: Runtime>(
             NewWindowResponse::Deny
         }
         NewWindowDecision::Deny => NewWindowResponse::Deny,
+    }
+}
+
+/// Opens a link from a service in the service a routing rule names, or else
+/// in the system browser.
+fn open_link<R: Runtime>(app: &AppHandle<R>, service_id: &str, url: &Url) {
+    let config = app.state::<ConfigStore>().snapshot();
+    match crate::routing::route_target(&config, service_id, url) {
+        Some(target) => route_link(app, target, url),
+        None => open_externally(app, url),
+    }
+}
+
+/// Navigation policy of a popup. A popup opened blank waits for its first
+/// http(s) page: a plain link goes to the system browser and the popup
+/// closes, while sign-in and the service's own pages load in it.
+fn popup_navigation_handler<R: Runtime>(
+    app: AppHandle<R>,
+    service_id: String,
+    label: String,
+    opener_host: String,
+    opened_blank: bool,
+) -> impl Fn(&Url) -> bool + Send + 'static {
+    let settled = AtomicBool::new(!opened_blank);
+    let policy = policy_handler(app.clone(), popup_navigation_decision);
+    move |url| {
+        if !settled.load(Ordering::Relaxed) && matches!(url.scheme(), "http" | "https") {
+            if blank_popup_decision(url, &opener_host) == NewWindowDecision::SystemBrowser {
+                open_link(&app, &service_id, url);
+                if let Some(window) = app.get_webview_window(&label) {
+                    // Closed outside the navigation callback the engine is in.
+                    tauri::async_runtime::spawn(async move {
+                        let _ = window.close();
+                    });
+                }
+                return false;
+            }
+            settled.store(true, Ordering::Relaxed);
+        }
+        policy(url)
     }
 }
 
