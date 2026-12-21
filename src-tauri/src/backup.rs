@@ -498,6 +498,7 @@ pub fn apply(
                 // The assistant's access is not exported: imports ask.
                 ai_access: AiAccess::default(),
                 ai_instructions: None,
+                mcp_shared: false,
             });
             summary.services += 1;
         }
@@ -607,6 +608,7 @@ mod tests {
             custom_js: None,
             ai_access: Default::default(),
             ai_instructions: None,
+            mcp_shared: false,
         }
     }
 

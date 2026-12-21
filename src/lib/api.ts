@@ -15,6 +15,9 @@ import type {
   FocusStatus,
   ImportSummary,
   LockStatus,
+  McpActivity,
+  McpApproval,
+  McpStatus,
   MediaPermission,
   MemoryUsage,
   NavigationState,
@@ -158,6 +161,12 @@ export const api = {
     invoke<AppConfig>("set_service_ai_instructions", { id, instructions }),
   /** Opens a link of an answer in the service it belongs to or in the browser. */
   openAiLink: (serviceId: string | null, url: string) => invoke<void>("open_ai_link", { serviceId, url }),
+  mcpStatus: () => invoke<McpStatus>("mcp_status"),
+  setMcpSettings: (enabled: boolean, port: number) => invoke<AppConfig>("set_mcp_settings", { enabled, port }),
+  regenerateMcpToken: () => invoke<McpStatus>("regenerate_mcp_token"),
+  setServiceMcpShared: (id: string, shared: boolean) => invoke<AppConfig>("set_service_mcp_shared", { id, shared }),
+  answerMcpApproval: (id: number, allow: boolean) => invoke<void>("answer_mcp_approval", { id, allow }),
+  mcpActivity: () => invoke<McpActivity[]>("mcp_activity"),
 };
 
 export interface StatusEvent {
@@ -218,6 +227,18 @@ export function onPermissionRequest(handler: (prompt: PermissionPrompt) => void)
 
 export function onPermissionRequestDone(handler: (id: number) => void): Promise<UnlistenFn> {
   return listen<{ id: number }>("permission-request-done", (e) => handler(e.payload.id));
+}
+
+export function onMcpApproval(handler: (approval: McpApproval) => void): Promise<UnlistenFn> {
+  return listen<McpApproval>("mcp-approval", (e) => handler(e.payload));
+}
+
+export function onMcpApprovalDone(handler: (id: number) => void): Promise<UnlistenFn> {
+  return listen<{ id: number }>("mcp-approval-done", (e) => handler(e.payload.id));
+}
+
+export function onMcpActivity(handler: (activity: McpActivity) => void): Promise<UnlistenFn> {
+  return listen<McpActivity>("mcp-activity", (e) => handler(e.payload));
 }
 
 export interface NavigationEvent extends NavigationState {

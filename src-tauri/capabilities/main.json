@@ -87,6 +87,12 @@
     "allow-open-ai-link",
     "allow-ai-chat",
     "allow-ai-cancel",
-    "allow-ai-page-tool"
+    "allow-ai-page-tool",
+    "allow-mcp-status",
+    "allow-set-mcp-settings",
+    "allow-regenerate-mcp-token",
+    "allow-set-service-mcp-shared",
+    "allow-answer-mcp-approval",
+    "allow-mcp-activity"
   ]
 }

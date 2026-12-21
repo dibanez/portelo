@@ -94,6 +94,10 @@ pub struct Service {
     /// What the user tells the AI assistant to keep in mind in this service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_instructions: Option<String>,
+    /// Agents outside Portelo (MCP clients) may use the service, within
+    /// what `ai_access` allows.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mcp_shared: bool,
 }
 
 impl Service {
@@ -219,6 +223,38 @@ pub struct AppConfig {
     /// AI providers for the assistant (their keys are stored apart).
     #[serde(default, skip_serializing_if = "AiSettings::is_empty")]
     pub ai: AiSettings,
+    /// The local server that lets outside agents use the shared services.
+    #[serde(default, skip_serializing_if = "McpSettings::is_default")]
+    pub mcp: McpSettings,
+}
+
+/// The local MCP server for outside agents.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_mcp_port")]
+    pub port: u16,
+}
+
+impl Default for McpSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: default_mcp_port(),
+        }
+    }
+}
+
+impl McpSettings {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+fn default_mcp_port() -> u16 {
+    crate::mcp::DEFAULT_PORT
 }
 
 fn default_focus_minutes() -> u32 {
@@ -289,6 +325,7 @@ impl Default for AppConfig {
             break_minutes: default_break_minutes(),
             reminders: Vec::new(),
             ai: AiSettings::default(),
+            mcp: McpSettings::default(),
         }
     }
 }
@@ -678,6 +715,7 @@ pub(crate) mod tests {
             custom_js: None,
             ai_access: Default::default(),
             ai_instructions: None,
+            mcp_shared: false,
         }
     }
 

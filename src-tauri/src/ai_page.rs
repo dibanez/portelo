@@ -15,6 +15,9 @@ use crate::{
 };
 
 const SCRIPT: &str = include_str!("ai_page.js");
+/// Tells the label of a listed control before an action on it is approved;
+/// never offered to a model.
+pub const DESCRIBE_TOOL: &str = "describe_element";
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// A tool the assistant can call, as described to the model.
@@ -110,9 +113,12 @@ pub fn tools(access: AiAccess) -> Vec<ToolSpec> {
 }
 
 /// Whether `tool` may run with `access`. Besides the tools offered to the
-/// model, the panel reads the selection to offer it as context.
+/// model, the panel reads the selection to offer it as context, and an
+/// approval describes the control an action would use.
 fn allowed(access: AiAccess, tool: &str) -> bool {
-    (tool == SELECTION_TOOL && access.can_read()) || tools(access).iter().any(|t| t.name == tool)
+    (tool == SELECTION_TOOL && access.can_read())
+        || (tool == DESCRIBE_TOOL && access.can_act())
+        || tools(access).iter().any(|t| t.name == tool)
 }
 
 /// Tool the panel uses to read the selected text; never offered to the model.
@@ -204,6 +210,15 @@ mod tests {
             ]
         );
         assert_eq!(names(AiAccess::Ask), names(AiAccess::Auto));
+    }
+
+    #[test]
+    fn describing_a_control_is_internal_and_needs_action_access() {
+        assert!(!names(AiAccess::Auto).contains(&DESCRIBE_TOOL));
+        assert!(SCRIPT.contains(&format!("    {DESCRIBE_TOOL}:")));
+        assert!(!allowed(AiAccess::Read, DESCRIBE_TOOL));
+        assert!(allowed(AiAccess::Ask, DESCRIBE_TOOL));
+        assert!(!allowed(AiAccess::Read, "click"));
     }
 
     #[test]

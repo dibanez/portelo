@@ -18,7 +18,8 @@ use crate::{
     autostart::Autostart,
     backup::{self, ImportSummary},
     config::{
-        new_id, AppConfig, ConfigStore, MediaPermission, Service, Theme, Workspace, UNLOAD_MINUTES,
+        new_id, AppConfig, ConfigStore, McpSettings, MediaPermission, Service, Theme, Workspace,
+        UNLOAD_MINUTES,
     },
     customize,
     downloads::{Download, DownloadManager},
@@ -27,6 +28,7 @@ use crate::{
     icons,
     idle::{self, MemoryUsage},
     lock::Lock,
+    mcp::{self, Mcp, McpActivity, McpApproval, McpStatus},
     media::{self, MediaRequests, PermissionPrompt},
     network,
     quiet::{self, Focus, FocusStatus, NotificationHours, BREAK_MINUTES, FOCUS_MINUTES},
@@ -86,6 +88,8 @@ pub struct AppState {
     downloads: Vec<Download>,
     /// Microphone and camera requests waiting for an answer.
     permission_prompts: Vec<PermissionPrompt>,
+    /// Actions of outside agents waiting for an answer.
+    mcp_approvals: Vec<McpApproval>,
     /// `reason|backup_path` when the stored config could not be used.
     load_warning: Option<String>,
     updates: UpdateStatus,
@@ -148,6 +152,10 @@ pub fn get_state<R: Runtime>(
         system_language: Language::system(),
         downloads: downloads.list(),
         permission_prompts: media_requests.list(),
+        mcp_approvals: app
+            .try_state::<Mcp>()
+            .map(|mcp| mcp.approvals())
+            .unwrap_or_default(),
         load_warning: store.take_load_warning(),
         updates: updates::status(&app),
         focus: focus.status(),
@@ -363,6 +371,7 @@ pub fn add_service<R: Runtime>(
             custom_js: None,
             ai_access: AiAccess::default(),
             ai_instructions: None,
+            mcp_shared: false,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -422,6 +431,8 @@ pub fn duplicate_service<R: Runtime>(
             id: new_id(),
             name,
             disabled: false,
+            // A copy signs in to another account: it is shared only on request.
+            mcp_shared: false,
             ..original
         };
         let at = c
@@ -1746,4 +1757,78 @@ pub async fn ai_page_tool<R: Runtime>(
 ) -> AppResult<serde_json::Value> {
     ensure_main(&webview)?;
     ai_page::run(&app, &service_id, &tool, &arguments).await
+}
+
+/// The agent server's port, token and why it could not start.
+#[tauri::command]
+pub fn mcp_status<R: Runtime>(webview: Webview<R>, mcp: State<'_, Mcp>) -> AppResult<McpStatus> {
+    ensure_main(&webview)?;
+    mcp.status()
+}
+
+/// Turns the agent server on or off, or moves it to another port.
+#[tauri::command]
+pub fn set_mcp_settings<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    enabled: bool,
+    port: u16,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    mcp::check_port(port)?;
+    let (_, config) = store.update(|c| {
+        c.mcp = McpSettings { enabled, port };
+        Ok(())
+    })?;
+    mcp::apply(&app);
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn regenerate_mcp_token<R: Runtime>(
+    webview: Webview<R>,
+    mcp: State<'_, Mcp>,
+) -> AppResult<McpStatus> {
+    ensure_main(&webview)?;
+    mcp.regenerate_token()?;
+    mcp.status()
+}
+
+/// Lets outside agents use a service, or stops them.
+#[tauri::command]
+pub fn set_service_mcp_shared<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    shared: bool,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.mcp_shared = shared;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Allows or denies an action an outside agent is waiting to do.
+#[tauri::command]
+pub fn answer_mcp_approval<R: Runtime>(
+    webview: Webview<R>,
+    mcp: State<'_, Mcp>,
+    id: u64,
+    allow: bool,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    mcp.answer(id, allow)
+}
+
+/// What outside agents did lately, newest first.
+#[tauri::command]
+pub fn mcp_activity<R: Runtime>(
+    webview: Webview<R>,
+    mcp: State<'_, Mcp>,
+) -> AppResult<Vec<McpActivity>> {
+    ensure_main(&webview)?;
+    Ok(mcp.activity())
 }

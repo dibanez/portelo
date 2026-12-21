@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../lib/api";
-import { accessOf, assistant } from "../lib/assistant";
-import { N_, t } from "../lib/i18n";
+import { ACCESS_OPTIONS, accessOf, assistant } from "../lib/assistant";
+import { t } from "../lib/i18n";
 import { errorMessage } from "../lib/messages";
 import { availableActions, type QuickAction } from "../lib/quickActions";
 import { store } from "../lib/store";
@@ -10,6 +10,7 @@ import type { AiAccess } from "../lib/types";
 import AiProviders from "./AiProviders.vue";
 import AppIcon from "./AppIcon.vue";
 import MarkdownText from "./MarkdownText.vue";
+import ExternalAgents from "./ExternalAgents.vue";
 
 const service = store.activeService;
 const conversation = computed(() => assistant.conversation(service.value?.id ?? null));
@@ -18,17 +19,10 @@ const selectedProvider = computed(
   () => providers.value.find((p) => p.id === store.state.config?.ai?.selectedProvider) ?? providers.value[0] ?? null,
 );
 const access = computed(() => accessOf(service.value));
-const view = ref<"chat" | "providers">(providers.value.length ? "chat" : "providers");
+const view = ref<"chat" | "providers" | "agents">(providers.value.length ? "chat" : "providers");
 const draft = ref("");
 const input = ref<HTMLTextAreaElement | null>(null);
 const log = ref<HTMLElement | null>(null);
-
-const ACCESS_OPTIONS: { value: AiAccess; label: string }[] = [
-  { value: "off", label: N_("Sin acceso a la página") },
-  { value: "read", label: N_("Solo leer la página") },
-  { value: "ask", label: N_("Leer y actuar si lo apruebo") },
-  { value: "auto", label: N_("Leer y actuar sin preguntar") },
-];
 
 const shownItems = computed(() => conversation.value.items.filter((i) => !(i.kind === "approval" && i.answered)));
 
@@ -249,7 +243,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", onWindowResize));
     />
     <header class="flex h-14 shrink-0 items-center gap-2 border-b border-mist-200 px-3">
       <AppIcon name="sparkle" class="text-sea-deep" />
-      <h2 class="flex-1 text-sm font-semibold text-navy-900">{{ t("Asistente") }}</h2>
+      <h2 class="flex-1 text-sm font-semibold text-navy-900">{{ view === "agents" ? t("Agentes externos") : t("Asistente") }}</h2>
       <button
         v-if="view === 'chat' && conversation.items.length"
         class="panel-btn"
@@ -259,6 +253,17 @@ onBeforeUnmount(() => window.removeEventListener("resize", onWindowResize));
         @click="assistant.clear(service?.id ?? null)"
       >
         <AppIcon name="eraser" />
+      </button>
+      <button
+        class="panel-btn"
+        :class="view === 'agents' ? 'bg-mist-100 text-navy-900' : ''"
+        :title="t('Agentes externos (MCP)')"
+        :aria-label="t('Agentes externos (MCP)')"
+        :aria-pressed="view === 'agents'"
+        data-action="external-agents"
+        @click="view = view === 'agents' ? 'chat' : 'agents'"
+      >
+        <AppIcon name="plug" />
       </button>
       <button
         class="panel-btn"
@@ -276,6 +281,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", onWindowResize));
     </header>
 
     <AiProviders v-if="view === 'providers'" @done="view = 'chat'" />
+    <ExternalAgents v-else-if="view === 'agents'" />
 
     <template v-else>
       <div class="space-y-2 border-b border-mist-200 px-3 py-2.5 text-xs">

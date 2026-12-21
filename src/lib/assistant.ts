@@ -1,11 +1,19 @@
 import { reactive } from "vue";
 import { api, isCommandError } from "./api";
-import { t } from "./i18n";
+import { N_, t } from "./i18n";
 import { errorMessage } from "./messages";
 import type { AiAccess, ChatMessage, Service, ToolCall } from "./types";
 
 /** Tools that change the page; with "ask" access the user approves each call. */
 export const ACTION_TOOLS = new Set(["click", "type_text", "press_key", "scroll"]);
+
+/** The access levels a service can give, as the user reads them. */
+export const ACCESS_OPTIONS: { value: AiAccess; label: string }[] = [
+  { value: "off", label: N_("Sin acceso a la página") },
+  { value: "read", label: N_("Solo leer la página") },
+  { value: "ask", label: N_("Leer y actuar si lo apruebo") },
+  { value: "auto", label: N_("Leer y actuar sin preguntar") },
+];
 
 /** Model turns of one request before the assistant has to stop. */
 export const MAX_STEPS = 25;
@@ -128,9 +136,24 @@ async function runTool(conv: Conversation, service: Service | null, call: ToolCa
   if (call.invalidArguments) {
     return answer("INVALID_JSON: the arguments were not valid JSON. Call the tool again with valid arguments.", true);
   }
-  const label = describeCall(call, conv.elements);
+  let label = describeCall(call, conv.elements);
   if (conv.stopped) return answer("The user stopped the assistant.", true);
+  const args = { ...call.arguments };
+  delete args.expect_label;
   if (ACTION_TOOLS.has(call.name) && accessOf(service) === "ask") {
+    // The user approves the control as the page has it now, and the action
+    // then runs only on a control with that same label.
+    if (args.element_id != null) {
+      try {
+        const current = (await api.aiPageTool(service.id, "describe_element", { element_id: args.element_id })) as { label: string };
+        args.expect_label = current.label;
+        label = describeCall(call, { [Number(args.element_id)]: current.label });
+      } catch (error) {
+        const detail = isCommandError(error) ? error.message : String(error);
+        conv.items.push({ kind: "tool", label, state: "failed", detail });
+        return answer(detail, true);
+      }
+    }
     const allowed = await waitForApproval(conv, label);
     if (!allowed) {
       conv.items.push({ kind: "tool", label, state: "denied" });
@@ -140,7 +163,7 @@ async function runTool(conv: Conversation, service: Service | null, call: ToolCa
   const item = reactive<ChatItem & { kind: "tool" }>({ kind: "tool", label, state: "running" });
   conv.items.push(item);
   try {
-    const result = await api.aiPageTool(service.id, call.name, call.arguments);
+    const result = await api.aiPageTool(service.id, call.name, args);
     if (call.name === "list_elements") remember(conv, result);
     item.state = "done";
     return answer(JSON.stringify(result), false);

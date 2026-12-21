@@ -108,6 +108,11 @@
     if (!el || !el.isConnected) {
       throw new Error("element " + id + " is gone; call list_elements again");
     }
+    // An approved action runs only on the control the user saw: ids are
+    // given again on every list, by any caller.
+    if (typeof args.expect_label === "string" && labelOf(el) !== args.expect_label) {
+      throw new Error("element " + id + " has changed; call list_elements again");
+    }
     return el;
   }
 
@@ -127,6 +132,12 @@
 
   function selection() {
     return { selection: selectedText() };
+  }
+
+  // Internal: the control an action would use, to show it for approval.
+  function describeElement() {
+    const el = element(args.element_id);
+    return { role: roleOf(el), label: labelOf(el) };
   }
 
   function readPage() {
@@ -284,6 +295,7 @@
     type_text: typeText,
     press_key: pressKey,
     scroll,
+    describe_element: describeElement,
   };
 
   try {

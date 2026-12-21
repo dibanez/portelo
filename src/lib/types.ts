@@ -53,6 +53,8 @@ export interface Service {
   aiAccess?: AiAccess;
   /** What the assistant should keep in mind in this service. */
   aiInstructions?: string;
+  /** Outside agents (MCP clients) may use it, within `aiAccess`. */
+  mcpShared?: boolean;
 }
 
 /** Whether a password is set, and whether Portelo is locked now. */
@@ -116,6 +118,43 @@ export interface AppConfig {
   reminders?: Reminder[];
   /** AI providers of the assistant; their keys stay in Rust. */
   ai?: AiSettings;
+  /** The local server for outside agents; absent means off on the default port. */
+  mcp?: McpSettings;
+}
+
+export interface McpSettings {
+  enabled: boolean;
+  port: number;
+}
+
+/** The agent server as it runs now. */
+export interface McpStatus {
+  /** Port it listens on; null while stopped. */
+  port: number | null;
+  /** Why it could not start. */
+  error: string | null;
+  token: string;
+}
+
+/** An action of an outside agent waiting for the user. */
+export interface McpApproval {
+  id: number;
+  serviceId: string;
+  /** Name the agent gave itself (not verified). */
+  client: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+  /** Label of the control it acts on, when known. */
+  elementLabel?: string;
+}
+
+export interface McpActivity {
+  /** Milliseconds since the epoch. */
+  at: number;
+  client: string;
+  serviceId: string | null;
+  tool: string;
+  outcome: "done" | "failed" | "denied";
 }
 
 /** What the assistant may do in a service's page. */
@@ -293,6 +332,7 @@ export interface AppState {
   systemLanguage: Language;
   downloads: Download[];
   permissionPrompts: PermissionPrompt[];
+  mcpApprovals?: McpApproval[];
   loadWarning: string | null;
   updates?: UpdateStatus;
   /** The pomodoro in progress, if any. */

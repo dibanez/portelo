@@ -10,6 +10,7 @@ import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
 import DeleteWorkspaceDialog from "./components/DeleteWorkspaceDialog.vue";
 import DownloadsBar from "./components/DownloadsBar.vue";
 import LockScreen from "./components/LockScreen.vue";
+import McpApprovalBar from "./components/McpApprovalBar.vue";
 import PermissionBar from "./components/PermissionBar.vue";
 import QuickSwitcher from "./components/QuickSwitcher.vue";
 import ReminderBar from "./components/ReminderBar.vue";
@@ -77,6 +78,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       </div>
       <ReminderBar />
       <PermissionBar />
+      <McpApprovalBar />
       <UpdateBar />
       <DownloadsBar />
       <ContentStage @add="dialog = { kind: 'service', service: null }" />
