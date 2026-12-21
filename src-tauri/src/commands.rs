@@ -12,6 +12,9 @@ use tauri::{AppHandle, Manager, Runtime, State, Webview};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
+    ai::{self, AiAccess, AiKeys, AiProvider, AiProviderInput, AiProviderKind, AiRequests},
+    ai_chat::{self, AssistantTurn, ChatEvent, ChatMessage},
+    ai_page,
     autostart::Autostart,
     backup::{self, ImportSummary},
     config::{
@@ -358,6 +361,7 @@ pub fn add_service<R: Runtime>(
             notify_during_focus: false,
             custom_css: None,
             custom_js: None,
+            ai_access: AiAccess::default(),
         };
         c.services.push(service.clone());
         Ok(service)
@@ -1475,4 +1479,226 @@ pub fn clear_done_reminders<R: Runtime>(
         Ok(())
     })?;
     Ok(config)
+}
+
+/// Providers that have an API key stored (the keys never leave Rust).
+#[tauri::command]
+pub fn ai_keys<R: Runtime>(webview: Webview<R>, keys: State<'_, AiKeys>) -> AppResult<Vec<String>> {
+    ensure_main(&webview)?;
+    Ok(keys.ids())
+}
+
+/// Adds a provider (`id` none) or changes one. `api_key` none keeps the
+/// stored key; empty removes it. The first provider becomes the selected one.
+#[tauri::command]
+pub fn save_ai_provider<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    keys: State<'_, AiKeys>,
+    id: Option<String>,
+    provider: AiProviderInput,
+    api_key: Option<String>,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let input = provider.validated()?;
+    let (id, config) = store.update(|c| {
+        let id = match id {
+            Some(id) => {
+                let existing =
+                    c.ai.providers
+                        .iter_mut()
+                        .find(|p| p.id == id)
+                        .ok_or_else(|| AppError::AiProviderNotFound(id.clone()))?;
+                existing.name = input.name.clone();
+                existing.kind = input.kind;
+                existing.base_url = input.base_url.clone();
+                existing.model = input.model.clone();
+                id
+            }
+            None => {
+                let id = new_id();
+                c.ai.providers.push(AiProvider {
+                    id: id.clone(),
+                    name: input.name.clone(),
+                    kind: input.kind,
+                    base_url: input.base_url.clone(),
+                    model: input.model.clone(),
+                });
+                id
+            }
+        };
+        if c.ai.selected_provider.is_none() {
+            c.ai.selected_provider = Some(id.clone());
+        }
+        Ok(id)
+    })?;
+    if let Some(key) = api_key {
+        keys.set(&id, &key)?;
+    }
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn delete_ai_provider<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    keys: State<'_, AiKeys>,
+    id: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.ai.provider(&id)?;
+        c.ai.providers.retain(|p| p.id != id);
+        if c.ai.selected_provider.as_deref() == Some(id.as_str()) {
+            c.ai.selected_provider = c.ai.providers.first().map(|p| p.id.clone());
+        }
+        Ok(())
+    })?;
+    keys.retain(&config.ai.providers.iter().map(|p| p.id.as_str()).collect())?;
+    Ok(config)
+}
+
+/// Makes a provider the assistant's, optionally with another of its models.
+#[tauri::command]
+pub fn select_ai_provider<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    model: Option<String>,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        let provider =
+            c.ai.providers
+                .iter_mut()
+                .find(|p| p.id == id)
+                .ok_or_else(|| AppError::AiProviderNotFound(id.clone()))?;
+        if let Some(model) = model {
+            let model = model.trim();
+            if model.chars().count() > ai::MAX_MODEL || model.chars().any(char::is_control) {
+                return Err(AppError::AiProviderInvalid("model".into()));
+            }
+            provider.model = model.to_string();
+        }
+        c.ai.selected_provider = Some(id.clone());
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Models a provider offers. Uses `api_key` when given (a form not saved
+/// yet), or else the stored key of `id`.
+#[tauri::command]
+pub async fn list_ai_models<R: Runtime>(
+    webview: Webview<R>,
+    keys: State<'_, AiKeys>,
+    id: Option<String>,
+    kind: AiProviderKind,
+    base_url: String,
+    api_key: Option<String>,
+) -> AppResult<Vec<String>> {
+    ensure_main(&webview)?;
+    let base_url = ai::normalize_base_url(&base_url)?;
+    let key = api_key
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .or_else(|| id.and_then(|id| keys.get(&id)));
+    ai_chat::list_models(kind, &base_url, key.as_deref()).await
+}
+
+#[tauri::command]
+pub fn set_service_ai_access<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    access: AiAccess,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.ai_access = access;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Sends the conversation to the selected provider and streams the answer
+/// through `on_event`. With a service, the assistant gets the tools its
+/// access allows.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ai_chat<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    keys: State<'_, AiKeys>,
+    requests: State<'_, AiRequests>,
+    request_id: String,
+    service_id: Option<String>,
+    messages: Vec<ChatMessage>,
+    on_event: tauri::ipc::Channel<ChatEvent>,
+) -> AppResult<AssistantTurn> {
+    ensure_main(&webview)?;
+    if app.state::<Lock>().is_locked() {
+        return Err(AppError::Locked);
+    }
+    let config = store.snapshot();
+    let provider = config.ai.current()?.clone();
+    let key = keys.get(&provider.id);
+    let service = match &service_id {
+        Some(id) => Some(config.service(id)?.clone()),
+        None => None,
+    };
+    let access = service.as_ref().map_or(AiAccess::Off, |s| s.ai_access);
+    let system = ai_chat::system_prompt(
+        service.as_ref().map(|s| (s.name.as_str(), s.url.as_str())),
+        access,
+    );
+    let tools = if service.is_some() {
+        ai_page::tools(access)
+    } else {
+        Vec::new()
+    };
+    let cancel = requests.start(&request_id);
+    let answer = ai_chat::complete(
+        &provider,
+        key.as_deref(),
+        &system,
+        &tools,
+        &messages,
+        |text| {
+            let _ = on_event.send(ChatEvent::Text {
+                delta: text.to_string(),
+            });
+        },
+    );
+    let result = tokio::select! {
+        result = answer => result,
+        _ = cancel.notified() => Err(AppError::AiCancelled),
+    };
+    requests.finish(&request_id);
+    result
+}
+
+#[tauri::command]
+pub fn ai_cancel<R: Runtime>(
+    webview: Webview<R>,
+    requests: State<'_, AiRequests>,
+    request_id: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    requests.cancel(&request_id);
+    Ok(())
+}
+
+/// Runs a tool of the assistant in the page of a service.
+#[tauri::command]
+pub async fn ai_page_tool<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    service_id: String,
+    tool: String,
+    arguments: serde_json::Value,
+) -> AppResult<serde_json::Value> {
+    ensure_main(&webview)?;
+    ai_page::run(&app, &service_id, &tool, &arguments).await
 }

@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Assistant test</title>
+<h1>#general</h1>
+<p>Last message: the release is on Friday.</p>
+<label for="search">Search</label>
+<input id="search" />
+<div id="composer" contenteditable="true" aria-label="Message #general" style="min-height: 2em; border: 1px solid"></div>
+<script>
+  // A chat page for the AI assistant: it reports what is sent from the
+  // composer (Enter) and what is typed in the search field.
+  const instance = new URLSearchParams(location.search).get("instance") ?? "assistant";
+  const report = (fields) =>
+    fetch(`/report?instance=${encodeURIComponent(instance)}&${new URLSearchParams(fields)}`);
+  const composer = document.getElementById("composer");
+  composer.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey) return;
+    event.preventDefault();
+    report({ posted: composer.innerText.trim().replace(/\s+/g, "_") });
+    composer.textContent = "";
+  });
+  document.getElementById("search").addEventListener("input", (event) => report({ search: event.target.value }));
+  window.addEventListener("load", () => report({ load: String(Date.now()) }));
+</script>

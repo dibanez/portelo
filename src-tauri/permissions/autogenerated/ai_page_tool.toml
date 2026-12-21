@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-page-tool"
+description = "Enables the ai_page_tool command without any pre-configured scope."
+commands.allow = ["ai_page_tool"]
+
+[[permission]]
+identifier = "deny-ai-page-tool"
+description = "Denies the ai_page_tool command without any pre-configured scope."
+commands.deny = ["ai_page_tool"]

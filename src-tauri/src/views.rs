@@ -995,7 +995,10 @@ pub(crate) fn forward_shortcut<R: Runtime>(
     use crate::shortcuts::{Shortcut, ShortcutPayload, SHORTCUT_EVENT};
     // The find bar and the quick switcher live in the UI webview, which
     // needs the keyboard focus.
-    if matches!(shortcut, Shortcut::Find | Shortcut::QuickSwitch) {
+    if matches!(
+        shortcut,
+        Shortcut::Find | Shortcut::QuickSwitch | Shortcut::Assistant
+    ) {
         if let Some(main) = app.get_webview(MAIN_WEBVIEW) {
             let _ = main.set_focus();
         }

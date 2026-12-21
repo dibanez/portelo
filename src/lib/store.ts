@@ -25,6 +25,8 @@ import type { ShortcutAction } from "./shortcuts";
 import { setLanguage } from "./i18n";
 import { applyTheme } from "./theme";
 import type {
+  AiAccess,
+  AiProviderInput,
   AppConfig,
   AppState,
   Bounds,
@@ -96,6 +98,8 @@ const state = reactive({
   now: Date.now(),
   /** The reminders panel is open. */
   remindersOpen: false,
+  /** The AI assistant panel is open. */
+  assistantOpen: false,
   /** Reminder to show highlighted when the panel opens. */
   highlightedReminder: null as string | null,
   /** Find in page of the active service. */
@@ -527,6 +531,23 @@ export const store = {
     state.config = await api.setServiceCustomCode(id, css, js);
   },
 
+  async setAiAccess(id: string, access: AiAccess) {
+    await attempt(async () => (state.config = await api.setServiceAiAccess(id, access)));
+  },
+
+  /** Throws so the provider form can show why. */
+  async saveAiProvider(id: string | null, provider: AiProviderInput, apiKey: string | null) {
+    state.config = await api.saveAiProvider(id, provider, apiKey);
+  },
+
+  async deleteAiProvider(id: string) {
+    await attempt(async () => (state.config = await api.deleteAiProvider(id)));
+  },
+
+  async selectAiProvider(id: string, model: string | null = null) {
+    await attempt(async () => (state.config = await api.selectAiProvider(id, model)));
+  },
+
   /** Sets or changes the lock password; throws so the form can show why. */
   async setLockPassword(current: string | null, password: string) {
     state.lock = await api.setLockPassword(current, password);
@@ -573,6 +594,9 @@ export const store = {
     switch (action) {
       case "quick-switch":
         state.quickSwitch = true;
+        return;
+      case "assistant":
+        state.assistantOpen = !state.assistantOpen;
         return;
       case "next-service":
         return store.cycleService(1);

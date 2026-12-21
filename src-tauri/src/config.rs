@@ -1,5 +1,6 @@
 //! Versioned JSON configuration stored in the app data directory.
 
+use crate::ai::{AiAccess, AiSettings};
 use crate::certificates::TrustedCertificate;
 use crate::i18n::Language;
 use crate::quiet::NotificationHours;
@@ -87,6 +88,9 @@ pub struct Service {
     /// document is parsed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_js: Option<String>,
+    /// What the AI assistant may do in the service's page.
+    #[serde(default, skip_serializing_if = "AiAccess::is_ask")]
+    pub ai_access: AiAccess,
 }
 
 impl Service {
@@ -209,6 +213,9 @@ pub struct AppConfig {
     /// Things to remember, with or without a date.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reminders: Vec<Reminder>,
+    /// AI providers for the assistant (their keys are stored apart).
+    #[serde(default, skip_serializing_if = "AiSettings::is_empty")]
+    pub ai: AiSettings,
 }
 
 fn default_focus_minutes() -> u32 {
@@ -278,6 +285,7 @@ impl Default for AppConfig {
             focus_minutes: default_focus_minutes(),
             break_minutes: default_break_minutes(),
             reminders: Vec::new(),
+            ai: AiSettings::default(),
         }
     }
 }
@@ -665,6 +673,7 @@ pub(crate) mod tests {
             notify_during_focus: false,
             custom_css: None,
             custom_js: None,
+            ai_access: Default::default(),
         }
     }
 

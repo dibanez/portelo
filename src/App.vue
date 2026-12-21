@@ -3,6 +3,7 @@ import { t } from "./lib/i18n";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import AppIcon from "./components/AppIcon.vue";
 import AppSidebar from "./components/AppSidebar.vue";
+import AssistantPanel from "./components/AssistantPanel.vue";
 import ContentStage from "./components/ContentStage.vue";
 import ClearServiceDataDialog from "./components/ClearServiceDataDialog.vue";
 import DeleteServiceDialog from "./components/DeleteServiceDialog.vue";
@@ -80,6 +81,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <DownloadsBar />
       <ContentStage @add="dialog = { kind: 'service', service: null }" />
     </main>
+    <AssistantPanel v-if="store.state.assistantOpen" />
 
     <WorkspaceDialog
       v-if="dialog?.kind === 'workspace'"

@@ -122,8 +122,9 @@ impl Lock {
 }
 
 /// Writes the file readable by its owner only, replacing it atomically.
-fn write_private(path: &Path, contents: &str) -> AppResult<()> {
-    let failed = |e: std::io::Error| AppError::Storage(format!("cannot store the password: {e}"));
+pub(crate) fn write_private(path: &Path, contents: &str) -> AppResult<()> {
+    let failed =
+        |e: std::io::Error| AppError::Storage(format!("cannot write {}: {e}", path.display()));
     let temp = path.with_extension("tmp");
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);

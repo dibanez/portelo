@@ -655,6 +655,54 @@ test("runs and stops a pomodoro", async () => {
   await waitUntil(async () => (await (await session.waitFor('[data-action="focus"]')).text()).trim() === "" || undefined, "pomodoro stopped");
 });
 
+test("chats with an AI provider that reads the page and acts on it", async () => {
+  const reportSince = (before, field, what) =>
+    waitUntil(() => reports.slice(before).find((r) => r.instance === "AI" && r[field]), what, 20000);
+  let before = reports.length;
+  await addService("Chat", `${pageBase}/assistant.html?instance=AI`);
+  await reportSince(before, "load", "the chat page to load");
+
+  // Without providers, the assistant opens on the provider form.
+  await (await session.waitFor('[data-action="assistant"]')).click();
+  await (await session.waitFor("//select[@data-field='ai-kind']/option[@value='compatible']", { using: "xpath" })).click();
+  await (await session.waitFor('[data-field="ai-name"]')).type("Fake");
+  await (await session.waitFor('[data-field="ai-url"]')).type(`${pageBase}/v1`);
+  await (await session.button("Ver modelos")).click();
+  await waitUntil(
+    async () => (await session.execute("return document.querySelector('[data-field=\"ai-model\"]').value")) === "fake-model" || undefined,
+    "the provider's models",
+  );
+  await (await session.button("Guardar")).click();
+  await waitUntil(() => config().ai?.providers?.[0]?.model === "fake-model" || undefined, "the provider to be stored");
+  assert.equal(config().ai.providers[0].baseUrl, `${pageBase}/v1`);
+  assert.equal(existsSync(join(dataDir, "ai-keys.json")), false, "no key, no key file");
+
+  // By default each action waits for the user; then it writes and sends.
+  before = reports.length;
+  await (await session.waitFor('[data-field="assistant-input"]')).type("Say hello in #general");
+  await (await session.waitFor('[aria-label="Enviar"]')).click();
+  await session.waitForText("Escribir «Hello from the AI» en «Message #general»");
+  assert.equal(reports.slice(before).find((r) => r.instance === "AI" && r.posted), undefined, "nothing sent before approving");
+  await (await session.button("Permitir")).click();
+  await session.waitForText("Pulsar la tecla Enter");
+  await (await session.button("Permitir")).click();
+  assert.equal((await reportSince(before, "posted", "the message to be sent")).posted, "Hello_from_the_AI");
+  await session.waitForText("Message sent.");
+  assert.equal((await reportSince(before, "tools", "the first request")).tools, "read_page,list_elements,click,type_text,press_key,scroll");
+
+  // With read-only access it gets only the reading tools, and Rust refuses the rest.
+  await (await session.waitFor("//select[@data-field='ai-access']/option[@value='read']", { using: "xpath" })).click();
+  await waitUntil(() => config().services.find((s) => s.name === "Chat")?.aiAccess === "read" || undefined, "the access to be stored");
+  before = reports.length;
+  await (await session.waitFor('[data-field="assistant-input"]')).type("Again");
+  await (await session.waitFor('[aria-label="Enviar"]')).click();
+  assert.equal((await reportSince(before, "tools", "the second request")).tools, "read_page,list_elements");
+  await session.waitForText("the assistant may not do that in this service");
+  await waitUntil(async () => (await session.text()).split("Message sent.").length === 3 || undefined, "the second answer");
+  assert.equal(reports.slice(before).find((r) => r.instance === "AI" && r.posted), undefined, "nothing sent with read access");
+  await (await session.waitFor('[aria-label="Cerrar el asistente"]')).click();
+});
+
 test("switches the interface to English and back", async () => {
   await (await session.waitFor('[aria-label="Ajustes"]')).click();
   await (await session.waitFor("//select[@data-field='language']/option[contains(., 'English')]", { using: "xpath" })).click();

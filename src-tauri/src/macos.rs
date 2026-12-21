@@ -63,6 +63,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             Shortcut::Reload => text.reload.to_string(),
             Shortcut::Find => text.find.to_string(),
             Shortcut::QuickSwitch => text.quick_switch.to_string(),
+            Shortcut::Assistant => text.assistant.to_string(),
             Shortcut::ZoomIn => text.zoom_in.to_string(),
             Shortcut::ZoomOut => text.zoom_out.to_string(),
             Shortcut::ZoomReset => text.zoom_reset.to_string(),

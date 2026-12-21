@@ -98,6 +98,22 @@ pub enum AppError {
     LockNotSet,
     #[error("Portelo is locked")]
     Locked,
+    #[error("AI provider not found: {0}")]
+    AiProviderNotFound(String),
+    #[error("no AI provider is set up")]
+    AiNoProvider,
+    #[error("invalid AI provider {0}")]
+    AiProviderInvalid(String),
+    #[error("the AI provider cannot be reached: {0}")]
+    AiConnection(String),
+    #[error("the AI provider answered with an error: {0}")]
+    AiProvider(String),
+    #[error("the request to the AI provider was stopped")]
+    AiCancelled,
+    #[error("the assistant may not do that in this service")]
+    AiAccessDenied,
+    #[error("the page tool failed: {0}")]
+    AiPage(String),
     #[error("configuration storage error: {0}")]
     Storage(String),
 }
@@ -152,6 +168,14 @@ impl AppError {
             AppError::LockWrongPassword => "lock_wrong_password",
             AppError::LockNotSet => "lock_not_set",
             AppError::Locked => "locked",
+            AppError::AiProviderNotFound(_) => "ai_provider_not_found",
+            AppError::AiNoProvider => "ai_no_provider",
+            AppError::AiProviderInvalid(_) => "ai_provider_invalid",
+            AppError::AiConnection(_) => "ai_connection",
+            AppError::AiProvider(_) => "ai_provider_error",
+            AppError::AiCancelled => "ai_cancelled",
+            AppError::AiAccessDenied => "ai_access_denied",
+            AppError::AiPage(_) => "ai_page_error",
             AppError::Storage(_) => "storage_error",
         }
     }
@@ -227,6 +251,14 @@ mod tests {
             AppError::LockWrongPassword,
             AppError::LockNotSet,
             AppError::Locked,
+            AppError::AiProviderNotFound(String::new()),
+            AppError::AiNoProvider,
+            AppError::AiProviderInvalid(String::new()),
+            AppError::AiConnection(String::new()),
+            AppError::AiProvider(String::new()),
+            AppError::AiCancelled,
+            AppError::AiAccessDenied,
+            AppError::AiPage(String::new()),
             AppError::Storage(String::new()),
         ]
     }

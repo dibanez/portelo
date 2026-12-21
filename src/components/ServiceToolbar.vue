@@ -73,6 +73,17 @@ const zoomPercent = computed(() => Math.round((service.value?.zoom ?? 1) * 100))
         >
           <AppIcon name="reload" />
         </button>
+        <button
+          class="toolbar-btn"
+          :class="store.state.assistantOpen ? 'bg-sea-foam text-sea-deep' : ''"
+          :title="t('Asistente de IA (Ctrl+J)')"
+          :aria-label="t('Asistente de IA')"
+          :aria-pressed="store.state.assistantOpen"
+          data-action="assistant"
+          @click="store.state.assistantOpen = !store.state.assistantOpen"
+        >
+          <AppIcon name="sparkle" />
+        </button>
         <button class="toolbar-btn" :title="t('Abrir en el navegador')" :aria-label="t('Abrir en el navegador')" @click="store.openInBrowser(service.id)">
           <AppIcon name="external" />
         </button>
