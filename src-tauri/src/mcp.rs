@@ -693,9 +693,15 @@ async fn call_tool<R: Runtime>(
         record(app, client, Some(&service_id), tool, Outcome::Denied);
         return Err(format!("The user lets agents only read {}.", service.name));
     }
+    // Only the arguments of the tool's schema go on, so the approval shows
+    // everything the action will use.
+    let known = ai_page::tools(service.ai_access)
+        .into_iter()
+        .find(|t| t.name == tool)
+        .map(|t| t.parameters["properties"].clone())
+        .unwrap_or_default();
     if let Some(object) = arguments.as_object_mut() {
-        object.remove("service_id");
-        object.remove("expect_label");
+        object.retain(|key, _| known.get(key).is_some());
     }
     let failed = |error: AppError| {
         record(app, client, Some(&service_id), tool, Outcome::Failed);
@@ -714,7 +720,7 @@ async fn call_tool<R: Runtime>(
     let mcp = app.state::<Mcp>();
     if !reads_only(tool) && service.ai_access.is_ask() {
         // The user approves the control as the page has it now, and the
-        // action then runs only on a control with that same label.
+        // action then runs only on that same control, still so labelled.
         let element_label = match arguments.get("element_id") {
             Some(id) => {
                 let described = ai_page::run(
@@ -727,6 +733,7 @@ async fn call_tool<R: Runtime>(
                 .map_err(failed)?;
                 let label = described["label"].as_str().unwrap_or_default().to_string();
                 arguments["expect_label"] = json!(label);
+                arguments["approval_token"] = described["token"].clone();
                 Some(label)
             }
             None => None,
@@ -734,6 +741,7 @@ async fn call_tool<R: Runtime>(
         let mut shown = arguments.clone();
         if let Some(object) = shown.as_object_mut() {
             object.remove("expect_label");
+            object.remove("approval_token");
         }
         let approval = McpApproval {
             id: mcp.next_id.fetch_add(1, Ordering::Relaxed) + 1,

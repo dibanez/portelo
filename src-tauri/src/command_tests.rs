@@ -1639,7 +1639,13 @@ fn outside_agents_use_only_the_shared_services_within_their_access() {
                 agent
                     .call(
                         "press_key",
-                        json!({ "service_id": mail, "key": "Enter", "expect_label": "x" }),
+                        json!({
+                            "service_id": mail,
+                            "key": "Enter",
+                            "expect_label": "x",
+                            "approval_token": "x",
+                            "unknown": true
+                        }),
                     )
                     .await
             }

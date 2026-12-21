@@ -89,7 +89,7 @@ describe("assistant", () => {
       tool === "list_elements"
         ? { elements: [{ id: 2, role: "button", label: "Enviar" }] }
         : tool === "describe_element"
-          ? { role: "button", label: "Descartar" }
+          ? { role: "button", label: "Descartar", token: "t-1" }
           : { done: true };
     const sending = assistant.send(gmail(), "Envía el borrador");
     await flush();
@@ -103,8 +103,8 @@ describe("assistant", () => {
     expect(calls.filter((c) => c.command === "ai_page_tool").map((c) => c.args)).toEqual([
       { serviceId: "mail", tool: "list_elements", arguments: { query: "enviar" } },
       { serviceId: "mail", tool: "describe_element", arguments: { element_id: 2 } },
-      // It runs only on a control that still has the approved label.
-      { serviceId: "mail", tool: "click", arguments: { element_id: 2, expect_label: "Descartar" } },
+      // It runs only on the approved control, still so labelled.
+      { serviceId: "mail", tool: "click", arguments: { element_id: 2, expect_label: "Descartar", approval_token: "t-1" } },
     ]);
     const sent = chatCalls()[1]?.args.sent as ChatMessage[];
     expect(sent.slice(2)).toEqual([
@@ -254,5 +254,14 @@ describe("assistant", () => {
     expect(call("type_text", { element_id: 4, text: "Hola" })).toBe("Escribir «Hola» en «Asunto»");
     expect(call("press_key", { key: "Enter" })).toBe("Pulsar la tecla Enter");
     expect(call("scroll", { direction: "top" })).toBe("Desplazar la página hacia arriba");
+  });
+
+  it("shows everything an action will use, for approval", () => {
+    const call = (name: string, args: Record<string, unknown>) => describeCall({ id: "x", name, arguments: args }, { 4: "Asunto" });
+    expect(call("type_text", { element_id: 4, text: "Hola", replace: true })).toBe("Reemplazar lo que hay en «Asunto» por «Hola»");
+    const long = "a".repeat(300) + " https://example.com/pay";
+    expect(call("type_text", { element_id: 4, text: long })).toContain("https://example.com/pay");
+    expect(call("press_key", { key: "Enter", ctrl: true, shift: true, element_id: 4 })).toBe("Pulsar Ctrl+Mayús+Enter en «Asunto»");
+    expect(call("scroll", { direction: "down", element_id: 4 })).toBe("Desplazar «Asunto» hacia abajo");
   });
 });

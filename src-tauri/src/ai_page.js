@@ -4,6 +4,8 @@
 (function (tool, args) {
   "use strict";
   const ATTR = "data-portelo-ai";
+  // Marks the one control an approval was given for.
+  const APPROVAL_ATTR = "data-portelo-approval";
   const MAX_TEXT = 20000;
   const MAX_SELECTION = 4000;
   const MAX_ELEMENTS = 150;
@@ -108,10 +110,14 @@
     if (!el || !el.isConnected) {
       throw new Error("element " + id + " is gone; call list_elements again");
     }
-    // An approved action runs only on the control the user saw: ids are
-    // given again on every list, by any caller.
-    if (typeof args.expect_label === "string" && labelOf(el) !== args.expect_label) {
-      throw new Error("element " + id + " has changed; call list_elements again");
+    // An approved action runs only on the very control the user saw, still
+    // labelled as they saw it: ids are given again on every list, by any
+    // caller, and two controls may share a label.
+    if (typeof args.approval_token === "string") {
+      if (el.getAttribute(APPROVAL_ATTR) !== args.approval_token || labelOf(el) !== args.expect_label) {
+        throw new Error("element " + id + " has changed; call list_elements again");
+      }
+      el.removeAttribute(APPROVAL_ATTR);
     }
     return el;
   }
@@ -137,7 +143,9 @@
   // Internal: the control an action would use, to show it for approval.
   function describeElement() {
     const el = element(args.element_id);
-    return { role: roleOf(el), label: labelOf(el) };
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    el.setAttribute(APPROVAL_ATTR, token);
+    return { role: roleOf(el), label: labelOf(el), token };
   }
 
   function readPage() {

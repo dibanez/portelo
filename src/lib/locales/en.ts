@@ -546,6 +546,11 @@ const en: Record<string, string> = {
   "El puerto tiene que estar entre 1024 y 65535.": "The port must be between 1024 and 65535.",
   "No se ha podido arrancar el servidor para agentes externos. Prueba con otro puerto.": "The server for outside agents could not start. Try another port.",
   "Esa acción ya no está esperando.": "That action is no longer waiting.",
+  "Reemplazar lo que hay en {element} por «{text}»": "Replace what {element} holds with “{text}”",
+  "Mayús": "Shift",
+  "Pulsar {key} en {element}": "Press {key} in {element}",
+  "Desplazar {element} hacia arriba": "Scroll {element} up",
+  "Desplazar {element} hacia abajo": "Scroll {element} down",
 };
 
 export default en;

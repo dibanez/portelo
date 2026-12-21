@@ -94,12 +94,24 @@ export function describeCall(call: ToolCall, elements: Record<number, string>): 
       return args.query ? t("Buscar «{query}» en la página", { query: quote(String(args.query), 40) }) : t("Ver los controles de la página");
     case "click":
       return t("Hacer clic en {element}", { element: element(t("un control")) });
-    case "type_text":
-      return t("Escribir «{text}» en {element}", { text: quote(String(args.text ?? "")), element: element(t("un campo")) });
-    case "press_key":
-      return t("Pulsar la tecla {key}", { key: args.key === " " ? t("Espacio") : String(args.key ?? "") });
-    case "scroll":
-      return args.direction === "up" || args.direction === "top" ? t("Desplazar la página hacia arriba") : t("Desplazar la página hacia abajo");
+    case "type_text": {
+      // The approval shows what will be written, nearly whole.
+      const values = { text: quote(String(args.text ?? ""), 500), element: element(t("un campo")) };
+      return args.replace === true ? t("Reemplazar lo que hay en {element} por «{text}»", values) : t("Escribir «{text}» en {element}", values);
+    }
+    case "press_key": {
+      const keys = [args.ctrl === true ? "Ctrl" : "", args.shift === true ? t("Mayús") : "", args.key === " " ? t("Espacio") : String(args.key ?? "")];
+      const key = keys.filter(Boolean).join("+");
+      return args.element_id != null ? t("Pulsar {key} en {element}", { key, element: element(t("un control")) }) : t("Pulsar la tecla {key}", { key });
+    }
+    case "scroll": {
+      const up = args.direction === "up" || args.direction === "top";
+      if (args.element_id != null) {
+        const values = { element: element(t("un control")) };
+        return up ? t("Desplazar {element} hacia arriba", values) : t("Desplazar {element} hacia abajo", values);
+      }
+      return up ? t("Desplazar la página hacia arriba") : t("Desplazar la página hacia abajo");
+    }
     default:
       return call.name;
   }
@@ -140,13 +152,18 @@ async function runTool(conv: Conversation, service: Service | null, call: ToolCa
   if (conv.stopped) return answer("The user stopped the assistant.", true);
   const args = { ...call.arguments };
   delete args.expect_label;
+  delete args.approval_token;
   if (ACTION_TOOLS.has(call.name) && accessOf(service) === "ask") {
     // The user approves the control as the page has it now, and the action
-    // then runs only on a control with that same label.
+    // then runs only on that same control, still so labelled.
     if (args.element_id != null) {
       try {
-        const current = (await api.aiPageTool(service.id, "describe_element", { element_id: args.element_id })) as { label: string };
+        const current = (await api.aiPageTool(service.id, "describe_element", { element_id: args.element_id })) as {
+          label: string;
+          token: string;
+        };
         args.expect_label = current.label;
+        args.approval_token = current.token;
         label = describeCall(call, { [Number(args.element_id)]: current.label });
       } catch (error) {
         const detail = isCommandError(error) ? error.message : String(error);
