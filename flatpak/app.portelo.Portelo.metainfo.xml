@@ -56,6 +56,12 @@
     <content_attribute id="social-contacts">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.5.0" date="2026-12-21">
+      <description>
+        <p>Agents outside Portelo, such as Claude Code, can use the services you share through a local MCP server: read the page, list its controls, click, type, press keys and scroll, with the session you already have. It is off by default, answers only on this computer behind a token, and each service keeps its assistant access, so actions can wait for your approval in Portelo's window.</p>
+        <p>The assistant formats its answers, offers quick actions (summarise, what's pending, draft a reply, explain, translate or improve the selected text), takes per-service instructions and can be widened by dragging its edge. An approved action now runs only on the very control you saw, and the approval shows everything the action uses.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-21">
       <description>
         <p>An AI assistant panel next to each service can read the page and act on it: click, type, press keys and scroll. Connect Claude, OpenAI, Gemini, a local model with Ollama or any server with the OpenAI API. Each service chooses whether the assistant may only read the page, act after you approve each action, or act without asking.</p>
