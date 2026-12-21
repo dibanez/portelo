@@ -49,6 +49,8 @@ export interface Service {
   customCss?: string;
   /** Script run in the pages of the service's own origin. */
   customJs?: string;
+  /** What the AI assistant may do in its page; absent means "ask". */
+  aiAccess?: AiAccess;
 }
 
 /** Whether a password is set, and whether Portelo is locked now. */
@@ -110,7 +112,65 @@ export interface AppConfig {
   /** Pomodoro break in minutes; absent means 5. */
   breakMinutes?: number;
   reminders?: Reminder[];
+  /** AI providers of the assistant; their keys stay in Rust. */
+  ai?: AiSettings;
 }
+
+/** What the assistant may do in a service's page. */
+export type AiAccess = "off" | "read" | "ask" | "auto";
+
+export type AiProviderKind = "openAi" | "anthropic" | "gemini" | "ollama" | "compatible";
+
+export interface AiProvider {
+  id: string;
+  name: string;
+  kind: AiProviderKind;
+  /** API root without the endpoint, such as https://api.openai.com/v1. */
+  baseUrl: string;
+  model: string;
+}
+
+export interface AiProviderInput {
+  name: string;
+  kind: AiProviderKind;
+  baseUrl: string;
+  model: string;
+}
+
+export interface AiSettings {
+  providers: AiProvider[];
+  selectedProvider?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  /** The model wrote arguments that are not valid JSON. */
+  invalidArguments?: boolean;
+}
+
+/** An answer as the provider wrote it, replayed to the same provider. */
+export interface RawTurn {
+  providerId: string;
+  content: unknown;
+}
+
+export type ChatMessage =
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls: ToolCall[]; raw?: RawTurn | null }
+  | { role: "tool"; toolCallId: string; name: string; content: string; isError: boolean };
+
+export type StopReason = "end" | "tools" | "length" | "refusal";
+
+export interface AssistantTurn {
+  content: string;
+  toolCalls: ToolCall[];
+  raw: RawTurn | null;
+  stop: StopReason;
+}
+
+export type ChatEvent = { type: "text"; delta: string };
 
 export type Repeat = "never" | "daily" | "weekdays" | "weekly" | "monthly";
 

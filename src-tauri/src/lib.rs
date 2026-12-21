@@ -1,3 +1,6 @@
+mod ai;
+mod ai_chat;
+mod ai_page;
 mod alerts;
 mod autostart;
 mod backup;
@@ -100,6 +103,8 @@ pub fn run() {
             };
             app.manage(ConfigStore::load(data_dir.clone())?);
             app.manage(lock::Lock::new(&data_dir));
+            app.manage(ai::AiKeys::load(&data_dir));
+            app.manage(ai::AiRequests::default());
             app.manage(ViewManager::default());
             app.manage(DownloadManager::default());
             app.manage(TrayState::default());
@@ -177,6 +182,15 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
+            commands::ai_keys,
+            commands::save_ai_provider,
+            commands::delete_ai_provider,
+            commands::select_ai_provider,
+            commands::list_ai_models,
+            commands::set_service_ai_access,
+            commands::ai_chat,
+            commands::ai_cancel,
+            commands::ai_page_tool,
             commands::validate_service_url,
             commands::create_workspace,
             commands::rename_workspace,

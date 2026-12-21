@@ -1,7 +1,13 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AiAccess,
+  AiProviderInput,
+  AiProviderKind,
   AppConfig,
+  AssistantTurn,
+  ChatEvent,
+  ChatMessage,
   AppState,
   Bounds,
   CommandError,
@@ -126,6 +132,28 @@ export const api = {
   setReminderDone: (id: string, done: boolean) => invoke<AppConfig>("set_reminder_done", { id, done }),
   snoozeReminder: (id: string, minutes: number) => invoke<AppConfig>("snooze_reminder", { id, minutes }),
   clearDoneReminders: () => invoke<AppConfig>("clear_done_reminders"),
+
+  /** Ids of the AI providers that have a key stored. */
+  aiKeys: () => invoke<string[]>("ai_keys"),
+  /** `id` null adds a provider. `apiKey` null keeps the stored key; empty removes it. */
+  saveAiProvider: (id: string | null, provider: AiProviderInput, apiKey: string | null) =>
+    invoke<AppConfig>("save_ai_provider", { id, provider, apiKey }),
+  deleteAiProvider: (id: string) => invoke<AppConfig>("delete_ai_provider", { id }),
+  selectAiProvider: (id: string, model: string | null) => invoke<AppConfig>("select_ai_provider", { id, model }),
+  listAiModels: (id: string | null, kind: AiProviderKind, baseUrl: string, apiKey: string | null) =>
+    invoke<string[]>("list_ai_models", { id, kind, baseUrl, apiKey }),
+  setServiceAiAccess: (id: string, access: AiAccess) => invoke<AppConfig>("set_service_ai_access", { id, access }),
+  /** Streams the answer's text to `onText` and resolves with the whole turn. */
+  aiChat: (requestId: string, serviceId: string | null, messages: ChatMessage[], onText: (delta: string) => void) => {
+    const onEvent = new Channel<ChatEvent>();
+    onEvent.onmessage = (event) => {
+      if (event.type === "text") onText(event.delta);
+    };
+    return invoke<AssistantTurn>("ai_chat", { requestId, serviceId, messages, onEvent });
+  },
+  aiCancel: (requestId: string) => invoke<void>("ai_cancel", { requestId }),
+  aiPageTool: (serviceId: string, tool: string, args: Record<string, unknown>) =>
+    invoke<unknown>("ai_page_tool", { serviceId, tool, arguments: args }),
 };
 
 export interface StatusEvent {

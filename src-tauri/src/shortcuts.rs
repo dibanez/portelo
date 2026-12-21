@@ -23,6 +23,8 @@ pub enum Shortcut {
     Back,
     Forward,
     QuickSwitch,
+    /// Shows or hides the AI assistant.
+    Assistant,
 }
 
 impl Shortcut {
@@ -40,6 +42,7 @@ impl Shortcut {
             Shortcut::Back => "back".into(),
             Shortcut::Forward => "forward".into(),
             Shortcut::QuickSwitch => "quick-switch".into(),
+            Shortcut::Assistant => "assistant".into(),
         }
     }
 }
@@ -54,6 +57,7 @@ pub fn menu_shortcuts() -> Vec<(Shortcut, String)> {
         (Shortcut::Reload, "CmdOrCtrl+R".to_string()),
         (Shortcut::Find, "CmdOrCtrl+F".to_string()),
         (Shortcut::QuickSwitch, "CmdOrCtrl+K".to_string()),
+        (Shortcut::Assistant, "CmdOrCtrl+J".to_string()),
         (Shortcut::NextService, "Ctrl+Tab".to_string()),
         (Shortcut::PreviousService, "Ctrl+Shift+Tab".to_string()),
         (Shortcut::ZoomIn, "CmdOrCtrl+Equal".to_string()),
@@ -119,6 +123,7 @@ pub fn shortcut_for(key: &str, ctrl: bool, shift: bool, alt: bool) -> Option<Sho
         "r" | "R" | "F5" => Some(Shortcut::Reload),
         "f" | "F" => Some(Shortcut::Find),
         "k" | "K" => Some(Shortcut::QuickSwitch),
+        "j" | "J" => Some(Shortcut::Assistant),
         "plus" | "equal" | "KP_Add" => Some(Shortcut::ZoomIn),
         "minus" | "underscore" | "KP_Subtract" => Some(Shortcut::ZoomOut),
         "0" | "KP_0" => Some(Shortcut::ZoomReset),
@@ -142,6 +147,7 @@ pub fn windows_key_name(vk: u32) -> Option<&'static str> {
         0x25 => "Left",
         0x27 => "Right",
         0x46 => "f",
+        0x4A => "j",
         0x4B => "k",
         0x52 => "r",
         0x74 => "F5",
@@ -171,6 +177,7 @@ pub fn all_actions() -> Vec<String> {
             Shortcut::Back,
             Shortcut::Forward,
             Shortcut::QuickSwitch,
+            Shortcut::Assistant,
         ]
         .map(Shortcut::action),
     );
@@ -218,6 +225,7 @@ mod tests {
         );
         assert_eq!(ctrl("f"), Some(Shortcut::Find));
         assert_eq!(ctrl("k"), Some(Shortcut::QuickSwitch));
+        assert_eq!(ctrl("J"), Some(Shortcut::Assistant));
         assert_eq!(ctrl("plus"), Some(Shortcut::ZoomIn));
         assert_eq!(ctrl("equal"), Some(Shortcut::ZoomIn));
         assert_eq!(ctrl("KP_Add"), Some(Shortcut::ZoomIn));
@@ -258,7 +266,7 @@ mod tests {
     fn action_names_are_stable() {
         assert_eq!(Shortcut::Workspace(2).action(), "workspace:2");
         assert_eq!(Shortcut::ZoomReset.action(), "zoom-reset");
-        assert_eq!(all_actions().len(), 19);
+        assert_eq!(all_actions().len(), 20);
     }
 
     #[test]

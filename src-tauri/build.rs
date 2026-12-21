@@ -69,6 +69,15 @@ const APP_COMMANDS: &[&str] = &[
     "set_reminder_done",
     "snooze_reminder",
     "clear_done_reminders",
+    "ai_keys",
+    "save_ai_provider",
+    "delete_ai_provider",
+    "select_ai_provider",
+    "list_ai_models",
+    "set_service_ai_access",
+    "ai_chat",
+    "ai_cancel",
+    "ai_page_tool",
 ];
 
 fn main() {

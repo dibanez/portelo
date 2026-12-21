@@ -2,6 +2,10 @@
 """Serves the test pages on 127.0.0.1 and prints what each instance reports.
 
 /files/<name> answers with a small attachment, to test downloads.
+/v1/chat/completions and /v1/models are a fake AI provider with the OpenAI
+API, for the assistant: it asks for the page's controls, then writes in the
+message editor and presses Enter, then answers; it reports the tools it was
+offered.
 /echo?instance=<name> reports the User-Agent and Host headers it got, and
 whether it came through a proxy: the server is also a plain HTTP proxy for
 any host, answering every proxied request itself.
@@ -9,6 +13,7 @@ any host, answering every proxied request itself.
 Usage: python3 tests/manual/serve.py [port] [--tls CERT KEY]   (default 8765)
 """
 import http.server
+import json
 import ssl
 import sys
 import urllib.parse
@@ -32,6 +37,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             print(f"REPORT instance={query.get('instance')} {details}", flush=True)
             self.send_response(204)
             self.end_headers()
+            return
+        if parsed.path == "/v1/models":
+            body = json.dumps({"data": [{"id": "fake-model"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if parsed.path == "/echo":
             query = dict(urllib.parse.parse_qsl(parsed.query))
@@ -57,6 +70,40 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         super().do_GET()
+
+    def do_POST(self):
+        if urllib.parse.urlparse(self.path).path != "/v1/chat/completions":
+            self.send_error(404)
+            return
+        request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        tools = ",".join(t["function"]["name"] for t in request.get("tools", []))
+        print(f"REPORT instance=AI tools={tools or 'none'}", flush=True)
+        last = request["messages"][-1]
+        if last["role"] == "user":
+            delta = {"tool_calls": [self.call("c1", "list_elements", {})]}
+        elif last["role"] == "tool" and last["tool_call_id"] == "c1":
+            elements = json.loads(last["content"])["elements"]
+            editor = next(e["id"] for e in elements if e["label"].startswith("Message"))
+            delta = {
+                "tool_calls": [
+                    self.call("c2", "type_text", {"element_id": editor, "text": "Hello from the AI"}),
+                    self.call("c3", "press_key", {"element_id": editor, "key": "Enter"}, index=1),
+                ]
+            }
+        else:
+            delta = {"content": "Message sent."}
+        finish = "tool_calls" if "tool_calls" in delta else "stop"
+        events = [{"choices": [{"index": 0, "delta": delta}]}, {"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}]
+        body = "".join(f"data: {json.dumps(e)}\n\n" for e in events) + "data: [DONE]\n\n"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(body.encode())))
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    @staticmethod
+    def call(call_id, name, arguments, index=0):
+        return {"index": index, "id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
 
     def log_message(self, format, *args):
         pass

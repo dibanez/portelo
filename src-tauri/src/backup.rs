@@ -12,6 +12,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    ai::AiAccess,
     certificates::TrustedCertificate,
     config::{new_id, web_origin, AppConfig, MediaPermission, Service, Theme, Workspace},
     error::{AppError, AppResult},
@@ -494,6 +495,8 @@ pub fn apply(
                 notify_during_focus: false,
                 custom_css: service.custom_css.clone().filter(|_| keep_sensitive),
                 custom_js: service.custom_js.clone().filter(|_| keep_sensitive),
+                // The assistant's access is not exported: imports ask.
+                ai_access: AiAccess::default(),
             });
             summary.services += 1;
         }
@@ -601,6 +604,7 @@ mod tests {
             notify_during_focus: false,
             custom_css: None,
             custom_js: None,
+            ai_access: Default::default(),
         }
     }
 

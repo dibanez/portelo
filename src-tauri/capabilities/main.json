@@ -76,6 +76,15 @@
     "allow-delete-reminder",
     "allow-set-reminder-done",
     "allow-snooze-reminder",
-    "allow-clear-done-reminders"
+    "allow-clear-done-reminders",
+    "allow-ai-keys",
+    "allow-save-ai-provider",
+    "allow-delete-ai-provider",
+    "allow-select-ai-provider",
+    "allow-list-ai-models",
+    "allow-set-service-ai-access",
+    "allow-ai-chat",
+    "allow-ai-cancel",
+    "allow-ai-page-tool"
   ]
 }
