@@ -27,6 +27,10 @@ log = "0.4"
 reqwest = { version = "0.13", features = ["gzip"] }
 base64 = "0.22"
 tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
+# The local MCP server for outside agents (already used by reqwest).
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 tauri-plugin-single-instance = "2"
 sha2 = "0.10"
 # The hash of the password that locks Portelo.

@@ -116,6 +116,12 @@ pub enum AppError {
     AiInstructionsTooLong(usize),
     #[error("the page tool failed: {0}")]
     AiPage(String),
+    #[error("the port must be between {0} and {1}")]
+    McpPortInvalid(u16, u16),
+    #[error("the agent server cannot start: {0}")]
+    McpStart(String),
+    #[error("agent request not found: {0}")]
+    McpApprovalNotFound(u64),
     #[error("configuration storage error: {0}")]
     Storage(String),
 }
@@ -179,6 +185,9 @@ impl AppError {
             AppError::AiAccessDenied => "ai_access_denied",
             AppError::AiInstructionsTooLong(_) => "ai_instructions_too_long",
             AppError::AiPage(_) => "ai_page_error",
+            AppError::McpPortInvalid(..) => "mcp_port_invalid",
+            AppError::McpStart(_) => "mcp_start_failed",
+            AppError::McpApprovalNotFound(_) => "mcp_approval_not_found",
             AppError::Storage(_) => "storage_error",
         }
     }
@@ -263,6 +272,9 @@ mod tests {
             AppError::AiAccessDenied,
             AppError::AiInstructionsTooLong(4000),
             AppError::AiPage(String::new()),
+            AppError::McpPortInvalid(1024, 65535),
+            AppError::McpStart(String::new()),
+            AppError::McpApprovalNotFound(1),
             AppError::Storage(String::new()),
         ]
     }

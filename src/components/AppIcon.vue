@@ -5,6 +5,7 @@ const props = defineProps<{ name: keyof typeof PATHS; size?: number }>();
 <script lang="ts">
 /** Minimal stroke icon set (24×24 grid). */
 const PATHS = {
+  plug: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z",
   send: "M4 12l16-8-6 16-2.5-6.5zM11.5 13.5 20 4",
   plus: "M12 5v14M5 12h14",

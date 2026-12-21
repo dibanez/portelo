@@ -1,11 +1,19 @@
 import { reactive } from "vue";
 import { api, isCommandError } from "./api";
-import { t } from "./i18n";
+import { N_, t } from "./i18n";
 import { errorMessage } from "./messages";
 import type { AiAccess, ChatMessage, Service, ToolCall } from "./types";
 
 /** Tools that change the page; with "ask" access the user approves each call. */
 export const ACTION_TOOLS = new Set(["click", "type_text", "press_key", "scroll"]);
+
+/** The access levels a service can give, as the user reads them. */
+export const ACCESS_OPTIONS: { value: AiAccess; label: string }[] = [
+  { value: "off", label: N_("Sin acceso a la página") },
+  { value: "read", label: N_("Solo leer la página") },
+  { value: "ask", label: N_("Leer y actuar si lo apruebo") },
+  { value: "auto", label: N_("Leer y actuar sin preguntar") },
+];
 
 /** Model turns of one request before the assistant has to stop. */
 export const MAX_STEPS = 25;
@@ -86,12 +94,25 @@ export function describeCall(call: ToolCall, elements: Record<number, string>): 
       return args.query ? t("Buscar «{query}» en la página", { query: quote(String(args.query), 40) }) : t("Ver los controles de la página");
     case "click":
       return t("Hacer clic en {element}", { element: element(t("un control")) });
-    case "type_text":
-      return t("Escribir «{text}» en {element}", { text: quote(String(args.text ?? "")), element: element(t("un campo")) });
-    case "press_key":
-      return t("Pulsar la tecla {key}", { key: args.key === " " ? t("Espacio") : String(args.key ?? "") });
-    case "scroll":
-      return args.direction === "up" || args.direction === "top" ? t("Desplazar la página hacia arriba") : t("Desplazar la página hacia abajo");
+    case "type_text": {
+      // The approval shows exactly what will be written, line breaks
+      // included, after the field, so a long text cannot hide or fake it.
+      const values = { text: String(args.text ?? ""), element: element(t("un campo")) };
+      return args.replace === true ? t("Reemplazar lo que hay en {element} por: «{text}»", values) : t("Escribir en {element}: «{text}»", values);
+    }
+    case "press_key": {
+      const keys = [args.ctrl === true ? "Ctrl" : "", args.shift === true ? t("Mayús") : "", args.key === " " ? t("Espacio") : String(args.key ?? "")];
+      const key = keys.filter(Boolean).join("+");
+      return args.element_id != null ? t("Pulsar {key} en {element}", { key, element: element(t("un control")) }) : t("Pulsar la tecla {key}", { key });
+    }
+    case "scroll": {
+      const up = args.direction === "up" || args.direction === "top";
+      if (args.element_id != null) {
+        const values = { element: element(t("un control")) };
+        return up ? t("Desplazar {element} hacia arriba", values) : t("Desplazar {element} hacia abajo", values);
+      }
+      return up ? t("Desplazar la página hacia arriba") : t("Desplazar la página hacia abajo");
+    }
     default:
       return call.name;
   }
@@ -128,9 +149,29 @@ async function runTool(conv: Conversation, service: Service | null, call: ToolCa
   if (call.invalidArguments) {
     return answer("INVALID_JSON: the arguments were not valid JSON. Call the tool again with valid arguments.", true);
   }
-  const label = describeCall(call, conv.elements);
+  let label = describeCall(call, conv.elements);
   if (conv.stopped) return answer("The user stopped the assistant.", true);
+  const args = { ...call.arguments };
+  delete args.expect_label;
+  delete args.approval_token;
   if (ACTION_TOOLS.has(call.name) && accessOf(service) === "ask") {
+    // The user approves the control as the page has it now, and the action
+    // then runs only on that same control, still so labelled.
+    if (args.element_id != null) {
+      try {
+        const current = (await api.aiPageTool(service.id, "describe_element", { element_id: args.element_id })) as {
+          label: string;
+          token: string;
+        };
+        args.expect_label = current.label;
+        args.approval_token = current.token;
+        label = describeCall(call, { [Number(args.element_id)]: current.label });
+      } catch (error) {
+        const detail = isCommandError(error) ? error.message : String(error);
+        conv.items.push({ kind: "tool", label, state: "failed", detail });
+        return answer(detail, true);
+      }
+    }
     const allowed = await waitForApproval(conv, label);
     if (!allowed) {
       conv.items.push({ kind: "tool", label, state: "denied" });
@@ -140,7 +181,7 @@ async function runTool(conv: Conversation, service: Service | null, call: ToolCa
   const item = reactive<ChatItem & { kind: "tool" }>({ kind: "tool", label, state: "running" });
   conv.items.push(item);
   try {
-    const result = await api.aiPageTool(service.id, call.name, call.arguments);
+    const result = await api.aiPageTool(service.id, call.name, args);
     if (call.name === "list_elements") remember(conv, result);
     item.state = "done";
     return answer(JSON.stringify(result), false);

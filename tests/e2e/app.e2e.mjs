@@ -682,10 +682,10 @@ test("chats with an AI provider that reads the page and acts on it", async () =>
   before = reports.length;
   await (await session.waitFor('[data-field="assistant-input"]')).type("Say hello in #general");
   await (await session.waitFor('[aria-label="Enviar"]')).click();
-  await session.waitForText("Escribir «Hello from the AI» en «Message #general»");
+  await session.waitForText("Escribir en «Message #general»: «Hello from the AI»");
   assert.equal(reports.slice(before).find((r) => r.instance === "AI" && r.posted), undefined, "nothing sent before approving");
   await (await session.button("Permitir")).click();
-  await session.waitForText("Pulsar la tecla Enter");
+  await session.waitForText("Pulsar Enter en «Message #general»");
   await (await session.button("Permitir")).click();
   assert.equal((await reportSince(before, "posted", "the message to be sent")).posted, "Hello_from_the_AI");
   await session.waitForText("Message sent.");
@@ -730,6 +730,96 @@ test("chats with an AI provider that reads the page and acts on it", async () =>
     "Last_message:_the_release_is_on_Friday.",
   );
   await waitUntil(async () => (await session.findAll('[data-field="assistant-selection"]')).length === 0 || undefined, "the selection to be used up");
+  await (await session.waitFor('[aria-label="Cerrar el asistente"]')).click();
+});
+
+test("lets an outside agent use a shared service through MCP", async () => {
+  let before = reports.length;
+  await addService("Team", `${pageBase}/assistant.html?instance=MCP`);
+  await waitUntil(() => reports.slice(before).find((r) => r.instance === "MCP" && r.load), "the team page to load", 20000);
+  const team = config().services.find((s) => s.name === "Team").id;
+
+  await (await session.waitFor('[data-action="assistant"]')).click();
+  await (await session.waitFor('[data-action="external-agents"]')).click();
+  const port = await freePort();
+  await (await session.waitFor('[data-field="mcp-port"]')).type(String(port));
+  await (await session.waitFor('[data-field="mcp-enabled"]')).click();
+  await waitUntil(() => (config().mcp?.enabled && config().mcp.port === port) || undefined, "the agent server to be on");
+  const token = readFileSync(join(dataDir, "mcp-token"), "utf8").trim();
+  const command = async () => (await (await session.waitFor('[data-field="mcp-command"]')).text()).trim();
+  assert.ok(!(await command()).includes(token), "the token stays hidden");
+  await (await session.waitFor('[data-action="mcp-show-token"]')).click();
+  assert.equal(await command(), `claude mcp add --transport http portelo http://127.0.0.1:${port}/mcp --header "Authorization: Bearer ${token}"`);
+  await (await session.waitFor(`[data-mcp-service="${team}"] [data-field="mcp-shared"]`)).click();
+  await waitUntil(() => config().services.find((s) => s.id === team).mcpShared || undefined, "the service to be shared");
+
+  const url = `http://127.0.0.1:${port}/mcp`;
+  let sessionId;
+  let nextId = 1;
+  const post = (body, headers = {}) =>
+    fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+  const call = async (name, args = {}) => {
+    const reply = await (await post({ jsonrpc: "2.0", id: nextId++, method: "tools/call", params: { name, arguments: args } })).json();
+    return { failed: reply.result.isError, text: reply.result.content[0].text };
+  };
+
+  const page = await post({ jsonrpc: "2.0", id: 0, method: "ping" }, { origin: "https://evil.example" });
+  assert.equal(page.status, 403, "web pages are turned away");
+  const initialized = await post({
+    jsonrpc: "2.0",
+    id: nextId++,
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e-agent", version: "1" } },
+  });
+  sessionId = initialized.headers.get("mcp-session-id");
+  assert.equal((await initialized.json()).result.serverInfo.name, "portelo");
+  assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
+
+  const listed = JSON.parse((await call("list_services")).text).services;
+  assert.deepEqual(listed.map((s) => [s.name, s.open, s.access]), [["Team", true, "ask"]]);
+  const read = await call("read_page", { service_id: team });
+  assert.equal(read.failed, false);
+  assert.match(read.text, /the release is on Friday/);
+  const controls = JSON.parse((await call("list_elements", { service_id: team, query: "Message" })).text).elements;
+  const composer = controls.find((e) => e.label.includes("Message #general")).id;
+
+  // Each action waits for the user in Portelo's window.
+  before = reports.length;
+  const typing = call("type_text", { service_id: team, element_id: composer, text: "Hello from an agent" });
+  await session.waitForText("El agente externo «e2e-agent» quiere hacer esto en Team:");
+  await session.waitForText("Escribir en «Message #general»: «Hello from an agent»");
+  await (await session.waitFor('[data-action="mcp-allow"]')).click();
+  assert.equal((await typing).failed, false);
+  const pressing = call("press_key", { service_id: team, element_id: composer, key: "Enter" });
+  await session.waitForText("Pulsar Enter en «Message #general»");
+  await (await session.waitFor('[data-action="mcp-allow"]')).click();
+  assert.equal((await pressing).failed, false);
+  const posted = await waitUntil(() => reports.slice(before).find((r) => r.instance === "MCP" && r.posted), "the message to be sent", 20000);
+  assert.equal(posted.posted, "Hello_from_an_agent");
+
+  const clicking = call("click", { service_id: team, element_id: composer });
+  await (await session.waitFor('[data-action="mcp-deny"]')).click();
+  assert.deepEqual(await clicking, { failed: true, text: "The user did not allow this action." });
+  await session.waitForText("Actividad reciente");
+
+  // Services that are not shared stay out of reach.
+  const chat = config().services.find((s) => s.name === "Chat").id;
+  assert.equal((await call("read_page", { service_id: chat })).failed, true);
+
+  // Turned off, nothing listens any more.
+  await (await session.waitFor('[data-field="mcp-enabled"]')).click();
+  await waitUntil(() => config().mcp?.enabled === false || undefined, "the agent server to be off");
+  await assert.rejects(post({ jsonrpc: "2.0", id: nextId++, method: "ping" }));
   await (await session.waitFor('[aria-label="Cerrar el asistente"]')).click();
 });
 

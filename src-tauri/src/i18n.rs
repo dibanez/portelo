@@ -79,6 +79,9 @@ pub struct Texts {
     pub break_of: &'static str,
     pub break_ended: &'static str,
     pub start_again: &'static str,
+    /// An outside agent waits for approval; `{client}` and `{service}`.
+    pub agent_waits: &'static str,
+    pub agent_waits_body: &'static str,
     /// The macOS "Go" menu, which carries the keyboard shortcuts.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu: MenuTexts,
@@ -115,6 +118,8 @@ pub fn texts(language: Language) -> &'static Texts {
             break_of: "Tómate un descanso de {n} min.",
             break_ended: "Fin del descanso",
             start_again: "Empieza otra concentración cuando quieras.",
+            agent_waits: "Un agente externo espera tu permiso",
+            agent_waits_body: "«{client}» quiere actuar en {service}. Ábrelo en Portelo para permitirlo o denegarlo.",
             menu: MenuTexts {
                 go: "Ir",
                 workspace: "Espacio",
@@ -143,6 +148,8 @@ pub fn texts(language: Language) -> &'static Texts {
             break_of: "Take a {n} min break.",
             break_ended: "Break is over",
             start_again: "Start another focus time whenever you like.",
+            agent_waits: "An outside agent waits for your permission",
+            agent_waits_body: "“{client}” wants to act in {service}. Open Portelo to allow or deny it.",
             menu: MenuTexts {
                 go: "Go",
                 workspace: "Workspace",

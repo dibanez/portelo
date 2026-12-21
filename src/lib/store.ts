@@ -10,6 +10,8 @@ import {
   onOpenInService,
   onPermissionRequest,
   onPermissionRequestDone,
+  onMcpApproval,
+  onMcpApprovalDone,
   onReminderClicked,
   onServiceNavigation,
   onServiceIcon,
@@ -37,6 +39,7 @@ import type {
   MediaPermission,
   NavigationState,
   NotificationHours,
+  McpApproval,
   PermissionPrompt,
   ReminderInput,
   Service,
@@ -86,6 +89,8 @@ const state = reactive({
   downloads: [] as Download[],
   /** Microphone and camera requests waiting for an answer, oldest first. */
   permissionPrompts: [] as PermissionPrompt[],
+  /** Actions of outside agents waiting for an answer, oldest first. */
+  mcpApprovals: [] as McpApproval[],
   /** Back and forward availability of loaded services (Linux only). */
   navigation: {} as Record<string, NavigationState>,
   /** Downloads hidden from the downloads bar. */
@@ -284,6 +289,12 @@ export const store = {
     await onPermissionRequestDone((id) => {
       state.permissionPrompts = state.permissionPrompts.filter((p) => p.id !== id);
     });
+    await onMcpApproval((approval) => {
+      if (!state.mcpApprovals.some((a) => a.id === approval.id)) state.mcpApprovals.push(approval);
+    });
+    await onMcpApprovalDone((id) => {
+      state.mcpApprovals = state.mcpApprovals.filter((a) => a.id !== id);
+    });
     await onServiceNavigation(({ serviceId, canGoBack, canGoForward }) => {
       state.navigation[serviceId] = { canGoBack, canGoForward };
     });
@@ -320,6 +331,7 @@ export const store = {
       applyState(initial);
       state.downloads = initial.downloads ?? [];
       state.permissionPrompts = initial.permissionPrompts ?? [];
+      state.mcpApprovals = initial.mcpApprovals ?? [];
       if (initial.loadWarning) {
         state.notice = { kind: "info", text: configWarningMessage(initial.loadWarning) };
       }
@@ -529,6 +541,22 @@ export const store = {
 
   async setCustomCode(id: string, css: string, js: string) {
     state.config = await api.setServiceCustomCode(id, css, js);
+  },
+
+  async setMcpShared(id: string, shared: boolean) {
+    await attempt(async () => (state.config = await api.setServiceMcpShared(id, shared)));
+  },
+
+  /** Turns the agent server on or off; throws so the panel can show why. */
+  async setMcpSettings(enabled: boolean, port: number) {
+    state.config = await api.setMcpSettings(enabled, port);
+  },
+
+  /** Allows or denies an outside agent's action; it goes away either way. */
+  async answerMcpApproval(id: number, allow: boolean) {
+    state.mcpApprovals = state.mcpApprovals.filter((a) => a.id !== id);
+    // It may have waited too long and been denied already.
+    await api.answerMcpApproval(id, allow).catch(() => undefined);
   },
 
   async setAiAccess(id: string, access: AiAccess) {

@@ -22,6 +22,7 @@ mod linux_layout;
 mod lock;
 #[cfg(target_os = "macos")]
 mod macos;
+mod mcp;
 mod media;
 mod navigation;
 mod network;
@@ -105,6 +106,7 @@ pub fn run() {
             app.manage(lock::Lock::new(&data_dir));
             app.manage(ai::AiKeys::load(&data_dir));
             app.manage(ai::AiRequests::default());
+            app.manage(mcp::Mcp::load(&data_dir));
             app.manage(ViewManager::default());
             app.manage(DownloadManager::default());
             app.manage(TrayState::default());
@@ -168,6 +170,7 @@ pub fn run() {
                 }
             }
             updates::start(app.handle().clone());
+            mcp::apply(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -193,6 +196,12 @@ pub fn run() {
             commands::ai_chat,
             commands::ai_cancel,
             commands::ai_page_tool,
+            commands::mcp_status,
+            commands::set_mcp_settings,
+            commands::regenerate_mcp_token,
+            commands::set_service_mcp_shared,
+            commands::answer_mcp_approval,
+            commands::mcp_activity,
             commands::validate_service_url,
             commands::create_workspace,
             commands::rename_workspace,

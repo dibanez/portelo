@@ -84,20 +84,27 @@ describe("assistant", () => {
       },
       { stream: ["Enviado."] },
     ]);
+    // The page changed after the list: the approval shows what is there now.
     handlers.ai_page_tool = ({ tool }) =>
-      tool === "list_elements" ? { elements: [{ id: 2, role: "button", label: "Enviar" }] } : { done: true };
+      tool === "list_elements"
+        ? { elements: [{ id: 2, role: "button", label: "Enviar" }] }
+        : tool === "describe_element"
+          ? { role: "button", label: "Descartar", token: "t-1" }
+          : { done: true };
     const sending = assistant.send(gmail(), "Envía el borrador");
     await flush();
     const conv = assistant.conversation("mail");
     const approval = conv.items.find((i) => i.kind === "approval");
-    expect(approval).toMatchObject({ label: "Hacer clic en «Enviar»", answered: false });
-    // Only the reading tool has run.
-    expect(calls.filter((c) => c.command === "ai_page_tool").map((c) => c.args.tool)).toEqual(["list_elements"]);
+    expect(approval).toMatchObject({ label: "Hacer clic en «Descartar»", answered: false });
+    // Only the reading tools have run.
+    expect(calls.filter((c) => c.command === "ai_page_tool").map((c) => c.args.tool)).toEqual(["list_elements", "describe_element"]);
     assistant.answer((approval as { id: number }).id, true);
     await sending;
     expect(calls.filter((c) => c.command === "ai_page_tool").map((c) => c.args)).toEqual([
       { serviceId: "mail", tool: "list_elements", arguments: { query: "enviar" } },
-      { serviceId: "mail", tool: "click", arguments: { element_id: 2 } },
+      { serviceId: "mail", tool: "describe_element", arguments: { element_id: 2 } },
+      // It runs only on the approved control, still so labelled.
+      { serviceId: "mail", tool: "click", arguments: { element_id: 2, expect_label: "Descartar", approval_token: "t-1" } },
     ]);
     const sent = chatCalls()[1]?.args.sent as ChatMessage[];
     expect(sent.slice(2)).toEqual([
@@ -118,16 +125,28 @@ describe("assistant", () => {
 
   it("tells the model when the user declines an action", async () => {
     scriptTurns([{ stop: "tools", toolCalls: [{ id: "c1", name: "type_text", arguments: { element_id: 1, text: "hola" } }] }, { stream: ["Vale"] }]);
+    handlers.ai_page_tool = () => ({ role: "textbox", label: "Asunto" });
     const sending = assistant.send(gmail(), "escribe hola");
     await flush();
     const conv = assistant.conversation("mail");
     const approval = conv.items.find((i) => i.kind === "approval") as { id: number };
     assistant.answer(approval.id, false);
     await sending;
-    expect(calls.some((c) => c.command === "ai_page_tool")).toBe(false);
+    expect(calls.filter((c) => c.command === "ai_page_tool").map((c) => c.args.tool)).toEqual(["describe_element"]);
     const sent = chatCalls()[1]?.args.sent as ChatMessage[];
     expect(sent.at(-1)).toMatchObject({ role: "tool", toolCallId: "c1", isError: true, content: "The user did not allow this action." });
-    expect(conv.items).toContainEqual({ kind: "tool", label: "Escribir «hola» en un campo", state: "denied" });
+    expect(conv.items).toContainEqual({ kind: "tool", label: "Escribir en «Asunto»: «hola»", state: "denied" });
+  });
+
+  it("asks nothing about a control that is gone", async () => {
+    scriptTurns([{ stop: "tools", toolCalls: [{ id: "c1", name: "click", arguments: { element_id: 9 } }] }, { stream: ["Lo listo otra vez"] }]);
+    handlers.ai_page_tool = () => {
+      throw { code: "ai_page_error", message: "the page tool failed: element 9 is gone; call list_elements again" };
+    };
+    await assistant.send(gmail(), "haz clic");
+    const conv = assistant.conversation("mail");
+    expect(conv.items.some((i) => i.kind === "approval")).toBe(false);
+    expect(conv.messages.at(-2)).toMatchObject({ role: "tool", toolCallId: "c1", isError: true, content: expect.stringContaining("is gone") });
   });
 
   it("stops while an action waits, answering every call", async () => {
@@ -140,6 +159,7 @@ describe("assistant", () => {
         ],
       },
     ]);
+    handlers.ai_page_tool = () => ({ role: "button", label: "Borrar" });
     const sending = assistant.send(gmail(), "haz clic");
     await flush();
     await assistant.stop("mail");
@@ -231,8 +251,17 @@ describe("assistant", () => {
     const call = (name: string, args: Record<string, unknown>) => describeCall({ id: "x", name, arguments: args }, { 4: "Asunto" });
     expect(call("read_page", {})).toBe("Leer la página");
     expect(call("list_elements", { query: "nuevo" })).toBe("Buscar «nuevo» en la página");
-    expect(call("type_text", { element_id: 4, text: "Hola" })).toBe("Escribir «Hola» en «Asunto»");
+    expect(call("type_text", { element_id: 4, text: "Hola" })).toBe("Escribir en «Asunto»: «Hola»");
     expect(call("press_key", { key: "Enter" })).toBe("Pulsar la tecla Enter");
     expect(call("scroll", { direction: "top" })).toBe("Desplazar la página hacia arriba");
+  });
+
+  it("shows everything an action will use, for approval", () => {
+    const call = (name: string, args: Record<string, unknown>) => describeCall({ id: "x", name, arguments: args }, { 4: "Asunto" });
+    expect(call("type_text", { element_id: 4, text: "Hola", replace: true })).toBe("Reemplazar lo que hay en «Asunto» por: «Hola»");
+    const long = "a".repeat(3000) + "\n\nhttps://example.com/pay";
+    expect(call("type_text", { element_id: 4, text: long })).toBe(`Escribir en «Asunto»: «${long}»`);
+    expect(call("press_key", { key: "Enter", ctrl: true, shift: true, element_id: 4 })).toBe("Pulsar Ctrl+Mayús+Enter en «Asunto»");
+    expect(call("scroll", { direction: "down", element_id: 4 })).toBe("Desplazar «Asunto» hacia abajo");
   });
 });

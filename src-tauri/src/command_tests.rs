@@ -46,6 +46,7 @@ fn harness() -> Harness {
         .manage(MediaRequests::default())
         .manage(crate::quiet::Focus::default())
         .manage(crate::autostart::Autostart::for_tests(&dir))
+        .manage(crate::mcp::Mcp::load(&dir))
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::validate_service_url,
@@ -113,6 +114,13 @@ fn harness() -> Harness {
             commands::set_reminder_done,
             commands::snooze_reminder,
             commands::clear_done_reminders,
+            commands::set_service_ai_access,
+            commands::mcp_status,
+            commands::set_mcp_settings,
+            commands::regenerate_mcp_token,
+            commands::set_service_mcp_shared,
+            commands::answer_mcp_approval,
+            commands::mcp_activity,
         ])
         .build(tauri::generate_context!(test = true))
         .expect("failed to build mock app");
@@ -1406,4 +1414,320 @@ fn keeps_reminders() {
     let rid = config["reminders"][0]["id"].as_str().unwrap();
     let config = h.ok("delete_reminder", json!({ "id": rid }));
     assert!(config.get("reminders").is_none());
+}
+
+/// Talks to the agent server like an MCP client.
+struct Agent {
+    url: String,
+    token: String,
+    session: Option<String>,
+    client: reqwest::Client,
+}
+
+impl Agent {
+    async fn post(&self, body: Value, extra: &[(&str, &str)]) -> reqwest::Response {
+        let mut request = self
+            .client
+            .post(&self.url)
+            .bearer_auth(&self.token)
+            .header("Accept", "application/json, text/event-stream")
+            .json(&body);
+        if let Some(session) = &self.session {
+            request = request.header("Mcp-Session-Id", session);
+        }
+        for (name, value) in extra {
+            request = request.header(*name, *value);
+        }
+        request.send().await.unwrap()
+    }
+
+    async fn call(&self, tool: &str, arguments: Value) -> (bool, String) {
+        let reply: Value = self
+            .post(
+                json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": tool, "arguments": arguments } }),
+                &[],
+            )
+            .await
+            .json()
+            .await
+            .unwrap();
+        let result = &reply["result"];
+        (
+            result["isError"].as_bool().unwrap(),
+            result["content"][0]["text"].as_str().unwrap().to_string(),
+        )
+    }
+}
+
+#[test]
+fn outside_agents_use_only_the_shared_services_within_their_access() {
+    let h = harness();
+    let ws = h.first_workspace();
+    let add = |name: &str, url: &str| {
+        h.ok(
+            "add_service",
+            json!({ "input": { "name": name, "url": url, "workspaceId": ws } }),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let mail = add("Mail", "mail.example.com");
+    let chat = add("Chat", "chat.example.com");
+    let notes = add("Notes", "notes.example.com");
+    h.ok(
+        "set_service_mcp_shared",
+        json!({ "id": mail, "shared": true }),
+    );
+    h.ok(
+        "set_service_mcp_shared",
+        json!({ "id": notes, "shared": true }),
+    );
+    h.ok(
+        "set_service_ai_access",
+        json!({ "id": notes, "access": "read" }),
+    );
+    let config = h.ok("get_state", json!({}))["config"].clone();
+    assert_eq!(config["services"][0]["mcpShared"], true);
+    assert_eq!(config["services"][1].get("mcpShared"), None);
+
+    assert_eq!(
+        h.error_code("set_mcp_settings", json!({ "enabled": true, "port": 80 })),
+        "mcp_port_invalid"
+    );
+    let status = h.ok("mcp_status", json!({}));
+    assert_eq!(status["port"], Value::Null);
+    let port = crate::mcp::start_on_free_port(h.app.handle()).unwrap();
+    let status = h.ok("mcp_status", json!({}));
+    assert_eq!(status["port"], port);
+    let mut agent = Agent {
+        url: format!("http://127.0.0.1:{port}/mcp"),
+        token: status["token"].as_str().unwrap().to_string(),
+        session: None,
+        client: reqwest::Client::new(),
+    };
+    let handle = h.app.handle().clone();
+
+    let (approval_id, pending) = tauri::async_runtime::block_on(async {
+        let initialize = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test-agent", "version": "1" } } });
+
+        // No token, a wrong one, a web page, another host name.
+        let plain = agent
+            .client
+            .post(&agent.url)
+            .json(&initialize)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(plain.status(), 401);
+        let wrong = agent
+            .client
+            .post(&agent.url)
+            .bearer_auth("0".repeat(64))
+            .json(&initialize)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), 401);
+        let page = agent
+            .post(initialize.clone(), &[("Origin", "https://evil.example")])
+            .await;
+        assert_eq!(page.status(), 403);
+        let rebound = agent
+            .post(
+                initialize.clone(),
+                &[("Host", &format!("evil.example:{port}"))],
+            )
+            .await;
+        assert_eq!(rebound.status(), 403);
+        let stream = agent
+            .client
+            .get(&agent.url)
+            .bearer_auth(&agent.token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stream.status(), 405);
+
+        let response = agent.post(initialize, &[]).await;
+        assert_eq!(response.status(), 200);
+        agent.session = Some(
+            response.headers()["mcp-session-id"]
+                .to_str()
+                .unwrap()
+                .to_string(),
+        );
+        let reply: Value = response.json().await.unwrap();
+        assert_eq!(reply["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(reply["result"]["serverInfo"]["name"], "portelo");
+        let notified = agent
+            .post(
+                json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+                &[],
+            )
+            .await;
+        assert_eq!(notified.status(), 202);
+        let tools: Value = agent
+            .post(
+                json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+                &[],
+            )
+            .await
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
+        let unknown: Value = agent
+            .post(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "eval" } }), &[])
+            .await
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(unknown["error"]["code"], -32602);
+
+        let (failed, text) = agent.call("list_services", json!({})).await;
+        assert!(!failed);
+        let listed: Value = serde_json::from_str(&text).unwrap();
+        let names: Vec<&str> = listed["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Mail", "Notes"]);
+        assert_eq!(listed["services"][0]["access"], "ask");
+        assert_eq!(listed["services"][0]["open"], false);
+        assert_eq!(listed["services"][1]["access"], "read");
+
+        let (failed, text) = agent.call("read_page", json!({ "service_id": chat })).await;
+        assert!(failed);
+        assert!(text.starts_with("No shared service"), "{text}");
+        let (failed, text) = agent.call("read_page", json!({ "service_id": mail })).await;
+        assert!(failed);
+        assert_eq!(
+            text,
+            "Mail is not open in Portelo. Ask the user to open it."
+        );
+        let (failed, text) = agent
+            .call("click", json!({ "service_id": notes, "element_id": 1 }))
+            .await;
+        assert!(failed);
+        assert_eq!(text, "The user lets agents only read Notes.");
+
+        // An action on a control is shown with the control's current label,
+        // which needs the page open.
+        let (failed, text) = agent
+            .call("click", json!({ "service_id": mail, "element_id": 4 }))
+            .await;
+        assert!(failed);
+        assert_eq!(
+            text,
+            "Mail is not open in Portelo. Ask the user to open it."
+        );
+
+        // An action in a service with "ask" access waits for the user.
+        let pending = tauri::async_runtime::spawn({
+            let agent = Agent {
+                url: agent.url.clone(),
+                token: agent.token.clone(),
+                session: agent.session.clone(),
+                client: agent.client.clone(),
+            };
+            let mail = mail.clone();
+            async move {
+                agent
+                    .call(
+                        "press_key",
+                        json!({
+                            "service_id": mail,
+                            "key": "Enter",
+                            "expect_label": "x",
+                            "approval_token": "x",
+                            "unknown": true
+                        }),
+                    )
+                    .await
+            }
+        });
+        let approval = loop {
+            if let Some(approval) = handle.state::<crate::mcp::Mcp>().approvals().pop() {
+                break approval;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        };
+        assert_eq!(approval.client, "test-agent");
+        assert_eq!(approval.tool, "press_key");
+        assert_eq!(approval.arguments, json!({ "key": "Enter" }));
+        assert_eq!(approval.element_label, None);
+        assert_eq!(approval.service_id, mail);
+        (approval.id, pending)
+    });
+    let waiting = h.ok("get_state", json!({}))["mcpApprovals"].clone();
+    assert_eq!(waiting[0]["id"], approval_id);
+    h.ok(
+        "answer_mcp_approval",
+        json!({ "id": approval_id, "allow": false }),
+    );
+    assert_eq!(
+        h.error_code(
+            "answer_mcp_approval",
+            json!({ "id": approval_id, "allow": true })
+        ),
+        "mcp_approval_not_found"
+    );
+    let (failed, text) = tauri::async_runtime::block_on(pending).unwrap();
+    assert!(failed);
+    assert_eq!(text, "The user did not allow this action.");
+
+    let activity = h.ok("mcp_activity", json!({}));
+    let outcomes: Vec<(&str, &str)> = activity
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["tool"].as_str().unwrap(), a["outcome"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            ("press_key", "denied"),
+            ("click", "failed"),
+            ("click", "denied"),
+            ("read_page", "failed"),
+            ("list_services", "done")
+        ]
+    );
+    assert_eq!(activity[0]["client"], "test-agent");
+
+    // A new token turns the old one away.
+    let old = agent.token.clone();
+    let fresh = h.ok("regenerate_mcp_token", json!({}))["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(fresh, old);
+    tauri::async_runtime::block_on(async {
+        let ping = json!({ "jsonrpc": "2.0", "id": 9, "method": "ping" });
+        assert_eq!(agent.post(ping.clone(), &[]).await.status(), 401);
+        agent.token = fresh;
+        assert_eq!(agent.post(ping, &[]).await.status(), 200);
+    });
+
+    // Turned off, it closes the connection the agent keeps alive too.
+    h.ok(
+        "set_mcp_settings",
+        json!({ "enabled": false, "port": 47821 }),
+    );
+    assert_eq!(h.ok("mcp_status", json!({}))["port"], Value::Null);
+    tauri::async_runtime::block_on(async {
+        let ping = json!({ "jsonrpc": "2.0", "id": 10, "method": "ping" });
+        let sent = agent
+            .client
+            .post(&agent.url)
+            .bearer_auth(&agent.token)
+            .json(&ping)
+            .send()
+            .await;
+        assert!(sent.is_err(), "{sent:?}");
+    })
 }

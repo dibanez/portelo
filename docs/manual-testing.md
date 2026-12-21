@@ -181,6 +181,17 @@ Needs Ollama (`ollama pull qwen3:8b`) or a key for a cloud provider.
 10. *Add instructions* ("answer in English"): the next answers follow them, also after a restart.
 11. Drag the panel's left edge across the service, both ways: the service follows; the width is kept after a restart; double-click restores it; with the focus on the edge, ← and → change it.
 
+## 21. Outside agents (MCP)
+
+Needs Claude Code (`claude`) or another MCP client.
+
+1. In the assistant panel, the plug opens *Outside agents*. Turn it on: the address, the token (hidden until *Show*) and the Claude Code command appear; `mcp-token` is `0600`. A port in use shows why it could not start, and *Change* to a free one starts it.
+2. Run the command, tick Gmail with the default access, and ask Claude Code "What are my unread emails in Portelo?": it calls `list_services` and `read_page`, and the activity list shows both.
+3. Ask it to reply to a message: each action shows a bar above the service with the agent's name and what it wants to do; *Deny* tells the agent, *Allow* runs it. A bar left alone is denied after two minutes.
+4. Untick Gmail, or set *No access to the page*: Claude Code no longer sees it. A service that is not open is listed as closed and the agent is told to ask you to open it.
+5. *Create another token*: Claude Code gets 401 until it is added again with the new command. Turning the switch off closes the port.
+6. `curl -H 'Origin: https://example.com' …` and `curl -H 'Host: example.com:47821' …` with the right token are refused with 403.
+
 ## Not yet verified
 
 These need real accounts or a real desktop session:

@@ -80,6 +80,12 @@ const APP_COMMANDS: &[&str] = &[
     "ai_chat",
     "ai_cancel",
     "ai_page_tool",
+    "mcp_status",
+    "set_mcp_settings",
+    "regenerate_mcp_token",
+    "set_service_mcp_shared",
+    "answer_mcp_approval",
+    "mcp_activity",
 ];
 
 fn main() {
