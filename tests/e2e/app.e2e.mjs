@@ -682,7 +682,7 @@ test("chats with an AI provider that reads the page and acts on it", async () =>
   before = reports.length;
   await (await session.waitFor('[data-field="assistant-input"]')).type("Say hello in #general");
   await (await session.waitFor('[aria-label="Enviar"]')).click();
-  await session.waitForText("Escribir «Hello from the AI» en «Message #general»");
+  await session.waitForText("Escribir en «Message #general»: «Hello from the AI»");
   assert.equal(reports.slice(before).find((r) => r.instance === "AI" && r.posted), undefined, "nothing sent before approving");
   await (await session.button("Permitir")).click();
   await session.waitForText("Pulsar la tecla Enter");
@@ -797,7 +797,7 @@ test("lets an outside agent use a shared service through MCP", async () => {
   before = reports.length;
   const typing = call("type_text", { service_id: team, element_id: composer, text: "Hello from an agent" });
   await session.waitForText("El agente externo «e2e-agent» quiere hacer esto en Team:");
-  await session.waitForText("Escribir «Hello from an agent» en «Message #general»");
+  await session.waitForText("Escribir en «Message #general»: «Hello from an agent»");
   await (await session.waitFor('[data-action="mcp-allow"]')).click();
   assert.equal((await typing).failed, false);
   const pressing = call("press_key", { service_id: team, element_id: composer, key: "Enter" });

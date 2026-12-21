@@ -135,7 +135,7 @@ describe("assistant", () => {
     expect(calls.filter((c) => c.command === "ai_page_tool").map((c) => c.args.tool)).toEqual(["describe_element"]);
     const sent = chatCalls()[1]?.args.sent as ChatMessage[];
     expect(sent.at(-1)).toMatchObject({ role: "tool", toolCallId: "c1", isError: true, content: "The user did not allow this action." });
-    expect(conv.items).toContainEqual({ kind: "tool", label: "Escribir «hola» en «Asunto»", state: "denied" });
+    expect(conv.items).toContainEqual({ kind: "tool", label: "Escribir en «Asunto»: «hola»", state: "denied" });
   });
 
   it("asks nothing about a control that is gone", async () => {
@@ -251,16 +251,16 @@ describe("assistant", () => {
     const call = (name: string, args: Record<string, unknown>) => describeCall({ id: "x", name, arguments: args }, { 4: "Asunto" });
     expect(call("read_page", {})).toBe("Leer la página");
     expect(call("list_elements", { query: "nuevo" })).toBe("Buscar «nuevo» en la página");
-    expect(call("type_text", { element_id: 4, text: "Hola" })).toBe("Escribir «Hola» en «Asunto»");
+    expect(call("type_text", { element_id: 4, text: "Hola" })).toBe("Escribir en «Asunto»: «Hola»");
     expect(call("press_key", { key: "Enter" })).toBe("Pulsar la tecla Enter");
     expect(call("scroll", { direction: "top" })).toBe("Desplazar la página hacia arriba");
   });
 
   it("shows everything an action will use, for approval", () => {
     const call = (name: string, args: Record<string, unknown>) => describeCall({ id: "x", name, arguments: args }, { 4: "Asunto" });
-    expect(call("type_text", { element_id: 4, text: "Hola", replace: true })).toBe("Reemplazar lo que hay en «Asunto» por «Hola»");
+    expect(call("type_text", { element_id: 4, text: "Hola", replace: true })).toBe("Reemplazar lo que hay en «Asunto» por: «Hola»");
     const long = "a".repeat(3000) + "\n\nhttps://example.com/pay";
-    expect(call("type_text", { element_id: 4, text: long })).toBe(`Escribir «${long}» en «Asunto»`);
+    expect(call("type_text", { element_id: 4, text: long })).toBe(`Escribir en «Asunto»: «${long}»`);
     expect(call("press_key", { key: "Enter", ctrl: true, shift: true, element_id: 4 })).toBe("Pulsar Ctrl+Mayús+Enter en «Asunto»");
     expect(call("scroll", { direction: "down", element_id: 4 })).toBe("Desplazar «Asunto» hacia abajo");
   });

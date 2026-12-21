@@ -95,9 +95,10 @@ export function describeCall(call: ToolCall, elements: Record<number, string>): 
     case "click":
       return t("Hacer clic en {element}", { element: element(t("un control")) });
     case "type_text": {
-      // The approval shows exactly what will be written, line breaks included.
+      // The approval shows exactly what will be written, line breaks
+      // included, after the field, so a long text cannot hide or fake it.
       const values = { text: String(args.text ?? ""), element: element(t("un campo")) };
-      return args.replace === true ? t("Reemplazar lo que hay en {element} por «{text}»", values) : t("Escribir «{text}» en {element}", values);
+      return args.replace === true ? t("Reemplazar lo que hay en {element} por: «{text}»", values) : t("Escribir en {element}: «{text}»", values);
     }
     case "press_key": {
       const keys = [args.ctrl === true ? "Ctrl" : "", args.shift === true ? t("Mayús") : "", args.key === " " ? t("Espacio") : String(args.key ?? "")];

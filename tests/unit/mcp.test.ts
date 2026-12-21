@@ -23,7 +23,7 @@ describe("outside agents", () => {
     expect(describeApproval(approval)).toBe("Hacer clic en un control");
     expect(
       describeApproval({ ...approval, tool: "type_text", arguments: { element_id: 2, text: "Hola" }, elementLabel: "Mensaje" }),
-    ).toBe("Escribir «Hola» en «Mensaje»");
+    ).toBe("Escribir en «Mensaje»: «Hola»");
   });
 
   it("names the tools in the activity list", () => {
