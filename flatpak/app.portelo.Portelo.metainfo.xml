@@ -56,6 +56,12 @@
     <content_attribute id="social-contacts">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.4.0" date="2026-12-21">
+      <description>
+        <p>An AI assistant panel next to each service can read the page and act on it: click, type, press keys and scroll. Connect Claude, OpenAI, Gemini, a local model with Ollama or any server with the OpenAI API. Each service chooses whether the assistant may only read the page, act after you approve each action, or act without asking.</p>
+        <p>Links that Slack and other services open in a blank window now go to the system browser.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-15">
       <description>
         <p>A service can be duplicated to add a second account of the same site, have its data cleared to sign out and start over, and carry its own CSS and JavaScript. A password can lock Portelo, hiding every service until it is typed.</p>
