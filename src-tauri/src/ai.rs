@@ -38,6 +38,18 @@ pub enum AiAccess {
     Auto,
 }
 
+/// Longest instructions a service can give the assistant, in characters.
+pub const MAX_INSTRUCTIONS_CHARS: usize = 4000;
+
+/// Trims the instructions of a service; empty ones are none.
+pub fn normalize_instructions(input: &str) -> AppResult<Option<String>> {
+    let text = input.trim();
+    if text.chars().count() > MAX_INSTRUCTIONS_CHARS {
+        return Err(AppError::AiInstructionsTooLong(MAX_INSTRUCTIONS_CHARS));
+    }
+    Ok((!text.is_empty()).then(|| text.to_string()))
+}
+
 impl AiAccess {
     pub fn is_ask(&self) -> bool {
         *self == AiAccess::Ask

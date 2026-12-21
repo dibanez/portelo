@@ -83,6 +83,8 @@
     "allow-select-ai-provider",
     "allow-list-ai-models",
     "allow-set-service-ai-access",
+    "allow-set-service-ai-instructions",
+    "allow-open-ai-link",
     "allow-ai-chat",
     "allow-ai-cancel",
     "allow-ai-page-tool"

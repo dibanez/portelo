@@ -75,6 +75,8 @@ const APP_COMMANDS: &[&str] = &[
     "select_ai_provider",
     "list_ai_models",
     "set_service_ai_access",
+    "set_service_ai_instructions",
+    "open_ai_link",
     "ai_chat",
     "ai_cancel",
     "ai_page_tool",

@@ -91,6 +91,9 @@ pub struct Service {
     /// What the AI assistant may do in the service's page.
     #[serde(default, skip_serializing_if = "AiAccess::is_ask")]
     pub ai_access: AiAccess,
+    /// What the user tells the AI assistant to keep in mind in this service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_instructions: Option<String>,
 }
 
 impl Service {
@@ -674,6 +677,7 @@ pub(crate) mod tests {
             custom_css: None,
             custom_js: None,
             ai_access: Default::default(),
+            ai_instructions: None,
         }
     }
 

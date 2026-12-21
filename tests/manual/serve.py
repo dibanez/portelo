@@ -5,7 +5,8 @@
 /v1/chat/completions and /v1/models are a fake AI provider with the OpenAI
 API, for the assistant: it asks for the page's controls, then writes in the
 message editor and presses Enter, then answers; it reports the tools it was
-offered.
+offered. Asked to summarise, or sent selected text, it answers at once in
+Markdown and reports the selection and the service's instructions it got.
 /echo?instance=<name> reports the User-Agent and Host headers it got, and
 whether it came through a proxy: the server is also a plain HTTP proxy for
 any host, answering every proxied request itself.
@@ -71,6 +72,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         super().do_GET()
 
+    @staticmethod
+    def wants_markdown(content):
+        return "<selection>" in content or "Resume" in content or "Summarise" in content
+
+    @staticmethod
+    def markdown_answer(messages, content):
+        system = next((m["content"] for m in messages if m["role"] == "system"), "")
+        marker = "within the rules above:\n"
+        instructions = system.split(marker, 1)[1].strip() if marker in system else "none"
+        selection = "none"
+        if "<selection>" in content:
+            selection = content.split("<selection>\n", 1)[1].split("\n</selection>", 1)[0]
+        quote = lambda text: "_".join(text.split())
+        print(f"REPORT instance=AI instructions={quote(instructions)} selection={quote(selection)}", flush=True)
+        return (
+            "## Summary\n\n"
+            f"- **Selection:** {selection}\n"
+            "- *Instructions* followed\n\n"
+            "| Day | Plan |\n|:--|--:|\n| Friday | `release` |\n\n"
+            "More at https://example.com/release."
+        )
+
     def do_POST(self):
         if urllib.parse.urlparse(self.path).path != "/v1/chat/completions":
             self.send_error(404)
@@ -79,7 +102,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         tools = ",".join(t["function"]["name"] for t in request.get("tools", []))
         print(f"REPORT instance=AI tools={tools or 'none'}", flush=True)
         last = request["messages"][-1]
-        if last["role"] == "user":
+        if last["role"] == "user" and self.wants_markdown(last["content"]):
+            delta = {"content": self.markdown_answer(request["messages"], last["content"])}
+        elif last["role"] == "user":
             delta = {"tool_calls": [self.call("c1", "list_elements", {})]}
         elif last["role"] == "tool" and last["tool_call_id"] == "c1":
             elements = json.loads(last["content"])["elements"]

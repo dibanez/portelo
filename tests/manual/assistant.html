@@ -20,5 +20,11 @@
     composer.textContent = "";
   });
   document.getElementById("search").addEventListener("input", (event) => report({ search: event.target.value }));
-  window.addEventListener("load", () => report({ load: String(Date.now()) }));
+  window.addEventListener("load", () => {
+    // ?select=1 leaves the last message selected, as if the user had.
+    if (new URLSearchParams(location.search).has("select")) {
+      getSelection().selectAllChildren(document.querySelector("p"));
+    }
+    report({ load: String(Date.now()) });
+  });
 </script>

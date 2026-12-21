@@ -112,6 +112,8 @@ pub enum AppError {
     AiCancelled,
     #[error("the assistant may not do that in this service")]
     AiAccessDenied,
+    #[error("the assistant's instructions are longer than {0} characters")]
+    AiInstructionsTooLong(usize),
     #[error("the page tool failed: {0}")]
     AiPage(String),
     #[error("configuration storage error: {0}")]
@@ -175,6 +177,7 @@ impl AppError {
             AppError::AiProvider(_) => "ai_provider_error",
             AppError::AiCancelled => "ai_cancelled",
             AppError::AiAccessDenied => "ai_access_denied",
+            AppError::AiInstructionsTooLong(_) => "ai_instructions_too_long",
             AppError::AiPage(_) => "ai_page_error",
             AppError::Storage(_) => "storage_error",
         }
@@ -258,6 +261,7 @@ mod tests {
             AppError::AiProvider(String::new()),
             AppError::AiCancelled,
             AppError::AiAccessDenied,
+            AppError::AiInstructionsTooLong(4000),
             AppError::AiPage(String::new()),
             AppError::Storage(String::new()),
         ]

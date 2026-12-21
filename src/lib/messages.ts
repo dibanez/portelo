@@ -55,6 +55,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   ai_provider_error: N_("El proveedor de IA devolvió un error."),
   ai_cancelled: N_("Respuesta detenida."),
   ai_access_denied: N_("El asistente no tiene permiso para eso en este servicio."),
+  ai_instructions_too_long: N_("Las instrucciones pueden tener hasta 4000 caracteres."),
   ai_page_error: N_("El asistente no pudo usar la página."),
   lock_password_length: N_("La contraseña debe tener entre 4 y 128 caracteres."),
   lock_wrong_password: N_("La contraseña no es correcta."),

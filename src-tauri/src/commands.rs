@@ -362,6 +362,7 @@ pub fn add_service<R: Runtime>(
             custom_css: None,
             custom_js: None,
             ai_access: AiAccess::default(),
+            ai_instructions: None,
         };
         c.services.push(service.clone());
         Ok(service)
@@ -1621,6 +1622,49 @@ pub fn set_service_ai_access<R: Runtime>(
     Ok(config)
 }
 
+/// Sets what the assistant should keep in mind in a service.
+#[tauri::command]
+pub fn set_service_ai_instructions<R: Runtime>(
+    webview: Webview<R>,
+    store: State<'_, ConfigStore>,
+    id: String,
+    instructions: String,
+) -> AppResult<AppConfig> {
+    ensure_main(&webview)?;
+    let instructions = crate::ai::normalize_instructions(&instructions)?;
+    let (_, config) = store.update(|c| {
+        c.service_mut(&id)?.ai_instructions = instructions;
+        Ok(())
+    })?;
+    Ok(config)
+}
+
+/// Opens a link from an answer of the assistant: in the service whose site it
+/// points to, or in the system browser.
+#[tauri::command]
+pub fn open_ai_link<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    service_id: Option<String>,
+    url: String,
+) -> AppResult<()> {
+    ensure_main(&webview)?;
+    let url = ai_link(&url)?;
+    crate::views::open_link(&app, service_id.as_deref().unwrap_or(""), &url);
+    Ok(())
+}
+
+/// Checks a link the assistant wrote: only complete http(s) addresses.
+fn ai_link(input: &str) -> AppResult<url::Url> {
+    let lower = input.trim().to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err(AppError::UrlInvalid(
+            "only http and https links open".into(),
+        ));
+    }
+    crate::validation::normalize_service_url(input)
+}
+
 /// Sends the conversation to the selected provider and streams the answer
 /// through `on_event`. With a service, the assistant gets the tools its
 /// access allows.
@@ -1652,6 +1696,7 @@ pub async fn ai_chat<R: Runtime>(
     let system = ai_chat::system_prompt(
         service.as_ref().map(|s| (s.name.as_str(), s.url.as_str())),
         access,
+        service.as_ref().and_then(|s| s.ai_instructions.as_deref()),
     );
     let tools = if service.is_some() {
         ai_page::tools(access)
