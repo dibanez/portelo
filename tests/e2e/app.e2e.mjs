@@ -685,7 +685,7 @@ test("chats with an AI provider that reads the page and acts on it", async () =>
   await session.waitForText("Escribir en «Message #general»: «Hello from the AI»");
   assert.equal(reports.slice(before).find((r) => r.instance === "AI" && r.posted), undefined, "nothing sent before approving");
   await (await session.button("Permitir")).click();
-  await session.waitForText("Pulsar la tecla Enter");
+  await session.waitForText("Pulsar Enter en «Message #general»");
   await (await session.button("Permitir")).click();
   assert.equal((await reportSince(before, "posted", "the message to be sent")).posted, "Hello_from_the_AI");
   await session.waitForText("Message sent.");
@@ -801,6 +801,7 @@ test("lets an outside agent use a shared service through MCP", async () => {
   await (await session.waitFor('[data-action="mcp-allow"]')).click();
   assert.equal((await typing).failed, false);
   const pressing = call("press_key", { service_id: team, element_id: composer, key: "Enter" });
+  await session.waitForText("Pulsar Enter en «Message #general»");
   await (await session.waitFor('[data-action="mcp-allow"]')).click();
   assert.equal((await pressing).failed, false);
   const posted = await waitUntil(() => reports.slice(before).find((r) => r.instance === "MCP" && r.posted), "the message to be sent", 20000);
