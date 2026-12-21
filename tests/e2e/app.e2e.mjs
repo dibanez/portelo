@@ -82,7 +82,8 @@ async function submitService(name, url) {
   await (await session.button("Otro servicio")).click();
   await (await session.waitFor('[data-field="name"]')).type(name);
   await (await session.waitFor('[data-field="url"]')).type(url);
-  await (await session.waitFor('button[type="submit"]')).click();
+  // In the dialog: the assistant panel, when open, has a submit button too.
+  await (await session.waitFor('[role="dialog"] button[type="submit"]')).click();
 }
 
 async function addService(name, url) {
