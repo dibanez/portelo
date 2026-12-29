@@ -341,6 +341,7 @@ async fn serve<R: Runtime>(
     };
     loop {
         tokio::select! {
+            biased;
             _ = stopped.changed() => break,
             accepted = listener.accept() => {
                 let Ok((stream, _)) = accepted else { continue };
@@ -352,10 +353,13 @@ async fn serve<R: Runtime>(
                     });
                     let connection = hyper::server::conn::http1::Builder::new()
                         .serve_connection(hyper_util::rt::TokioIo::new(stream), service);
-                    // A kept-alive connection must not outlive the server.
+                    // A kept-alive connection must not outlive the server:
+                    // the stop is checked first, so a request that arrives
+                    // after it is never served.
                     tokio::select! {
-                        _ = connection => {}
+                        biased;
                         _ = stopped.changed() => {}
+                        _ = connection => {}
                     }
                 });
             }
