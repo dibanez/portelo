@@ -26,6 +26,11 @@ describe("load failures", () => {
     expect(loadFailureHint("tls_error")).toMatch(/certificado/);
   });
 
+  it("explains a service that keeps crashing", () => {
+    expect(loadFailureTitle("crashed")).toBe("El servicio se ha cerrado inesperadamente");
+    expect(loadFailureHint("crashed")).toMatch(/Reintentar/);
+  });
+
   it("uses a generic text for other failures", () => {
     expect(loadFailureTitle("network")).toBe("No se pudo cargar el servicio");
     expect(loadFailureHint("network")).toMatch(/conexión/);
