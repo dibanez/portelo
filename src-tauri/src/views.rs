@@ -38,6 +38,10 @@ pub const MAIN_WINDOW: &str = "main";
 pub const MAIN_WEBVIEW: &str = "main";
 const SERVICE_LABEL_PREFIX: &str = "service-";
 const POPUP_LABEL_PREFIX: &str = "popup-";
+/// A service whose web process crashes again within this time after being
+/// loaded again shows an error instead of loading once more.
+#[cfg(target_os = "linux")]
+const CRASH_RELOAD_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 pub const STATUS_EVENT: &str = "service-status";
 pub const TITLE_EVENT: &str = "service-title";
 pub const ICON_EVENT: &str = "service-icon";
@@ -1356,6 +1360,36 @@ fn attach_platform_handlers<R: Runtime>(webview: &Webview<R>) {
         let retried = std::rc::Rc::new(std::cell::Cell::new(false));
         let retried_commit = retried.clone();
         keep_notifications_allowed(&view, &app, &service_id);
+
+        // A crashed web process leaves the page frozen until it loads again:
+        // load it again at once, unless it crashed again right after the
+        // last time, which shows Portelo's error card instead of a loop.
+        let last_crash = std::cell::Cell::new(None::<std::time::Instant>);
+        let (app_crash, id_crash) = (app.clone(), service_id.clone());
+        view.connect_web_process_terminated(move |view, reason| {
+            use webkit2gtk::WebProcessTerminationReason;
+            if reason == WebProcessTerminationReason::TerminatedByApi {
+                return;
+            }
+            log::warn!("the web process of service {id_crash} ended: {reason:?}");
+            let views = app_crash.state::<ViewManager>();
+            let now = std::time::Instant::now();
+            let again = last_crash
+                .replace(Some(now))
+                .is_some_and(|last| now.duration_since(last) < CRASH_RELOAD_INTERVAL);
+            if again {
+                let status = ViewStatus::Failed {
+                    code: "crashed".to_string(),
+                    detail: format!("{reason:?}"),
+                    url: view.uri().map(|uri| uri.to_string()).unwrap_or_default(),
+                    certificate: None,
+                };
+                views.set_status(&app_crash, &id_crash, status);
+            } else {
+                views.set_status(&app_crash, &id_crash, ViewStatus::Loading);
+                view.reload();
+            }
+        });
 
         view.connect_load_changed(move |_, event| {
             if event == webkit2gtk::LoadEvent::Committed {

@@ -270,6 +270,8 @@ const en: Record<string, string> = {
   "No se pudo abrir el navegador del sistema.": "The system browser could not be opened.",
   "No se pudo actualizar Portelo. Inténtalo más tarde.": "Portelo could not be updated. Try again later.",
   "No se pudo cambiar el arranque al iniciar sesión.": "The launch at login could not be changed.",
+  "El servicio se ha cerrado inesperadamente": "The service closed unexpectedly",
+  "Se ha cerrado otra vez justo después de volver a cargarlo. Pulsa Reintentar para abrirlo de nuevo.": "It closed again right after loading again. Press Retry to open it once more.",
   "No se pudo cargar el servicio": "The service could not be loaded",
   "No se pudo guardar el nuevo orden.": "The new order could not be saved.",
   "No se pudo guardar la configuración en disco.": "The configuration could not be saved to disk.",

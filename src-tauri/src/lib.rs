@@ -59,8 +59,31 @@ use crate::{
 /// without touching real sessions.
 const DATA_DIR_ENV: &str = "PORTELO_DATA_DIR";
 
+/// Tells GStreamer, which plays media in WebKitGTK, not to use its VA-API
+/// (hardware) decoders. Some drivers crash the web process while decoding,
+/// which freezes the service (Intel's iHD with the photos and videos of
+/// WhatsApp Web); software decoding plays everything the pages use.
+#[cfg(target_os = "linux")]
+const VA_DECODERS_OFF: &str = "vaav1dec:NONE,vah264dec:NONE,vah265dec:NONE,vajpegdec:NONE,\
+vampeg2dec:NONE,vavp8dec:NONE,vavp9dec:NONE,vapostproc:NONE,vaapidecodebin:NONE,\
+vaapiav1dec:NONE,vaapih264dec:NONE,vaapih265dec:NONE,vaapijpegdec:NONE,\
+vaapimpeg2dec:NONE,vaapivp8dec:NONE,vaapivp9dec:NONE,vaapipostproc:NONE";
+
+/// Applies `VA_DECODERS_OFF` unless the user ranks GStreamer's elements
+/// themselves. Runs first, before any thread exists, and the web processes
+/// inherit it.
+#[cfg(target_os = "linux")]
+fn disable_hardware_video_decoding() {
+    const RANK_ENV: &str = "GST_PLUGIN_FEATURE_RANK";
+    if std::env::var_os(RANK_ENV).is_none() {
+        std::env::set_var(RANK_ENV, VA_DECODERS_OFF);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    disable_hardware_video_decoding();
     let context = tauri::generate_context!();
     // Only release builds carry the updater endpoint and public key.
     let updates_configured = context.config().plugins.0.contains_key("updater");

@@ -75,6 +75,9 @@ export function errorMessage(error: unknown): string {
 }
 
 export function loadFailureTitle(code: string): string {
+  if (code === "crashed") {
+    return t("El servicio se ha cerrado inesperadamente");
+  }
   return code === "tls_error"
     ? t("El certificado del servidor no es de confianza")
     : t("No se pudo cargar el servicio");
@@ -94,6 +97,9 @@ export const CERTIFICATE_PROBLEMS: Record<CertificateProblem, string> = {
 export function loadFailureHint(code: string, certificateShown = false): string {
   if (code === "tls_error" && certificateShown) {
     return t("Si conoces el servidor (un panel de tu red, por ejemplo), compara esta huella con la de su certificado. Si coinciden, puedes confiar en él solo para este servicio.");
+  }
+  if (code === "crashed") {
+    return t("Se ha cerrado otra vez justo después de volver a cargarlo. Pulsa Reintentar para abrirlo de nuevo.");
   }
   return code === "tls_error"
     ? t("Portelo no acepta certificados caducados, autofirmados o de otro dominio. Si es un panel interno, ábrelo en el navegador o instala un certificado válido.")
